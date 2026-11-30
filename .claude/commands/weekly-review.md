@@ -63,8 +63,8 @@ Then:
    into a false "checked" that CLAUDE.md rule 2 will then trust (ADR-012 §6). Advancing it
    is the *output* of the check, never a step in updating the Dashboard.
 6. **Set up week 2.** This review is the weekend before the sprint's week 2, so check that
-   the two standing cards are on the board (`Prep brief for Sprint <n+1>` and
-   `Prepare Sprint <n+1>`) and name the week-2 slot the prep takes, Tuesday to Friday. List
+   the two standing cards are on the board (`Prepare Sprint <n+1>` and
+   `Check Sprint <n+1>'s cut`) and name the week-2 slot the prep takes, Tuesday to Thursday. List
    the lane PRs waiting on my review, so they get a 🟡 slot instead of piling up. If this
    sprint ends a Roadmap goal, check its showcase outline exists (`/showcase`). If the next
    boundary opens a quarter or a phase, say that `/product-review` runs before `/sprint-plan`.
