@@ -55,6 +55,9 @@ techengine_module(core
           include/TechEngine/core/jobs/DedicatedThreadContext.hpp
           include/TechEngine/core/jobs/JobSystem.hpp
           include/TechEngine/core/jobs/ThreadRegistration.hpp
+          include/TechEngine/core/light/DirectionalLight.hpp
+          include/TechEngine/core/light/PointLight.hpp
+          include/TechEngine/core/light/SpotLight.hpp
           include/TechEngine/core/material/Material.hpp
           include/TechEngine/core/mesh/Mesh.hpp
           include/TechEngine/core/mesh/MeshRenderer.hpp
@@ -126,6 +129,7 @@ if(TE_BUILD_TESTS)
           tests/events/EventStreamManagerTests.cpp
           tests/jobs/DedicatedThreadTests.cpp
           tests/jobs/JobSystemTests.cpp
+          tests/light/LightTests.cpp
           tests/material/MaterialTests.cpp
           tests/mesh/MeshRendererTests.cpp
           tests/mesh/MeshTests.cpp
