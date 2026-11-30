@@ -3,6 +3,9 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/core/SimulationContext.hpp>
 #include <TechEngine/core/camera/Camera.hpp>
+#include <TechEngine/core/light/DirectionalLight.hpp>
+#include <TechEngine/core/light/PointLight.hpp>
+#include <TechEngine/core/light/SpotLight.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
 #include <TechEngine/core/mesh/MeshRenderer.hpp>
 #include <TechEngine/core/resources/AssetRef.hpp>
@@ -535,6 +538,15 @@ TEST_CASE("the runtime registers MeshRenderer and Camera", "[runtime]") {
 
     CHECK(runtime.registers(TechEngine::componentTypeId<TechEngine::MeshRenderer>()));
     CHECK(runtime.registers(TechEngine::componentTypeId<TechEngine::Camera>()));
+}
+
+TEST_CASE("the runtime registers the three light components", "[runtime]") {
+    RuntimeProbe runtime;
+    runtime.bootstrapSimulation();
+
+    CHECK(runtime.registers(TechEngine::componentTypeId<TechEngine::DirectionalLight>()));
+    CHECK(runtime.registers(TechEngine::componentTypeId<TechEngine::PointLight>()));
+    CHECK(runtime.registers(TechEngine::componentTypeId<TechEngine::SpotLight>()));
 }
 
 TEST_CASE("a landing reaches no handler in the Tick that publishes it", "[runtime][events]") {
