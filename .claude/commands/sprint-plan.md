@@ -33,11 +33,13 @@ a note look complete, and never compress a sentence to hit a length.
 
 Steps:
 1. **Load the draft cut.** Read the closing sprint note's `#### Sprint <n+1>'s cut`, which
-   the `Prepare Sprint <n+1>` card wrote, and the prep brief it started from. Then check what
+   the `Prepare Sprint <n+1>` card wrote, and the prep check's run report under
+   `docs/07 Journal/autoruns/`, which lists what the cut missed. Adjust the draft for its
+   findings, and if the check has not run, say so. Then check what
    moved since the prep ran: cards that merged or rolled over after it, a bug that arrived,
    a [[Known Issues]] entry that fired. Adjust the draft for those and say what changed.
    **If no prep ran** (the card was dropped, or its slot was lost), run `/sprint-prep`'s
-   steps 2 to 6 here first, and record it in the retro: a boundary that has to design is
+   steps 1 to 5 here first, and record it in the retro: a boundary that has to design is
    the failure this split exists to prevent.
 2. If the current sprint is ending, first help me capture a short retrospective
    using `docs/Templates/Retrospective Template.md` into `docs/07 Journal/`. Cover the
@@ -101,13 +103,16 @@ Steps:
      sprint file.
 6. **Plant the two standing cards** in the new sprint, so the next prep is on the board from
    day 1:
-   - `S<n>-P<k> · Prep brief for Sprint <n+1> · P2 · 🤖 Auto`, report-only. done: a run report
-     lists the *Decided* rows with no code behind them, the open questions blocking them, the
-     fired [[Backlog]] triggers and candidate 🤖 Claude features, and decides nothing. **Not
-     before the Monday of week 2**: a fire before that leaves it in To Do.
    - `S<n>-D<k> · Prepare Sprint <n+1> · P1 · 🟠 Moderate · 2-3h`. done: `/sprint-prep`
      wrote the next sprint's goal and draft cut into this sprint note. Runs in week 2, Tuesday
-     to Friday, after the brief when it exists.
+     to Thursday, so a weekday fire follows it.
+   - `S<n>-P<k> · Check Sprint <n+1>'s cut · P2 · 🤖 Auto`, report-only. done: a run report
+     reads the cut against the design notes, the code, the [[Backlog]] and [[Known Issues]],
+     and lists what the cut missed: *Decided* rows the goal consumes with no card, open
+     questions that block a card, fired Backlog entries the cut neither took nor declined,
+     Known Issues that touch a card, `done:` clauses with no referent, and candidate
+     🤖 Claude features. It decides nothing. **Not before S<n>-D<k> is in Done**: a fire
+     before that leaves it in To Do.
 7. Create the sprint note from `docs/Templates/Sprint Template.md` and update the roadmap
    and the dashboard, including the Dashboard's **Next ceremony** line, which
    `/weekly-review` would normally roll.

@@ -23,16 +23,12 @@ My input on focus (may be empty): $ARGUMENTS
 2. **The week.** Read the active sprint note's date range. Today must fall in its **week 2**,
    on a Tuesday or later. Earlier, the sprint still has too much ahead of it to plan past:
    say so and stop. Never derive the dates from the calendar month.
-3. **The brief.** The lane's `Prep brief for Sprint <n+1>` card should have closed. If it has
-   not, say so and continue: the brief saves reading, and its absence blocks nothing.
 
-If gate 1 or 2 fails, say which and stop. Do not fix it for me.
+If either gate fails, say which and stop. Do not fix it for me.
 
 ## Steps
 
-1. **Start from the brief**, in its run report under `docs/07 Journal/autoruns/`. Check every
-   claim you use against the design note or the code before relying on it.
-2. **Source the work from design notes**: `docs/06 Sprints/Planning Workflow - Artifact Gate.md`
+1. **Source the work from design notes**: `docs/06 Sprints/Planning Workflow - Artifact Gate.md`
    § *Where plans come from* is the rule; this step executes it. Read
    `docs/02 Roadmap/Roadmap.md` (the next goal is the first unfinished one on the ladder),
    `docs/01 Product/Capability Map.md` for what its systems must support, the current quarter
@@ -40,7 +36,7 @@ If gate 1 or 2 fails, say which and stop. Do not fix it for me.
    `docs/04 Design Docs/`** and work the two sources in order:
    - **Decided ∧ unbuilt ∧ has a consumer now**: the delta between the note's *Decided*
      rows and the code. This is the queue; these become **Dev** tasks.
-   - **An open question that blocks one of those**: becomes a decision to settle in step 4.
+   - **An open question that blocks one of those**: becomes a decision to settle in step 3.
      An open question with nothing waiting on it earns **no card**.
    Follow an ADR link into `docs/03 Architecture/` only when the **rationale** carries the
    argument (CLAUDE.md rule 2). **Never size a card off an ADR body alone**: an Accepted
@@ -67,7 +63,9 @@ If gate 1 or 2 fails, say which and stop. Do not fix it for me.
      replacing an older one, so its age counts from that date. Re-score the `#prio` buckets downward in the same pass (the Backlog's own rule).
      Finished entries were already deleted by `/weekly-review`'s prune; one found here is
      deleted too, and said out loud.
-3. **Propose ONE headline goal** for the next sprint. A Roadmap goal is about a month, so a
+   - **A sprint takes at least one [[Backlog]] entry**, ideally two or three. Name them in the
+     grooming pass, so step 4 drafts a card for each.
+2. **Propose ONE headline goal** for the next sprint. A Roadmap goal is about a month, so a
    sprint usually delivers its first or second half; say which. Justify it against the
    Capability Map and the affected systems' design notes. Push back if I'm over-scoping.
    - **Inputs check, before the goal is proposed.** List everything the goal's showcase
@@ -84,14 +82,14 @@ If gate 1 or 2 fails, say which and stop. Do not fix it for me.
      with me so the card has its outline.
    - **Off-map work.** A candidate the Capability Map does not list goes through `/triage`
      before it becomes a draft card.
-4. **Settle the decisions the goal needs**, by the artifact gate, per item:
+3. **Settle the decisions the goal needs**, by the artifact gate, per item:
    - **Light** (a short note, the call is essentially clear): decide it with me now and
      write it into the design note in this session.
    - **Heavy** (an ADR, or a note gated on a spike): name it. If the closing sprint still has
      a slot, I may run `/adr` before the boundary. Otherwise it becomes a **day-1 Design
      card** of the next sprint, ordered before every card it unblocks, and the story under it
      stays unsized (§ *Don't size past an open decision*).
-5. **Draft the cards**, Epic → Story → Task, as equal drivers. Every task fits one 2-6h
+4. **Draft the cards**, Epic → Story → Task, as equal drivers. Every task fits one 2-6h
    session with a clear done-condition.
    - **Kind, priority + weight on every draft**: kind as a letter without a number (`T` Dev,
      `D` Design, `B` Bug, `P` Process), because `/sprint-plan` assigns the IDs. Then
@@ -113,7 +111,7 @@ If gate 1 or 2 fails, say which and stop. Do not fix it for me.
      run time.
    - **Do not fit to capacity here.** `/sprint-plan` does that once the closing sprint's
      carry-over is known. Give a rough count by weight, so over-scope shows early.
-6. **Write the draft cut into the closing sprint note**, under `#### Sprint <n+1>'s cut`
+5. **Write the draft cut into the closing sprint note**, under `#### Sprint <n+1>'s cut`
    inside this card's story, as numbered drafts. S8-D2's *Sprint 09's cut* in
    [[2026-10 Sprint 08 - Content Path]] is the model. Name the proposed goal and any day-1
    Design card above the list. Mark which drafts come from fired [[Backlog]] entries; the
@@ -121,7 +119,7 @@ If gate 1 or 2 fails, say which and stop. Do not fix it for me.
    **The cut records no decision itself.** Each decision lives in its design note (light) or
    ADR (heavy), and the cut links the `§` that each draft is cut against, so the cards and the
    decisions keep one home each.
-7. **Close the card** with `/card-close`. It is a vault-only Design card, so it closes on its
+6. **Close the card** with `/card-close`. It is a vault-only Design card, so it closes on its
    vault commit.
 
 ## Guardrails
