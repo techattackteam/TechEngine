@@ -10,6 +10,7 @@
 #include <TechEngine/platform/files/FileAccess.hpp>
 
 #include <assets/index/AssetIndex.hpp>
+#include <assets/index/AssetNaming.hpp>
 
 #include <algorithm>
 #include <array>
@@ -17,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <random>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -33,6 +35,12 @@ namespace TechEngine {
     struct IndexedSide {
         Side side = Side::Common;
         std::string_view folder;
+    };
+
+    struct IndexedRoot {
+        std::string_view path;
+        std::span<const IndexedSide> sides;
+        bool listed = false;
     };
 
     struct SourceExtension {
@@ -62,6 +70,11 @@ namespace TechEngine {
         {Side::Server, "server"},
     }};
 
+    static constexpr std::array<IndexedSide, 2> ENGINE_SIDES{{
+        {Side::Common, "common"},
+        {Side::Client, "client"},
+    }};
+
     static constexpr std::uint64_t ASSET_PREFIX_SIZE = BLOB_HEADER_SIZE + 8;
 
     ResourceId randomResourceId() {
@@ -75,39 +88,45 @@ namespace TechEngine {
         return id;
     }
 
-    std::error_code AssetIndex::build(const FileAccess& files, const std::string_view assetsRoot) {
+    std::error_code AssetIndex::build(const FileAccess& files, const std::string_view assetsRoot, const std::string_view engineAssetsRoot) {
+        std::vector<IndexedRoot> roots = {{assetsRoot, INDEXED_SIDES, true}};
+        if (!engineAssetsRoot.empty()) {
+            roots.push_back({engineAssetsRoot, ENGINE_SIDES, false});
+        }
+
         std::vector<AssetRecord> found;
         std::vector<ListedEntry> listing;
-        for (const IndexedSide& side: INDEXED_SIDES) {
-            std::vector<std::string> paths;
-            const std::error_code listError = files.list(std::string(assetsRoot) + "/" + std::string(side.folder), true, paths);
-            if (listError) {
-                return listError;
-            }
-
-            for (const std::string& path: paths) {
-                FileStatus status;
-                const std::error_code statusError = files.status(path, status);
-                if (statusError) {
-                    TE_LOGGER_WARN("Asset index: skipped {0}: {1}", path, statusError.message());
-                    continue;
+        for (const IndexedRoot& root: roots) {
+            for (const IndexedSide& side: root.sides) {
+                std::vector<std::string> paths;
+                const std::error_code listError = files.list(std::string(root.path) + "/" + std::string(side.folder), true, paths);
+                if (listError) {
+                    return listError;
                 }
 
-                ListedEntry& entry = listing.emplace_back();
-                entry.path = path;
-                entry.side = side.side;
-                if (status.isDirectory) {
-                    entry.kind = ListedKind::Folder;
-                    continue;
-                }
-                entry.kind = sourceKindOf(path);
-                if (entry.kind != ListedKind::Other) {
-                    continue;
-                }
+                for (const std::string& path: paths) {
+                    FileStatus status;
+                    const std::error_code statusError = files.status(path, status);
+                    if (statusError) {
+                        TE_LOGGER_WARN("Asset index: skipped {0}: {1}", path, statusError.message());
+                        continue;
+                    }
 
-                AssetRecord record;
-                if (readRecord(files, path, side.side, status.size, record)) {
-                    found.push_back(std::move(record));
+                    const ListedKind kind = status.isDirectory ? ListedKind::Folder : sourceKindOf(path);
+                    if (root.listed) {
+                        ListedEntry& entry = listing.emplace_back();
+                        entry.path = path;
+                        entry.side = side.side;
+                        entry.kind = kind;
+                    }
+                    if (kind != ListedKind::Other) {
+                        continue;
+                    }
+
+                    AssetRecord record;
+                    if (readRecord(files, path, side.side, status.size, record)) {
+                        found.push_back(std::move(record));
+                    }
                 }
             }
         }
@@ -143,6 +162,9 @@ namespace TechEngine {
 
         std::ranges::sort(listing, {}, &ListedEntry::path);
         for (const AssetRecord& record: records) {
+            if (isUnderEngineRoot(record.path, engineAssetsRoot)) {
+                continue;
+            }
             const auto entry = std::ranges::lower_bound(listing, record.path, {}, &ListedEntry::path);
             TE_CHECK(entry != listing.end() && entry->path == record.path, "Asset index: {0} was read but not listed", record.path);
             entry->kind = ListedKind::Asset;
@@ -151,6 +173,7 @@ namespace TechEngine {
         }
 
         m_assetsRoot = std::string(assetsRoot);
+        m_engineAssetsRoot = std::string(engineAssetsRoot);
         m_records = std::move(records);
         m_duplicates = std::move(duplicates);
         m_listing = std::move(listing);
@@ -160,7 +183,11 @@ namespace TechEngine {
 
     std::error_code AssetIndex::rebuild(const FileAccess& files) {
         TE_CHECK(!m_assetsRoot.empty(), "Asset index: rebuild before any build succeeded");
-        return build(files, m_assetsRoot);
+        return build(files, m_assetsRoot, m_engineAssetsRoot);
+    }
+
+    bool AssetIndex::isEngineOwned(const std::string_view path) const {
+        return isUnderEngineRoot(path, m_engineAssetsRoot);
     }
 
     bool AssetIndex::find(const ResourceId id, AssetRecord& out) const {
@@ -275,6 +302,10 @@ namespace TechEngine {
             return true;
         }
         return std::ranges::find(m_duplicates, id, &DuplicateAsset::id) != m_duplicates.end();
+    }
+
+    bool AssetIndex::isUnderEngineRoot(const std::string_view path, const std::string_view engineAssetsRoot) {
+        return !engineAssetsRoot.empty() && AssetNaming::isAtOrUnder(path, engineAssetsRoot);
     }
 
     bool AssetIndex::hasAssetExtension(const std::string_view path) {

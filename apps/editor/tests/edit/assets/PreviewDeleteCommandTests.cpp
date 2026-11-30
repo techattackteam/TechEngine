@@ -157,6 +157,16 @@ TEST_CASE("the preview carries the refusal the delete would give", "[editor][edi
 
         CHECK(previewPaths(project, {TechEngineTests::DELETE_KEPT_MESH}).refusal == std::error_code{ProjectError::CreateInProgress});
     }
+
+    SECTION("an engine asset") {
+        std::vector<std::string> paths = {TechEngineTests::enginePath(TechEngineTests::DELETE_ENGINE_MESH)};
+        PreviewDeleteCommand command{project.session, project.getRegistry(), project.files, project.cache, project.index, project.jobs, project.createBatches, std::move(paths), 1};
+        command.apply(project.scene);
+
+        EditorSnapshot snapshot;
+        project.session.buildSnapshot(project.scene, project.getRegistry(), snapshot);
+        CHECK(snapshot.deletePreview.refusal == std::error_code{ProjectError::DeletesEngineAsset});
+    }
 }
 
 TEST_CASE("a preview deletes nothing and leaves the index and the scene as they were", "[editor][edit][delete][preview][os]") {

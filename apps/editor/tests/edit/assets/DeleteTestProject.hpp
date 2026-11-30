@@ -47,8 +47,10 @@ namespace TechEngineTests {
     inline constexpr TechEngine::ResourceId DELETE_CRATE_MODEL_ID{0xDE1E000000000040};
     inline constexpr TechEngine::ResourceId DELETE_CRATE_MESH_ID{0xDE1E000000000041};
     inline constexpr TechEngine::ResourceId DELETE_CRATE_MATERIAL_ID{0xDE1E000000000042};
+    inline constexpr TechEngine::ResourceId DELETE_ENGINE_MESH_ID{0xDE1E000000000050};
 
     inline constexpr std::string_view DELETE_ASSETS_ROOT = "project://assets";
+    inline constexpr std::string_view DELETE_ENGINE_ASSETS_ROOT = "engine://assets";
     inline constexpr std::string_view DELETE_OPEN_SCENE = "assets/common/Scenes/Open.tescene";
     inline constexpr std::string_view DELETE_SCENES_FOLDER = "assets/common/Scenes";
     inline constexpr std::string_view DELETE_OTHER_SCENE = "assets/common/Other.tescene";
@@ -61,9 +63,15 @@ namespace TechEngineTests {
     inline constexpr std::string_view DELETE_CRATE_FOLDER = "assets/client/Crate";
     inline constexpr std::string_view DELETE_CRATE_MESH = "assets/client/Crate/Crate.temesh";
     inline constexpr std::string_view DELETE_CRATE_MATERIAL = "assets/client/Crate/Crate.tematerial";
+    inline constexpr std::string_view DELETE_ENGINE_CLIENT_FOLDER = "assets/client";
+    inline constexpr std::string_view DELETE_ENGINE_MESH = "assets/client/Engine.temesh";
 
     inline std::string projectPath(const std::string_view relative) {
         return "project://" + std::string(relative);
+    }
+
+    inline std::string enginePath(const std::string_view relative) {
+        return "engine://" + std::string(relative);
     }
 
     // On disk, with who names whom:
@@ -71,6 +79,7 @@ namespace TechEngineTests {
     //   Other.tescene names Mesh. Mesh.temesh's slot defaults to Paint, and Paint names Brick.
     //   Crate.temodel names Crate/Crate.temesh, whose slot defaults to Crate/Crate.tematerial.
     //   Crate.gltf is the source Crate/ was created from.
+    //   The engine folder holds Engine.temesh, which names nothing.
     class DeleteTestProject {
     private:
         ScratchDirectory m_scratch;
@@ -93,7 +102,10 @@ namespace TechEngineTests {
             m_scratch.makeDirectory("assets/common");
             m_scratch.makeDirectory("assets/client");
             m_scratch.makeDirectory("assets/server");
+            m_scratch.makeDirectory("engine/assets/common");
+            m_scratch.makeDirectory("engine/assets/client");
             m_mounts.mount("project", m_scratch.root());
+            m_mounts.mount("engine", m_scratch.root() / "engine");
 
             cache.registerLoader<TechEngine::SceneBytes>(TechEngine::SCENE_KIND, TechEngine::SCENE_TYPE_TAG, &TechEngine::SceneBytes::loadPayload);
             cache.registerLoader<TechEngine::Mesh>(TechEngine::MESH_KIND, TechEngine::MESH_TYPE_TAG, &TechEngine::Mesh::loadPayload);
@@ -117,8 +129,9 @@ namespace TechEngineTests {
             writeBytes(m_scratch, DELETE_BRICK, assetBytes(TechEngine::TEXTURE_KIND, DELETE_BRICK_ID, "texture"));
             writeModel(DELETE_CRATE_MODEL, DELETE_CRATE_MODEL_ID, DELETE_CRATE_MESH_ID);
             m_scratch.writeFile(DELETE_CRATE_SOURCE, "{}");
+            writeMesh("engine/" + std::string(DELETE_ENGINE_MESH), DELETE_ENGINE_MESH_ID, TechEngine::ResourceId{});
 
-            REQUIRE(index.build(files, DELETE_ASSETS_ROOT) == std::error_code{});
+            REQUIRE(index.build(files, DELETE_ASSETS_ROOT, DELETE_ENGINE_ASSETS_ROOT) == std::error_code{});
             session.setSceneFile(TechEngine::SceneFile{DELETE_OPEN_SCENE_ID, projectPath(DELETE_OPEN_SCENE)});
         }
 
@@ -139,6 +152,10 @@ namespace TechEngineTests {
 
         bool exists(const std::string_view relative) const {
             return std::filesystem::exists(m_scratch.root() / relative);
+        }
+
+        bool engineExists(const std::string_view relative) const {
+            return std::filesystem::exists(m_scratch.root() / "engine" / relative);
         }
 
         bool isIndexed(const TechEngine::ResourceId id) const {

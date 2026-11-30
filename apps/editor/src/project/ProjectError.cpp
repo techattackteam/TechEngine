@@ -44,6 +44,8 @@ namespace TechEngine {
                         return "delete would remove the open scene's file";
                     case ProjectError::CreateInProgress:
                         return "a create is still writing its files";
+                    case ProjectError::DeletesEngineAsset:
+                        return "delete would remove an engine asset, which a project cannot change";
                 }
                 return "unknown project error";
             }

@@ -35,6 +35,13 @@ namespace TechEngine {
         return path.substr(0, slash);
     }
 
+    bool AssetNaming::isAtOrUnder(const std::string_view path, const std::string_view root) {
+        if (!path.starts_with(root)) {
+            return false;
+        }
+        return path.size() == root.size() || path[root.size()] == '/';
+    }
+
     std::string AssetNaming::join(const std::string_view folder, const std::string_view name) {
         if (folder.empty()) {
             return std::string(name);

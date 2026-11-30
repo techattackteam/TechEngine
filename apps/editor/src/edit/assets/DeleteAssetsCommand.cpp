@@ -6,6 +6,7 @@
 #include <TechEngine/platform/files/FileError.hpp>
 
 #include <assets/index/AssetIndex.hpp>
+#include <assets/index/AssetNaming.hpp>
 #include <edit/assets/AssetReferenceClearer.hpp>
 #include <edit/assets/DeleteAssetsCommand.hpp>
 #include <edit/assets/RefreshAssetsCommand.hpp>
@@ -21,11 +22,18 @@ namespace TechEngine {
         : m_session(&session), m_files(&files), m_index(&index), m_jobs(&jobs), m_createBatches(&createBatches), m_paths(std::move(paths)) {
     }
 
-    std::error_code DeleteAssetsCommand::findRefusal(const EditSession& session, JobSystem& jobs, const std::span<const BatchId> createBatches, const std::span<const std::string> paths) {
+    std::error_code DeleteAssetsCommand::findRefusal(const EditSession& session, const AssetIndex& index, JobSystem& jobs, const std::span<const BatchId> createBatches, const std::span<const std::string> paths) {
         SceneFile sceneFile;
         const bool hasSceneFile = session.getSceneFile(sceneFile);
         if (hasSceneFile && isAtOrUnderAny(sceneFile.path, paths)) {
             return ProjectError::DeletesOpenScene;
+        }
+
+        const bool deletesEngineAsset = std::ranges::any_of(paths, [&index](const std::string& path) {
+            return index.isEngineOwned(path);
+        });
+        if (deletesEngineAsset) {
+            return ProjectError::DeletesEngineAsset;
         }
 
         const bool creating = std::ranges::any_of(createBatches, [&jobs](const BatchId batch) {
@@ -46,21 +54,14 @@ namespace TechEngine {
         }
     }
 
-    bool DeleteAssetsCommand::isAtOrUnder(const std::string_view path, const std::string_view root) {
-        if (!path.starts_with(root)) {
-            return false;
-        }
-        return path.size() == root.size() || path[root.size()] == '/';
-    }
-
     bool DeleteAssetsCommand::isAtOrUnderAny(const std::string_view path, const std::span<const std::string> roots) {
         return std::ranges::any_of(roots, [path](const std::string& root) {
-            return isAtOrUnder(path, root);
+            return AssetNaming::isAtOrUnder(path, root);
         });
     }
 
     void DeleteAssetsCommand::apply(Scene& scene) {
-        const std::error_code refusal = findRefusal(*m_session, *m_jobs, *m_createBatches, m_paths);
+        const std::error_code refusal = findRefusal(*m_session, *m_index, *m_jobs, *m_createBatches, m_paths);
         if (refusal) {
             TE_LOGGER_WARN("Nothing is deleted: {0}", refusal.message());
             return;

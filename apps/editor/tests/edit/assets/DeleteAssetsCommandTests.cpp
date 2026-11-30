@@ -26,6 +26,7 @@ using TechEngine::Material;
 using TechEngine::Mesh;
 using TechEngine::ProjectError;
 using TechEngineTests::DeleteTestProject;
+using TechEngineTests::enginePath;
 using TechEngineTests::projectPath;
 
 static void deletePaths(DeleteTestProject& project, const std::vector<std::string_view>& relatives) {
@@ -165,6 +166,35 @@ TEST_CASE("the open scene's own file is refused, and nothing is deleted", "[edit
     CHECK(warned(logs));
 }
 
+TEST_CASE("an engine asset is refused, and nothing is deleted", "[editor][edit][delete][engine][os]") {
+    DeleteTestProject project{"deleteRefusesEngineAsset"};
+    const std::uint64_t revision = project.index.getListingRevision();
+    const TechEngineTests::LogCaptureGuard logs;
+
+    SECTION("the file itself, beside a file that could be deleted") {
+        std::vector<std::string> paths = {enginePath(TechEngineTests::DELETE_ENGINE_MESH), projectPath(TechEngineTests::DELETE_KEPT_MESH)};
+        DeleteAssetsCommand command{project.session, project.files, project.index, project.jobs, project.createBatches, std::move(paths)};
+        command.apply(project.scene);
+
+        CHECK(project.exists(TechEngineTests::DELETE_KEPT_MESH));
+    }
+
+    SECTION("an engine side folder that holds it") {
+        std::vector<std::string> paths = {enginePath(TechEngineTests::DELETE_ENGINE_CLIENT_FOLDER)};
+        DeleteAssetsCommand command{project.session, project.files, project.index, project.jobs, project.createBatches, std::move(paths)};
+        command.apply(project.scene);
+
+        CHECK(project.engineExists(TechEngineTests::DELETE_ENGINE_CLIENT_FOLDER));
+    }
+
+    CHECK(project.engineExists(TechEngineTests::DELETE_ENGINE_MESH));
+    CHECK(project.isIndexed(TechEngineTests::DELETE_ENGINE_MESH_ID));
+    CHECK(project.isIndexed(TechEngineTests::DELETE_KEPT_MESH_ID));
+    CHECK(project.index.getListingRevision() == revision);
+    CHECK_FALSE(project.session.hasUnsavedEdits());
+    CHECK(warned(logs));
+}
+
 TEST_CASE("a delete while a create runs is refused, and the same delete applies once the create finishes", "[editor][edit][delete][os]") {
     DeleteTestProject project{"deleteRefusesDuringCreate"};
     project.startCreate();
@@ -190,13 +220,22 @@ TEST_CASE("findRefusal names the reason", "[editor][edit][delete][os]") {
     const std::vector<std::string> openScene = {projectPath(TechEngineTests::DELETE_OPEN_SCENE)};
     const std::vector<std::string> kept = {projectPath(TechEngineTests::DELETE_KEPT_MESH)};
     const std::vector<std::string> lookalike = {projectPath("assets/common/Scenes/Open.tescene-old")};
+    const std::vector<std::string> engineMesh = {enginePath(TechEngineTests::DELETE_ENGINE_MESH)};
+    const std::vector<std::string> engineFolder = {enginePath(TechEngineTests::DELETE_ENGINE_CLIENT_FOLDER)};
+    const std::vector<std::string> engineAndOpenScene = {enginePath(TechEngineTests::DELETE_ENGINE_MESH), projectPath(TechEngineTests::DELETE_OPEN_SCENE)};
+    const std::vector<std::string> projectLookalike = {projectPath(TechEngineTests::DELETE_ENGINE_MESH)};
 
-    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.jobs, project.createBatches, openScene) == std::error_code{ProjectError::DeletesOpenScene});
-    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.jobs, project.createBatches, kept) == std::error_code{});
-    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.jobs, project.createBatches, lookalike) == std::error_code{});
+    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.jobs, project.createBatches, openScene) == std::error_code{ProjectError::DeletesOpenScene});
+    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.jobs, project.createBatches, kept) == std::error_code{});
+    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.jobs, project.createBatches, lookalike) == std::error_code{});
+    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.jobs, project.createBatches, engineMesh) == std::error_code{ProjectError::DeletesEngineAsset});
+    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.jobs, project.createBatches, engineFolder) == std::error_code{ProjectError::DeletesEngineAsset});
+    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.jobs, project.createBatches, engineAndOpenScene) == std::error_code{ProjectError::DeletesOpenScene});
+    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.jobs, project.createBatches, projectLookalike) == std::error_code{});
 
     project.startCreate();
-    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.jobs, project.createBatches, kept) == std::error_code{ProjectError::CreateInProgress});
+    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.jobs, project.createBatches, kept) == std::error_code{ProjectError::CreateInProgress});
+    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.jobs, project.createBatches, engineMesh) == std::error_code{ProjectError::DeletesEngineAsset});
 }
 
 TEST_CASE("collectDeletedRecords takes the records at and under each path, and not a sibling that shares its name's start", "[editor][edit][delete][os]") {

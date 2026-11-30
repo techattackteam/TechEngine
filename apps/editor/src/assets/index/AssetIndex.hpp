@@ -54,17 +54,18 @@ namespace TechEngine {
     class AssetIndex {
     private:
         std::string m_assetsRoot;
+        std::string m_engineAssetsRoot;
         std::vector<AssetRecord> m_records;
         std::vector<DuplicateAsset> m_duplicates;
         std::vector<ListedEntry> m_listing;
         std::uint64_t m_listingRevision = 0;
 
     public:
-        // A failed build keeps the records and the listing of the last build that succeeded.
-        std::error_code build(const FileAccess& files, std::string_view assetsRoot);
+        std::error_code build(const FileAccess& files, std::string_view assetsRoot, std::string_view engineAssetsRoot = {});
 
-        // Builds again from the root of the last successful build.
         std::error_code rebuild(const FileAccess& files);
+
+        bool isEngineOwned(std::string_view path) const;
 
         bool find(ResourceId id, AssetRecord& out) const;
 
@@ -88,6 +89,8 @@ namespace TechEngine {
         bool readRecord(const FileAccess& files, const std::string& path, Side side, std::uint64_t size, AssetRecord& out) const;
 
         bool isTaken(ResourceId id) const;
+
+        static bool isUnderEngineRoot(std::string_view path, std::string_view engineAssetsRoot);
 
         static bool hasAssetExtension(std::string_view path);
 

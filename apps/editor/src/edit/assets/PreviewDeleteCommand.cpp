@@ -10,6 +10,7 @@
 #include <TechEngine/platform/files/FileAccess.hpp>
 
 #include <assets/index/AssetIndex.hpp>
+#include <assets/index/AssetNaming.hpp>
 #include <edit/assets/DeleteAssetsCommand.hpp>
 #include <edit/assets/DeletePreview.hpp>
 #include <edit/assets/PreviewDeleteCommand.hpp>
@@ -29,14 +30,14 @@ namespace TechEngine {
         DeletePreview preview;
         preview.sequence = m_sequence;
         preview.paths = m_paths;
-        preview.refusal = DeleteAssetsCommand::findRefusal(*m_session, *m_jobs, *m_createBatches, m_paths);
+        preview.refusal = DeleteAssetsCommand::findRefusal(*m_session, *m_index, *m_jobs, *m_createBatches, m_paths);
 
         for (const ListedEntry& entry: m_index->getListing()) {
             if (entry.kind == ListedKind::Folder) {
                 continue;
             }
             const bool held = std::ranges::any_of(m_paths, [&entry](const std::string& path) {
-                return entry.path != path && DeleteAssetsCommand::isAtOrUnder(entry.path, path);
+                return entry.path != path && AssetNaming::isAtOrUnder(entry.path, path);
             });
             if (held) {
                 preview.heldFileCount++;
