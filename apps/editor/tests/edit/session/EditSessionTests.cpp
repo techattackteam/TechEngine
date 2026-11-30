@@ -1,6 +1,7 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/base/stringid/StringId.hpp>
 #include <TechEngine/core/camera/Camera.hpp>
+#include <TechEngine/core/light/SpotLight.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
 #include <TechEngine/core/scene/ComponentTypeId.hpp>
@@ -475,6 +476,34 @@ TEST_CASE("a selected Camera is published as five editable fields in visit order
     checkField(row, 2, "farPlane", FieldKind::Float, FieldValue{1000.0f});
     checkField(row, 3, "exposure", FieldKind::Float, FieldValue{0.0f});
     checkField(row, 4, "main", FieldKind::Bool, FieldValue{true});
+}
+
+TEST_CASE("a selected SpotLight is published as seven editable fields in visit order", "[editor][edit]") {
+    TechEngine::ComponentRegistry registry;
+    registry.registerComponent<TechEngine::Hierarchy>(TechEngine::Hierarchy::tag);
+    registry.registerComponent<Transform>(Transform::tag);
+    registry.registerComponent<TechEngine::Name>(TechEngine::Name::tag);
+    registry.registerComponent<TechEngine::SpotLight>(TechEngine::SpotLight::tag);
+    TechEngine::Scene scene(registry);
+    const Entity entity = scene.createEntity();
+    scene.addComponent<TechEngine::SpotLight>(entity);
+    TechEngine::EditSession session;
+    session.setSelection({entity}, entity, 1);
+
+    EditorSnapshot snapshot;
+    session.buildSnapshot(scene, registry, snapshot);
+
+    const ComponentRow& row = componentRowFor(snapshot, TechEngine::componentTypeId<TechEngine::SpotLight>());
+    CHECK(row.tag == TechEngine::SpotLight::tag);
+    CHECK(row.removable);
+    REQUIRE(row.fields.size() == 7);
+    checkField(row, 0, "color.r", FieldKind::Float, FieldValue{1.0f});
+    checkField(row, 1, "color.g", FieldKind::Float, FieldValue{1.0f});
+    checkField(row, 2, "color.b", FieldKind::Float, FieldValue{1.0f});
+    checkField(row, 3, "luminousPower", FieldKind::Float, FieldValue{800.0f});
+    checkField(row, 4, "range", FieldKind::Float, FieldValue{10.0f});
+    checkField(row, 5, "innerConeAngle", FieldKind::Float, FieldValue{0.0f});
+    checkField(row, 6, "outerConeAngle", FieldKind::Float, FieldValue{45.0f});
 }
 
 TEST_CASE("an Entity field with no live target is published with an empty name", "[editor][edit]") {

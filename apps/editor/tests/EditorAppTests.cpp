@@ -1,5 +1,8 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/core/camera/Camera.hpp>
+#include <TechEngine/core/light/DirectionalLight.hpp>
+#include <TechEngine/core/light/PointLight.hpp>
+#include <TechEngine/core/light/SpotLight.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
 #include <TechEngine/core/mesh/MeshRenderer.hpp>
 #include <TechEngine/core/resources/PackReader.hpp>
@@ -230,6 +233,15 @@ TEST_CASE("the editor registers MeshRenderer and Camera", "[editor]") {
 
     CHECK(editor.registers(TechEngine::componentTypeId<TechEngine::MeshRenderer>()));
     CHECK(editor.registers(TechEngine::componentTypeId<TechEngine::Camera>()));
+}
+
+TEST_CASE("the editor registers the three light components", "[editor]") {
+    EditorProbe editor{std::filesystem::path{}, std::filesystem::path{}};
+    editor.bootstrapSimulation();
+
+    CHECK(editor.registers(TechEngine::componentTypeId<TechEngine::DirectionalLight>()));
+    CHECK(editor.registers(TechEngine::componentTypeId<TechEngine::PointLight>()));
+    CHECK(editor.registers(TechEngine::componentTypeId<TechEngine::SpotLight>()));
 }
 
 TEST_CASE("init mounts the project set", "[editor][gpu][os]") {
