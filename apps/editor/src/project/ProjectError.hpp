@@ -22,7 +22,10 @@ namespace TechEngine {
         UnsupportedDdsFormat,
         DeletesOpenScene,
         CreateInProgress,
-        DeletesEngineAsset
+        DeletesEngineAsset,
+        UnsupportedShaderType,
+        ShaderNotClient,
+        MalformedInclude
     };
 
     const std::error_category& projectErrorCategory();

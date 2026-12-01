@@ -10,7 +10,7 @@
 #include <TechEngine/platform/files/FileAccess.hpp>
 
 #include <assets/index/AssetIndex.hpp>
-#include <assets/index/AssetNaming.hpp>
+#include <assets/index/AssetPaths.hpp>
 #include <edit/assets/DeleteAssetsCommand.hpp>
 #include <edit/assets/DeletePreview.hpp>
 #include <edit/assets/PreviewDeleteCommand.hpp>
@@ -37,7 +37,7 @@ namespace TechEngine {
                 continue;
             }
             const bool held = std::ranges::any_of(m_paths, [&entry](const std::string& path) {
-                return entry.path != path && AssetNaming::isAtOrUnder(entry.path, path);
+                return entry.path != path && AssetPaths::isAtOrUnder(entry.path, path);
             });
             if (held) {
                 preview.heldFileCount++;

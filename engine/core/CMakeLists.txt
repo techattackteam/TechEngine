@@ -34,6 +34,7 @@ techengine_module(core
           src/serialization/ReadError.cpp
           src/serialization/Reader.cpp
           src/serialization/Writer.cpp
+          src/shader/Shader.cpp
           src/systems/Schedule.cpp
           src/systems/ScheduleAccess.cpp
           src/systems/ScheduleRegistration.cpp
@@ -92,6 +93,7 @@ techengine_module(core
           include/TechEngine/core/serialization/ReferenceVisitor.hpp
           include/TechEngine/core/serialization/Visit.hpp
           include/TechEngine/core/serialization/Writer.hpp
+          include/TechEngine/core/shader/Shader.hpp
           include/TechEngine/core/systems/EventHandler.hpp
           include/TechEngine/core/systems/ISystem.hpp
           include/TechEngine/core/systems/InputNotification.hpp
@@ -154,6 +156,7 @@ if(TE_BUILD_TESTS)
           tests/serialization/ReferenceVisitorTests.cpp
           tests/serialization/VisitTests.cpp
           tests/serialization/WriterReaderTests.cpp
+          tests/shader/ShaderTests.cpp
           tests/systems/InputDeliveryTests.cpp
           tests/systems/ScheduleTests.cpp
           tests/systems/SerialExecutorTests.cpp

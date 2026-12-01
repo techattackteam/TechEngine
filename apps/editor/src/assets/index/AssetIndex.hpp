@@ -95,8 +95,5 @@ namespace TechEngine {
         static bool hasAssetExtension(std::string_view path);
 
         static ListedKind sourceKindOf(std::string_view path);
-
-        // Empty when the file name has no dot.
-        static std::string lowerExtensionOf(std::string_view path);
     };
 }

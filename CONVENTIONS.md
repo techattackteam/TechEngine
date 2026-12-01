@@ -494,6 +494,15 @@ the implementation or repeat another case.
 - **A scaffold obeys this too.** Its stubs sit inside the rewritten code, not in a new call
   beside the old line.
 
+### Asset path helpers live in `AssetPaths`
+
+A function that takes apart or builds an asset path, a file name, an extension or a side folder
+is a static member of `AssetPaths` (`apps/editor/src/assets/index/AssetPaths.hpp`). Look there
+before writing one, and add a missing one there. Never add it as a private helper to an importer, a
+panel or a command, and never start a second helper class for it. Decided 2026-12-01 (S12-T14),
+after `sideOf`, the extension check and the last-segment cut had each been written in two or three
+classes.
+
 ## CMake
 
 - **Module libraries → real target `TechEngine<Module>`** (`TechEngineBase`, `TechEngineCore`).

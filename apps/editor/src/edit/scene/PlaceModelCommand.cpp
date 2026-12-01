@@ -12,7 +12,7 @@
 #include <TechEngine/platform/files/FileAccess.hpp>
 
 #include <assets/index/AssetIndex.hpp>
-#include <assets/index/AssetNaming.hpp>
+#include <assets/index/AssetPaths.hpp>
 #include <edit/scene/MaterialSlotRebuild.hpp>
 #include <edit/scene/PlaceModelCommand.hpp>
 #include <edit/session/EditSession.hpp>
@@ -95,7 +95,7 @@ namespace TechEngine {
     // A mesh is placed as a model of one root node, named after the file and at the origin.
     void PlaceModelCommand::wrapMesh(const AssetRecord& record, Model& out) {
         ModelNode node;
-        node.name = std::string(AssetNaming::stemOf(record.path));
+        node.name = std::string(AssetPaths::stemOf(record.path));
         node.mesh = record.id;
         out.nodes.push_back(std::move(node));
     }

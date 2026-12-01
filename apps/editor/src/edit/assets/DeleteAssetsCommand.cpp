@@ -6,7 +6,7 @@
 #include <TechEngine/platform/files/FileError.hpp>
 
 #include <assets/index/AssetIndex.hpp>
-#include <assets/index/AssetNaming.hpp>
+#include <assets/index/AssetPaths.hpp>
 #include <edit/assets/AssetReferenceClearer.hpp>
 #include <edit/assets/DeleteAssetsCommand.hpp>
 #include <edit/assets/RefreshAssetsCommand.hpp>
@@ -56,7 +56,7 @@ namespace TechEngine {
 
     bool DeleteAssetsCommand::isAtOrUnderAny(const std::string_view path, const std::span<const std::string> roots) {
         return std::ranges::any_of(roots, [path](const std::string& root) {
-            return AssetNaming::isAtOrUnder(path, root);
+            return AssetPaths::isAtOrUnder(path, root);
         });
     }
 

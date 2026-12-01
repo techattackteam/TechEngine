@@ -2,6 +2,7 @@
 #include <TechEngine/core/model/Model.hpp>
 #include <TechEngine/core/resources/Side.hpp>
 
+#include <assets/index/AssetPaths.hpp>
 #include <edit/snapshot/EditorSnapshot.hpp>
 
 #include <algorithm>
@@ -243,18 +244,15 @@ namespace TechEngine {
         const auto lower = [](const char character) {
             return static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
         };
-        const auto leaf = [](const std::string_view path) {
-            return path.substr(path.rfind('/') + 1);
-        };
-        std::ranges::stable_sort(out, [this, &lower, &leaf](const std::size_t left, const std::size_t right) {
+        std::ranges::stable_sort(out, [this, &lower](const std::size_t left, const std::size_t right) {
             const bool leftFolder = listing[left].kind == ListedKind::Folder;
             const bool rightFolder = listing[right].kind == ListedKind::Folder;
             if (leftFolder != rightFolder) {
                 return leftFolder;
             }
 
-            const std::string_view leftName = leaf(listing[left].path);
-            const std::string_view rightName = leaf(listing[right].path);
+            const std::string_view leftName = AssetPaths::nameOf(listing[left].path);
+            const std::string_view rightName = AssetPaths::nameOf(listing[right].path);
             const std::size_t length = std::min(leftName.size(), rightName.size());
             for (std::size_t i = 0; i < length; i++) {
                 const char leftCharacter = lower(leftName[i]);
