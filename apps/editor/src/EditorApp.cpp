@@ -14,7 +14,6 @@
 #include <TechEngine/core/scene/SceneAsset.hpp>
 #include <TechEngine/core/scene/components/Transform.hpp>
 #include <TechEngine/core/texture/Texture.hpp>
-#include <TechEngine/platform/Platform.hpp>
 #include <TechEngine/platform/files/FileAccess.hpp>
 #include <TechEngine/platform/files/FileError.hpp>
 
@@ -44,6 +43,8 @@
 namespace TechEngine {
     static constexpr std::string_view EDITOR_TITLE = "TechEngine Editor";
     static constexpr std::string_view MANIFEST_PATH = "project://project.toml";
+    static constexpr std::string_view PROJECT_ASSETS_ROOT = "project://assets";
+    static constexpr std::string_view ENGINE_ASSETS_ROOT = "engine://assets";
     static constexpr std::string_view STARTUP_SCENE_PATH = "project://assets/common/Startup.tescene";
     static constexpr std::string_view TRIANGLE_MESH_PATH = "project://assets/client/Triangle.temesh";
     static constexpr std::string_view LAYOUT_FOLDER = "project://editorSettings";
@@ -78,14 +79,14 @@ namespace TechEngine {
             TE_LOGGER_WARN("The console shows no log, because its sink did not register: {0}", consoleError.message());
         }
         m_mounts.mount("project", m_projectRoot);
-        m_mounts.mount("engine", executablePath().parent_path() / "engine");
+        m_mounts.mount("engine", TE_EDITOR_ENGINE_ROOT);
         const std::error_code loadError = m_project.load(m_files, MANIFEST_PATH);
         TE_CHECK(!loadError, "Failed to load project.toml under {0}: {1}", m_projectRoot.string(), loadError.message());
 
         const auto& root = m_project.root();
         m_mounts.mount("assets", root / "assets" / "common", 0);
         m_mounts.mount("assets", root / "assets" / "client", 100);
-        const std::error_code indexError = m_assets.build(m_files, "project://assets");
+        const std::error_code indexError = m_assets.build(m_files, PROJECT_ASSETS_ROOT, ENGINE_ASSETS_ROOT);
         TE_CHECK(!indexError, "Failed to index the assets under {0}: {1}", root.string(), indexError.message());
         TE_LOGGER_INFO("Indexed {0} assets with {1} duplicates", m_assets.getRecords().size(), m_assets.getDuplicates().size());
         TE_LOGGER_INFO("Opened project '{0}' at {1}", m_project.name(), root.string());

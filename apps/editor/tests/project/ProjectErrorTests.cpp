@@ -8,7 +8,7 @@
 
 using TechEngine::ProjectError;
 
-static constexpr std::array<ProjectError, 16> ALL_CODES{
+static constexpr std::array<ProjectError, 17> ALL_CODES{
     ProjectError::ParseFailed,
     ProjectError::SchemaInvalid,
     ProjectError::NoStartupScene,
@@ -25,6 +25,7 @@ static constexpr std::array<ProjectError, 16> ALL_CODES{
     ProjectError::UnsupportedDdsFormat,
     ProjectError::DeletesOpenScene,
     ProjectError::CreateInProgress,
+    ProjectError::DeletesEngineAsset,
 };
 
 TEST_CASE("every ProjectError code converts into the project category", "[editor][project][projecterror]") {

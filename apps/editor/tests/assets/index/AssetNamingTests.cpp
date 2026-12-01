@@ -54,6 +54,18 @@ TEST_CASE("a path's folder is everything before its last slash", "[editor][asset
     CHECK(AssetNaming::folderOf("") == "");
 }
 
+TEST_CASE("a path is at or under a root when it is the root or sits below one of its slashes", "[editor][assets][naming]") {
+    CHECK(AssetNaming::isAtOrUnder("project://assets/common", "project://assets/common"));
+    CHECK(AssetNaming::isAtOrUnder("project://assets/common/Kart", "project://assets/common"));
+    CHECK(AssetNaming::isAtOrUnder("project://assets/common/Kart/Kart.temodel", "project://assets/common"));
+
+    CHECK_FALSE(AssetNaming::isAtOrUnder("project://assets/common-old", "project://assets/common"));
+    CHECK_FALSE(AssetNaming::isAtOrUnder("project://assets/commonKart.temodel", "project://assets/common"));
+    CHECK_FALSE(AssetNaming::isAtOrUnder("project://assets", "project://assets/common"));
+    CHECK_FALSE(AssetNaming::isAtOrUnder("engine://assets/common", "project://assets/common"));
+    CHECK_FALSE(AssetNaming::isAtOrUnder("", "project://assets"));
+}
+
 TEST_CASE("joining puts one slash between a folder and a name, and none after an empty folder", "[editor][assets][naming]") {
     CHECK(AssetNaming::join("project://assets/client", "Brick") == "project://assets/client/Brick");
     CHECK(AssetNaming::join("", "Brick") == "Brick");

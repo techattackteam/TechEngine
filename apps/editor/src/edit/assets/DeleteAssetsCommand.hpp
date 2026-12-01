@@ -28,11 +28,9 @@ namespace TechEngine {
     public:
         DeleteAssetsCommand(EditSession& session, FileAccess& files, AssetIndex& index, JobSystem& jobs, const std::vector<BatchId>& createBatches, std::vector<std::string> paths);
 
-        static std::error_code findRefusal(const EditSession& session, JobSystem& jobs, std::span<const BatchId> createBatches, std::span<const std::string> paths);
+        static std::error_code findRefusal(const EditSession& session, const AssetIndex& index, JobSystem& jobs, std::span<const BatchId> createBatches, std::span<const std::string> paths);
 
         static void collectDeletedRecords(const AssetIndex& index, std::span<const std::string> paths, std::vector<AssetRecord>& out);
-
-        static bool isAtOrUnder(std::string_view path, std::string_view root);
 
         static bool isAtOrUnderAny(std::string_view path, std::span<const std::string> roots);
 

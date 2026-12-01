@@ -55,6 +55,7 @@ using TechEngineTests::ScratchDirectory;
 using TechEngineTests::writeBytes;
 
 static constexpr std::string_view INDEX_ASSETS_ROOT = "project://assets";
+static constexpr std::string_view INDEX_ENGINE_ASSETS_ROOT = "engine://assets";
 
 static constexpr ResourceId COMMON_SCENE_ID{0x1000000000000001};
 static constexpr ResourceId CLIENT_SCENE_ID{0x2000000000000002};
@@ -65,6 +66,8 @@ static constexpr ResourceId COMMON_MESH_ID{0x7100000000000071};
 static constexpr ResourceId COMMON_MODEL_ID{0x7200000000000072};
 static constexpr ResourceId COMMON_TEXTURE_ID{0x7300000000000073};
 static constexpr ResourceId COMMON_MATERIAL_ID{0x7400000000000074};
+static constexpr ResourceId ENGINE_SCENE_ID{0xE000000000000001};
+static constexpr ResourceId ENGINE_MESH_ID{0xE000000000000002};
 
 class IndexScratch {
 public:
@@ -72,7 +75,10 @@ public:
         m_scratch.makeDirectory("assets/common");
         m_scratch.makeDirectory("assets/client");
         m_scratch.makeDirectory("assets/server");
+        m_scratch.makeDirectory("engine/assets/common");
+        m_scratch.makeDirectory("engine/assets/client");
         m_mounts.mount("project", m_scratch.root());
+        m_mounts.mount("engine", m_scratch.root() / "engine");
     }
 
     const ScratchDirectory& scratch() const {
@@ -86,6 +92,12 @@ public:
     AssetIndex buildIndex() const {
         AssetIndex index;
         REQUIRE(index.build(m_files, INDEX_ASSETS_ROOT) == std::error_code{});
+        return index;
+    }
+
+    AssetIndex buildIndexWithEngine() const {
+        AssetIndex index;
+        REQUIRE(index.build(m_files, INDEX_ASSETS_ROOT, INDEX_ENGINE_ASSETS_ROOT) == std::error_code{});
         return index;
     }
 
@@ -646,4 +658,197 @@ TEST_CASE("a failed build keeps the side folders of the last build that succeede
     index.collectSideFolders(folders);
     REQUIRE(folders.size() == 3);
     CHECK(folders[1].path == "project://assets/client");
+}
+
+TEST_CASE("build indexes an engine asset under its engine path and side, beside the project's", "[editor][assets][engine][os]") {
+    const IndexScratch env{"assetIndexEngineAsset"};
+    env.writeScene("assets/common/level.tescene", COMMON_SCENE_ID);
+    env.writeScene("engine/assets/common/Default.tescene", ENGINE_SCENE_ID);
+    writeBytes(env.scratch(), "engine/assets/client/Shapes/Cube.temesh", assetBytes(MESH_KIND, ENGINE_MESH_ID, "mesh payload"));
+
+    const AssetIndex index = env.buildIndexWithEngine();
+
+    CHECK(index.getRecords().size() == 3);
+    CHECK(index.getDuplicates().empty());
+
+    AssetRecord scene;
+    REQUIRE(index.find(ENGINE_SCENE_ID, scene));
+    CHECK(scene.typeTag == SCENE_TYPE_TAG);
+    CHECK(scene.side == Side::Common);
+    CHECK(scene.path == "engine://assets/common/Default.tescene");
+
+    AssetRecord mesh;
+    REQUIRE(index.find(ENGINE_MESH_ID, mesh));
+    CHECK(mesh.typeTag == MESH_TYPE_TAG);
+    CHECK(mesh.side == Side::Client);
+    CHECK(mesh.path == "engine://assets/client/Shapes/Cube.temesh");
+
+    AssetRecord project;
+    REQUIRE(index.find(COMMON_SCENE_ID, project));
+    CHECK(project.path == "project://assets/common/level.tescene");
+}
+
+TEST_CASE("the listing the browser shows leaves out every engine file and folder", "[editor][assets][engine][listing][os]") {
+    const IndexScratch env{"assetIndexEngineUnlisted"};
+    env.writeScene("assets/common/level.tescene", COMMON_SCENE_ID);
+    env.writeScene("engine/assets/common/Default.tescene", ENGINE_SCENE_ID);
+    env.scratch().writeFile("engine/assets/client/Shaders/Forward.glsl", "#version 460 core\nvoid main() {}\n");
+    env.scratch().writeFile("engine/assets/client/.gitkeep", "");
+
+    const AssetIndex index = env.buildIndexWithEngine();
+
+    AssetRecord record;
+    REQUIRE(index.find(ENGINE_SCENE_ID, record));
+    REQUIRE(index.getListing().size() == 1);
+    const ListedEntry& level = index.getListing().front();
+    CHECK(level.path == "project://assets/common/level.tescene");
+    CHECK(level.kind == ListedKind::Asset);
+    CHECK(level.id == COMMON_SCENE_ID);
+
+    std::vector<SideFolder> folders;
+    index.collectSideFolders(folders);
+    REQUIRE(folders.size() == 3);
+    for (const SideFolder& folder: folders) {
+        CHECK(folder.path.starts_with("project://assets/"));
+    }
+}
+
+TEST_CASE("the engine root is quiet about a text source and warns about an asset it cannot read", "[editor][assets][engine][os]") {
+    const IndexScratch env{"assetIndexEngineSkips"};
+    env.scratch().writeFile("engine/assets/client/Shaders/Forward.glsl", "#version 460 core\nvoid main() {}\n");
+    env.scratch().writeFile("engine/assets/client/short.temesh", "tiny");
+    const TechEngineTests::LogCaptureGuard logs;
+
+    const AssetIndex index = env.buildIndexWithEngine();
+
+    CHECK(index.getRecords().empty());
+    CHECK_FALSE(loggedSkip(logs, "engine://assets/client/Shaders/Forward.glsl"));
+    CHECK(loggedSkip(logs, "engine://assets/client/short.temesh"));
+}
+
+TEST_CASE("an id held in both the project and the engine is a duplicate, indexed under neither", "[editor][assets][engine][os]") {
+    const IndexScratch env{"assetIndexEngineDuplicate"};
+    env.writeScene("assets/common/level.tescene", COMMON_SCENE_ID);
+    env.writeScene("assets/client/copy.tescene", DUPLICATED_ID);
+    env.writeScene("engine/assets/common/Default.tescene", DUPLICATED_ID);
+
+    AssetIndex index = env.buildIndexWithEngine();
+
+    REQUIRE(index.getDuplicates().size() == 1);
+    const DuplicateAsset& duplicate = index.getDuplicates().front();
+    CHECK(duplicate.id == DUPLICATED_ID);
+    const bool inOrder = duplicate.firstPath == "engine://assets/common/Default.tescene" && duplicate.secondPath == "project://assets/client/copy.tescene";
+    const bool reversed = duplicate.firstPath == "project://assets/client/copy.tescene" && duplicate.secondPath == "engine://assets/common/Default.tescene";
+    CHECK((inOrder || reversed));
+
+    AssetRecord record;
+    CHECK_FALSE(index.find(DUPLICATED_ID, record));
+    CHECK(index.getRecords().size() == 1);
+
+    const ListedEntry* copy = findListed(index, "project://assets/client/copy.tescene");
+    REQUIRE(copy != nullptr);
+    CHECK(copy->kind == ListedKind::Other);
+
+    for (int i = 0; i < 64; i++) {
+        REQUIRE(index.generateId() != DUPLICATED_ID);
+    }
+}
+
+TEST_CASE("an id the engine holds is taken for the project too", "[editor][assets][engine][os]") {
+    const IndexScratch env{"assetIndexEngineTaken"};
+    env.writeScene("engine/assets/common/Default.tescene", ENGINE_SCENE_ID);
+    AssetIndex index = env.buildIndexWithEngine();
+    const TechEngineTests::FatalAssertGuard guard;
+
+    const AssetRecord clash{ENGINE_SCENE_ID, SCENE_TYPE_TAG, Side::Common, "project://assets/common/clash.tescene"};
+    REQUIRE_THROWS_AS(index.add(clash), TechEngineTests::AssertFired);
+    for (int i = 0; i < 64; i++) {
+        REQUIRE(index.generateId() != ENGINE_SCENE_ID);
+    }
+}
+
+TEST_CASE("rebuild rescans the engine root as well as the project's", "[editor][assets][engine][listing][os]") {
+    const IndexScratch env{"assetIndexEngineRebuild"};
+    env.writeScene("engine/assets/common/Default.tescene", ENGINE_SCENE_ID);
+    AssetIndex index = env.buildIndexWithEngine();
+
+    std::filesystem::remove(env.scratch().root() / "engine" / "assets" / "common" / "Default.tescene");
+    writeBytes(env.scratch(), "engine/assets/client/Cube.temesh", assetBytes(MESH_KIND, ENGINE_MESH_ID, "mesh payload"));
+    env.writeScene("assets/common/level.tescene", COMMON_SCENE_ID);
+
+    REQUIRE(index.rebuild(env.files()) == std::error_code{});
+
+    AssetRecord record;
+    CHECK_FALSE(index.find(ENGINE_SCENE_ID, record));
+    REQUIRE(index.find(ENGINE_MESH_ID, record));
+    CHECK(record.path == "engine://assets/client/Cube.temesh");
+    CHECK(index.find(COMMON_SCENE_ID, record));
+    CHECK(findListed(index, "engine://assets/client/Cube.temesh") == nullptr);
+    CHECK(index.isEngineOwned("engine://assets/client/Cube.temesh"));
+}
+
+TEST_CASE("a missing engine side folder fails the build and keeps the last one that succeeded", "[editor][assets][engine][os]") {
+    const IndexScratch env{"assetIndexEngineMissingSide"};
+    env.writeScene("engine/assets/common/Default.tescene", ENGINE_SCENE_ID);
+    AssetIndex index = env.buildIndexWithEngine();
+    const std::uint64_t revision = index.getListingRevision();
+
+    std::filesystem::remove_all(env.scratch().root() / "engine" / "assets" / "client");
+
+    CHECK(index.rebuild(env.files()) == FileError::NotFound);
+    AssetRecord record;
+    CHECK(index.find(ENGINE_SCENE_ID, record));
+    CHECK(index.getListingRevision() == revision);
+    CHECK(index.isEngineOwned("engine://assets/common/Default.tescene"));
+}
+
+TEST_CASE("the engine root has no server side", "[editor][assets][engine][os]") {
+    const IndexScratch env{"assetIndexEngineSides"};
+    env.writeScene("engine/assets/server/Arena.tescene", ENGINE_SCENE_ID);
+
+    const AssetIndex index = env.buildIndexWithEngine();
+
+    AssetRecord record;
+    CHECK_FALSE(index.find(ENGINE_SCENE_ID, record));
+}
+
+TEST_CASE("a path is engine-owned at or under the engine root of the last successful build", "[editor][assets][engine][os]") {
+    const IndexScratch env{"assetIndexEngineOwned"};
+
+    SECTION("built with an engine root") {
+        const AssetIndex index = env.buildIndexWithEngine();
+
+        CHECK(index.isEngineOwned("engine://assets"));
+        CHECK(index.isEngineOwned("engine://assets/common"));
+        CHECK(index.isEngineOwned("engine://assets/client/Shaders/Forward.glsl"));
+        CHECK_FALSE(index.isEngineOwned("engine://assets-old/common/Default.tescene"));
+        CHECK_FALSE(index.isEngineOwned("project://assets/common/level.tescene"));
+        CHECK_FALSE(index.isEngineOwned("project://assets"));
+        CHECK_FALSE(index.isEngineOwned(""));
+    }
+
+    SECTION("built without one") {
+        const AssetIndex index = env.buildIndex();
+
+        CHECK_FALSE(index.isEngineOwned("engine://assets/common/Default.tescene"));
+        CHECK_FALSE(index.isEngineOwned(""));
+    }
+
+    SECTION("never built") {
+        const AssetIndex index;
+
+        CHECK_FALSE(index.isEngineOwned("engine://assets/common/Default.tescene"));
+    }
+
+    SECTION("a later build without an engine root drops the engine's records and its ownership") {
+        env.writeScene("engine/assets/common/Default.tescene", ENGINE_SCENE_ID);
+        AssetIndex index = env.buildIndexWithEngine();
+        REQUIRE(index.isEngineOwned("engine://assets/common/Default.tescene"));
+
+        REQUIRE(index.build(env.files(), INDEX_ASSETS_ROOT) == std::error_code{});
+
+        AssetRecord record;
+        CHECK_FALSE(index.find(ENGINE_SCENE_ID, record));
+        CHECK_FALSE(index.isEngineOwned("engine://assets/common/Default.tescene"));
+    }
 }

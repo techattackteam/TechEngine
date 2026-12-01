@@ -21,7 +21,8 @@ namespace TechEngine {
         ImageUnreadable,
         UnsupportedDdsFormat,
         DeletesOpenScene,
-        CreateInProgress
+        CreateInProgress,
+        DeletesEngineAsset
     };
 
     const std::error_category& projectErrorCategory();
