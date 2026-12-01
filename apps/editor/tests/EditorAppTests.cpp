@@ -17,6 +17,7 @@
 #include <TechEngine/core/scene/components/Hierarchy.hpp>
 #include <TechEngine/core/scene/components/Name.hpp>
 #include <TechEngine/core/scene/components/Transform.hpp>
+#include <TechEngine/core/shader/Shader.hpp>
 #include <TechEngine/platform/files/FileAccess.hpp>
 #include <TechEngine/platform/files/MountTable.hpp>
 #include <TechEngine/testing/AppTestAccess.hpp>
@@ -296,6 +297,50 @@ TEST_CASE("init indexes the project's assets", "[editor][gpu][os]") {
     REQUIRE(editor.getAssetIndex().find(sceneId, record));
     CHECK(record.side == TechEngine::Side::Common);
     CHECK(record.path == "project://assets/common/level.tescene");
+}
+
+TEST_CASE("init leaves each engine shader source with an indexed shader asset, and none for a file another source includes", "[editor][shader][engine][gpu][os]") {
+    ScratchDirectory scratch{"editorEngineShaders"};
+    writeProjectLayout(scratch);
+
+    EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+    editor.bootstrap();
+
+    const TechEngine::AssetIndex& index = editor.getAssetIndex();
+    const auto indexesShaderAt = [&index](const std::string_view path) {
+        return std::ranges::any_of(index.getRecords(), [path](const TechEngine::AssetRecord& record) {
+            return record.typeTag == TechEngine::SHADER_TYPE_TAG && record.path == path;
+        });
+    };
+    CHECK(indexesShaderAt("engine://assets/client/shaders/Forward.vert.teshader"));
+    CHECK(indexesShaderAt("engine://assets/client/shaders/Forward.frag.teshader"));
+    CHECK_FALSE(indexesShaderAt("engine://assets/client/shaders/ForwardCommon.teshader"));
+}
+
+TEST_CASE("a later launch creates no engine shader and leaves the existing ones as they are", "[editor][shader][engine][gpu][os]") {
+    static constexpr std::string_view VERTEX_SHADER_PATH = "engine://assets/client/shaders/Forward.vert.teshader";
+    const std::filesystem::path shaderFolder = std::filesystem::path(TE_EDITOR_ENGINE_ROOT) / "assets" / "client" / "shaders";
+    ScratchDirectory scratch{"editorEngineShadersRelaunch"};
+    writeProjectLayout(scratch);
+    const std::filesystem::path exportFolder = scratch.makeDirectory("export");
+
+    std::vector<std::byte> vertexBefore;
+    {
+        EditorProbe first{scratch.root(), exportFolder};
+        first.bootstrap();
+        REQUIRE(first.files().read(VERTEX_SHADER_PATH, vertexBefore) == std::error_code{});
+        first.shutdown();
+    }
+    const std::ptrdiff_t filesBefore = fileCount(shaderFolder);
+
+    EditorProbe second{scratch.root(), exportFolder};
+    second.bootstrap();
+
+    std::vector<std::byte> vertexAfter;
+    REQUIRE(second.files().read(VERTEX_SHADER_PATH, vertexAfter) == std::error_code{});
+    CHECK(vertexAfter == vertexBefore);
+    CHECK(fileCount(shaderFolder) == filesBefore);
+    second.shutdown();
 }
 
 TEST_CASE("the startup load replaces a named startup scene that no asset file holds with a new one the editor can save", "[editor][window][save][gpu][os]") {
