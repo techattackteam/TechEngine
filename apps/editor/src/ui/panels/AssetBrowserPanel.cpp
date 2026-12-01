@@ -7,7 +7,7 @@
 #include <TechEngine/core/texture/Texture.hpp>
 
 #include <assets/index/AssetIndex.hpp>
-#include <assets/index/AssetNaming.hpp>
+#include <assets/index/AssetPaths.hpp>
 #include <edit/EditorCommands.hpp>
 #include <edit/snapshot/EditorSnapshot.hpp>
 #include <ui/creators/AssetCreators.hpp>
@@ -192,7 +192,7 @@ namespace TechEngine {
         }
 
         ImGui::PushID(folder.data(), folder.data() + folder.size());
-        const std::string_view label = nameOf(folder);
+        const std::string_view label = AssetPaths::nameOf(folder);
         const bool open = ImGui::TreeNodeEx("##folder", flags, "%.*s", static_cast<int>(label.size()), label.data());
         if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
             openFolder(snapshot, std::string(folder));
@@ -219,7 +219,7 @@ namespace TechEngine {
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::GetStyleColorVec4(ImGuiCol_HeaderHovered));
         std::string clicked;
         for (std::size_t i = 0; i < crumbs.size(); i++) {
-            const std::string name(nameOf(crumbs[i]));
+            const std::string name(AssetPaths::nameOf(crumbs[i]));
             if (i + 1 == crumbs.size()) {
                 ImGui::TextUnformatted(name.c_str());
                 break;
@@ -279,7 +279,7 @@ namespace TechEngine {
 
     void AssetBrowserPanel::drawTile(const EditorSnapshot& snapshot, const std::size_t item) {
         const ListedEntry& entry = snapshot.listing[m_contents[item]];
-        const std::string_view name = nameOf(entry.path);
+        const std::string_view name = AssetPaths::nameOf(entry.path);
         const float lineHeight = ImGui::GetTextLineHeightWithSpacing();
         const float labelTop = TILE_TOP_MARGIN + TILE_ICON_SIZE + ImGui::GetStyle().ItemSpacing.y;
         const float cellWidth = ImGui::GetContentRegionAvail().x;
@@ -405,7 +405,7 @@ namespace TechEngine {
             CreateContext context;
             context.sourcePath = entry.path;
             context.sourceKind = entry.kind;
-            context.folder = std::string(AssetNaming::folderOf(entry.path));
+            context.folder = std::string(AssetPaths::folderOf(entry.path));
             context.side = entry.side;
             drawCreateEntries(context);
         }
@@ -464,7 +464,7 @@ namespace TechEngine {
     }
 
     std::string AssetBrowserPanel::findCreateOutput(const EditorSnapshot& snapshot, const std::string_view name) const {
-        if (m_activeCreator == nullptr || !AssetNaming::isValidName(name)) {
+        if (m_activeCreator == nullptr || !AssetPaths::isValidName(name)) {
             return {};
         }
         return snapshot.firstFreePath([this, name](const std::uint32_t suffix) {
@@ -504,7 +504,7 @@ namespace TechEngine {
         }
         // Worked out every frame from what the field shows, so it follows each key and a refresh behind the dialog.
         const std::string& shownName = m_createNameField.isEditing() ? m_createNameField.getText() : m_createName;
-        const bool validName = AssetNaming::isValidName(shownName);
+        const bool validName = AssetPaths::isValidName(shownName);
         if (validName) {
             const std::string output = findCreateOutput(snapshot, shownName);
             ImGui::TextDisabled("Writes");
@@ -664,19 +664,11 @@ namespace TechEngine {
         setAssetDragPayload(dragged);
 
         if (dragged.size() == 1) {
-            const std::string_view name = nameOf(dragged.front());
+            const std::string_view name = AssetPaths::nameOf(dragged.front());
             ImGui::TextUnformatted(name.data(), name.data() + name.size());
         } else {
             ImGui::Text("%zu items", dragged.size());
         }
-    }
-
-    std::string_view AssetBrowserPanel::nameOf(const std::string_view path) {
-        const std::size_t slash = path.rfind('/');
-        if (slash == std::string_view::npos) {
-            return path;
-        }
-        return path.substr(slash + 1);
     }
 
     void AssetBrowserPanel::wrapLabel(const std::string_view label, const float maxWidth, std::vector<std::string>& out) {

@@ -7,7 +7,7 @@
 #include <TechEngine/platform/files/FileAccess.hpp>
 
 #include <assets/index/AssetIndex.hpp>
-#include <assets/index/AssetNaming.hpp>
+#include <assets/index/AssetPaths.hpp>
 #include <edit/assets/ImportModelCommand.hpp>
 #include <edit/assets/RefreshAssetsCommand.hpp>
 
@@ -23,7 +23,7 @@ namespace TechEngine {
     }
 
     void ImportModelCommand::apply(Scene&) {
-        if (!m_request.name.empty() && !AssetNaming::isValidName(m_request.name)) {
+        if (!m_request.name.empty() && !AssetPaths::isValidName(m_request.name)) {
             TE_LOGGER_WARN("A model or mesh cannot be named '{0}', so nothing is created from {1}", m_request.name, m_request.sourcePath);
             return;
         }

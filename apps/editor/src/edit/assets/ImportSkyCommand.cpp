@@ -2,7 +2,7 @@
 #include <TechEngine/base/diagnostics/Log.hpp>
 #include <TechEngine/platform/files/FileAccess.hpp>
 
-#include <assets/index/AssetNaming.hpp>
+#include <assets/index/AssetPaths.hpp>
 #include <edit/assets/ImportSkyCommand.hpp>
 #include <edit/assets/RefreshAssetsCommand.hpp>
 
@@ -17,7 +17,7 @@ namespace TechEngine {
     }
 
     void ImportSkyCommand::apply(Scene&) {
-        if (!m_request.name.empty() && !AssetNaming::isValidName(m_request.name)) {
+        if (!m_request.name.empty() && !AssetPaths::isValidName(m_request.name)) {
             TE_LOGGER_WARN("A sky cannot be named '{0}', so nothing is created from {1}", m_request.name, m_request.sourcePath);
             return;
         }

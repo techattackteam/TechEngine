@@ -6,15 +6,15 @@
 #include <TechEngine/core/scene/SceneAsset.hpp>
 #include <TechEngine/core/serialization/BlobHeader.hpp>
 #include <TechEngine/core/serialization/Reader.hpp>
+#include <TechEngine/core/shader/Shader.hpp>
 #include <TechEngine/core/texture/Texture.hpp>
 #include <TechEngine/platform/files/FileAccess.hpp>
 
 #include <assets/index/AssetIndex.hpp>
-#include <assets/index/AssetNaming.hpp>
+#include <assets/index/AssetPaths.hpp>
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <random>
@@ -48,12 +48,13 @@ namespace TechEngine {
         ListedKind kind = ListedKind::Other;
     };
 
-    static constexpr std::array<IndexedAssetKind, 5> INDEXED_ASSET_KINDS{{
+    static constexpr std::array<IndexedAssetKind, 6> INDEXED_ASSET_KINDS{{
         {SCENE_KIND, SCENE_TYPE_TAG, ".tescene"},
         {MESH_KIND, MESH_TYPE_TAG, ".temesh"},
         {MODEL_KIND, MODEL_TYPE_TAG, ".temodel"},
         {TEXTURE_KIND, TEXTURE_TYPE_TAG, ".tetexture"},
         {MATERIAL_KIND, MATERIAL_TYPE_TAG, ".tematerial"},
+        {SHADER_KIND, SHADER_TYPE_TAG, ".teshader"},
     }};
 
     static constexpr std::array<SourceExtension, 5> SOURCE_EXTENSIONS{{
@@ -305,34 +306,21 @@ namespace TechEngine {
     }
 
     bool AssetIndex::isUnderEngineRoot(const std::string_view path, const std::string_view engineAssetsRoot) {
-        return !engineAssetsRoot.empty() && AssetNaming::isAtOrUnder(path, engineAssetsRoot);
+        return !engineAssetsRoot.empty() && AssetPaths::isAtOrUnder(path, engineAssetsRoot);
     }
 
     bool AssetIndex::hasAssetExtension(const std::string_view path) {
-        const std::string extension = lowerExtensionOf(path);
+        const std::string extension = AssetPaths::lowerExtensionOf(path);
         return std::ranges::find(INDEXED_ASSET_KINDS, extension, &IndexedAssetKind::extension) != INDEXED_ASSET_KINDS.end();
     }
 
     ListedKind AssetIndex::sourceKindOf(const std::string_view path) {
-        const std::string extension = lowerExtensionOf(path);
+        const std::string extension = AssetPaths::lowerExtensionOf(path);
         for (const auto& source: SOURCE_EXTENSIONS) {
             if (source.extension == extension) {
                 return source.kind;
             }
         }
         return ListedKind::Other;
-    }
-
-    std::string AssetIndex::lowerExtensionOf(const std::string_view path) {
-        const std::size_t slash = path.find_last_of('/');
-        const std::size_t dot = path.find_last_of('.');
-        if (dot == std::string_view::npos || (slash != std::string_view::npos && dot < slash)) {
-            return {};
-        }
-        std::string extension(path.substr(dot));
-        std::ranges::transform(extension, extension.begin(), [](const char character) {
-            return static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
-        });
-        return extension;
     }
 }

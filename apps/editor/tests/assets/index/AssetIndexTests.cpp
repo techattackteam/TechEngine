@@ -5,6 +5,7 @@
 #include <TechEngine/core/resources/Side.hpp>
 #include <TechEngine/core/scene/SceneAsset.hpp>
 #include <TechEngine/core/serialization/BlobHeader.hpp>
+#include <TechEngine/core/shader/Shader.hpp>
 #include <TechEngine/core/texture/Texture.hpp>
 #include <TechEngine/platform/files/FileAccess.hpp>
 #include <TechEngine/platform/files/FileError.hpp>
@@ -46,6 +47,8 @@ using TechEngine::MountTable;
 using TechEngine::ResourceId;
 using TechEngine::SCENE_KIND;
 using TechEngine::SCENE_TYPE_TAG;
+using TechEngine::SHADER_KIND;
+using TechEngine::SHADER_TYPE_TAG;
 using TechEngine::Side;
 using TechEngine::SideFolder;
 using TechEngine::TEXTURE_KIND;
@@ -66,8 +69,10 @@ static constexpr ResourceId COMMON_MESH_ID{0x7100000000000071};
 static constexpr ResourceId COMMON_MODEL_ID{0x7200000000000072};
 static constexpr ResourceId COMMON_TEXTURE_ID{0x7300000000000073};
 static constexpr ResourceId COMMON_MATERIAL_ID{0x7400000000000074};
+static constexpr ResourceId CLIENT_SHADER_ID{0x7500000000000075};
 static constexpr ResourceId ENGINE_SCENE_ID{0xE000000000000001};
 static constexpr ResourceId ENGINE_MESH_ID{0xE000000000000002};
+static constexpr ResourceId ENGINE_SHADER_ID{0xE000000000000003};
 
 class IndexScratch {
 public:
@@ -208,6 +213,28 @@ TEST_CASE("build records a material under the material type tag", "[editor][asse
     CHECK(material.typeTag == MATERIAL_TYPE_TAG);
     CHECK(material.side == Side::Common);
     CHECK(material.path == "project://assets/common/Materials/bricks.tematerial");
+}
+
+TEST_CASE("build records a shader under the shader type tag, in the project and in the engine", "[editor][assets][engine][os]") {
+    const IndexScratch env{"assetIndexShader"};
+    env.writeScene("assets/common/level.tescene", COMMON_SCENE_ID);
+    writeBytes(env.scratch(), "assets/client/Shaders/Toon.teshader", assetBytes(SHADER_KIND, CLIENT_SHADER_ID, "shader payload"));
+    writeBytes(env.scratch(), "engine/assets/client/Shaders/Forward.teshader", assetBytes(SHADER_KIND, ENGINE_SHADER_ID, "shader payload"));
+
+    const AssetIndex index = env.buildIndexWithEngine();
+
+    CHECK(index.getRecords().size() == 3);
+    AssetRecord project;
+    REQUIRE(index.find(CLIENT_SHADER_ID, project));
+    CHECK(project.typeTag == SHADER_TYPE_TAG);
+    CHECK(project.side == Side::Client);
+    CHECK(project.path == "project://assets/client/Shaders/Toon.teshader");
+
+    AssetRecord engine;
+    REQUIRE(index.find(ENGINE_SHADER_ID, engine));
+    CHECK(engine.typeTag == SHADER_TYPE_TAG);
+    CHECK(engine.side == Side::Client);
+    CHECK(engine.path == "engine://assets/client/Shaders/Forward.teshader");
 }
 
 TEST_CASE("build reads assets in subfolders of a side", "[editor][assets][os]") {

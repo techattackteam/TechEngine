@@ -1,5 +1,5 @@
 #include <assets/import/TextureImporter.hpp>
-#include <assets/index/AssetNaming.hpp>
+#include <assets/index/AssetPaths.hpp>
 #include <edit/EditorCommands.hpp>
 #include <edit/assets/CreateFolderCommand.hpp>
 #include <edit/assets/CreateMaterialCommand.hpp>
@@ -26,7 +26,7 @@ namespace TechEngine {
     }
 
     std::string ModelCreator::getDefaultName(const CreateContext& context) const {
-        return std::string(AssetNaming::stemOf(context.sourcePath));
+        return std::string(AssetPaths::stemOf(context.sourcePath));
     }
 
     std::string ModelCreator::getOutputPath(const CreateContext& context, const std::string_view name, const std::uint32_t suffix) const {
@@ -70,7 +70,7 @@ namespace TechEngine {
     }
 
     std::string SkyCreator::getDefaultName(const CreateContext& context) const {
-        return std::string(AssetNaming::stemOf(context.sourcePath));
+        return std::string(AssetPaths::stemOf(context.sourcePath));
     }
 
     std::string SkyCreator::getOutputPath(const CreateContext& context, const std::string_view name, const std::uint32_t suffix) const {

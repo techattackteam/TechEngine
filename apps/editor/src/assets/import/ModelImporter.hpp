@@ -111,8 +111,6 @@ namespace TechEngine {
 
         static std::string uniqueFileName(std::string_view name, std::vector<std::string>& taken);
 
-        static std::string_view fileStem(std::string_view folder);
-
         static bool validImportScale(float scale);
 
         static bool isGltfSource(std::string_view sourcePath);

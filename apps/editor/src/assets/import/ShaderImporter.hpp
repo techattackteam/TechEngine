@@ -1,0 +1,56 @@
+#pragma once
+
+#include <TechEngine/core/resources/ResourceId.hpp>
+#include <TechEngine/core/shader/Shader.hpp>
+
+#include <assets/index/AssetIndex.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <vector>
+
+namespace TechEngine {
+    class FileAccess;
+
+    struct ShaderImportRequest {
+        std::string sourcePath;
+        std::string name;
+    };
+
+    struct ShaderImportResult {
+        std::vector<AssetRecord> records;
+    };
+
+    class ShaderImporter {
+    private:
+        FileAccess* m_files = nullptr;
+        std::function<ResourceId()> m_generateId;
+
+    public:
+        ShaderImporter(FileAccess& files, std::function<ResourceId()> generateId);
+
+        static std::string outputPath(std::string_view sourcePath, std::string_view name, std::uint32_t suffix);
+
+        static void toLf(std::string& text);
+
+        std::error_code importFile(const ShaderImportRequest& request, ShaderImportResult& out) const;
+
+        std::error_code reimport(std::string_view assetPath, ShaderImportResult& out) const;
+
+    private:
+        std::error_code flatten(std::string_view alias, std::string_view relativeSource, Shader& out) const;
+
+        std::error_code flattenFile(std::string_view alias, std::string_view relativePath, Shader& flattened, std::string& destination) const;
+
+        std::error_code resolveInclude(std::string_view alias, std::string_view includingPath, std::string_view includeName, std::string& out) const;
+
+        static std::size_t skipBlanks(std::string_view line, std::size_t position);
+
+        std::error_code createShaderFile(const ShaderImportRequest& request, std::span<const std::byte> bytes, std::string& out) const;
+    };
+}

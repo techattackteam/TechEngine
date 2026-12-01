@@ -46,6 +46,12 @@ namespace TechEngine {
                         return "a create is still writing its files";
                     case ProjectError::DeletesEngineAsset:
                         return "delete would remove an engine asset, which a project cannot change";
+                    case ProjectError::UnsupportedShaderType:
+                        return "source file is not a .glsl shader";
+                    case ProjectError::ShaderNotClient:
+                        return "shader source is not under the client side of the assets folder";
+                    case ProjectError::MalformedInclude:
+                        return "shader source has an #include line with no quoted path";
                 }
                 return "unknown project error";
             }

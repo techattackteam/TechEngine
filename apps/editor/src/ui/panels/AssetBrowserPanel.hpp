@@ -101,8 +101,6 @@ namespace TechEngine {
         // The selected paths when entry is selected, else entry's path alone.
         void beginTileDrag(const EditorSnapshot& snapshot, const ListedEntry& entry, bool selected);
 
-        static std::string_view nameOf(std::string_view path);
-
         // The last line ends in "..." when the label does not fit.
         static void wrapLabel(std::string_view label, float maxWidth, std::vector<std::string>& out);
     };
