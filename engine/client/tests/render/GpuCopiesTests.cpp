@@ -422,6 +422,83 @@ TEST_CASE("renderer settings naming no shaders upload with both slots null", "[c
     CHECK(copy->forwardFragmentShader == ResourceSlotId{});
 }
 
+TEST_CASE("every shader or renderer settings upload raises the shader generation, and a release does not", "[client][render][upload][shader]") {
+    GpuCopies copies;
+    Shader shader;
+    shader.id = VERTEX_SHADER_ID;
+    Shader reloaded;
+    reloaded.id = VERTEX_SHADER_ID;
+    reloaded.source = "// reloaded";
+    RendererSettings settings;
+    settings.id = SETTINGS_ID;
+    std::vector<FinishedUpload> finished;
+    REQUIRE(copies.getShaderGeneration() == 0);
+
+    copies.apply(std::vector<ResourceUploadRecord>{uploadOf(VERTEX_SHADER_SLOT, TechEngine::SHADER_TYPE_TAG, VERTEX_SHADER_ID, &shader, 1)}, FIRST_FRAME, finished);
+    const std::uint64_t afterShader = copies.getShaderGeneration();
+    CHECK(afterShader > 0);
+
+    copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &settings, 2)}, FIRST_FRAME, finished);
+    const std::uint64_t afterSettings = copies.getShaderGeneration();
+    CHECK(afterSettings > afterShader);
+
+    copies.apply(std::vector<ResourceUploadRecord>{uploadOf(VERTEX_SHADER_SLOT, TechEngine::SHADER_TYPE_TAG, VERTEX_SHADER_ID, &reloaded, 3)}, FIRST_FRAME + 1, finished);
+    const std::uint64_t afterReload = copies.getShaderGeneration();
+    CHECK(afterReload > afterSettings);
+
+    copies.apply(std::vector<ResourceUploadRecord>{releaseOf(VERTEX_SHADER_SLOT, TechEngine::SHADER_TYPE_TAG, VERTEX_SHADER_ID), releaseOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID)}, FIRST_FRAME + 2, finished);
+    CHECK(copies.getShaderGeneration() == afterReload);
+}
+
+TEST_CASE("findRendererSettings finds the renderer settings copy that is not released", "[client][render][upload][shader]") {
+    static constexpr ResourceSlotId SECOND_SETTINGS_SLOT{14, 0};
+    static constexpr ResourceId SECOND_SETTINGS_ID{0x5104};
+    GpuCopies copies;
+    Shader shader;
+    shader.id = VERTEX_SHADER_ID;
+    RendererSettings settings;
+    settings.id = SETTINGS_ID;
+    RendererSettings secondSettings;
+    secondSettings.id = SECOND_SETTINGS_ID;
+    std::vector<FinishedUpload> finished;
+    CHECK(copies.findRendererSettings() == nullptr);
+
+    copies.apply(std::vector<ResourceUploadRecord>{uploadOf(VERTEX_SHADER_SLOT, TechEngine::SHADER_TYPE_TAG, VERTEX_SHADER_ID, &shader, 1)}, FIRST_FRAME, finished);
+    CHECK(copies.findRendererSettings() == nullptr);
+
+    copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &settings, 2)}, FIRST_FRAME, finished);
+    const GpuCopy* found = copies.findRendererSettings();
+    REQUIRE(found != nullptr);
+    CHECK(found == copies.findCopy(SETTINGS_SLOT));
+    CHECK(found->id == SETTINGS_ID);
+
+    SECTION("a reload in the same slot is found in place of the copy it replaced") {
+        RendererSettings reloaded = settings;
+        copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &reloaded, 3)}, FIRST_FRAME + 1, finished);
+
+        CHECK(copies.findRendererSettings() == copies.findCopy(SETTINGS_SLOT));
+    }
+
+    SECTION("a released copy is not found") {
+        copies.apply(std::vector<ResourceUploadRecord>{releaseOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID)}, FIRST_FRAME + 1, finished);
+
+        CHECK(copies.findCopy(SETTINGS_SLOT) != nullptr);
+        CHECK(copies.findRendererSettings() == nullptr);
+    }
+
+    SECTION("a new settings copy in another slot is found once the old one is released") {
+        const std::vector<ResourceUploadRecord> records{
+            releaseOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID),
+            uploadOf(SECOND_SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SECOND_SETTINGS_ID, &secondSettings, 3),
+        };
+        copies.apply(records, FIRST_FRAME + 1, finished);
+
+        const GpuCopy* second = copies.findRendererSettings();
+        REQUIRE(second != nullptr);
+        CHECK(second->id == SECOND_SETTINGS_ID);
+    }
+}
+
 static PacketInstance instanceOf(const ResourceSlotId mesh) {
     PacketInstance instance;
     instance.mesh = ResourceHandle<Mesh>{mesh.index, mesh.generation};

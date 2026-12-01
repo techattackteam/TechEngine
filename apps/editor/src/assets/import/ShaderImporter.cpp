@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <span>
 #include <string>
 #include <string_view>
@@ -130,6 +131,97 @@ namespace TechEngine {
         }
 
         out.records.push_back(AssetRecord{shader.id, SHADER_TYPE_TAG, side, std::string(assetPath)});
+        return {};
+    }
+
+    std::error_code ShaderImporter::importMissing(const std::string_view folder, const std::span<const std::string> shaderPaths, ShaderImportResult& out) const {
+        TE_PROFILER_FUNCTION();
+        out.records.clear();
+        std::vector<std::string> namedSources;
+        for (const std::string& path: shaderPaths) {
+            std::vector<std::byte> bytes;
+            const std::error_code readError = m_files->read(path, bytes);
+            if (readError) {
+                return readError;
+            }
+            Shader shader;
+            const std::error_code shaderReadError = shader.read(bytes);
+            if (shaderReadError) {
+                return shaderReadError;
+            }
+
+            VirtualPathParts shaderParts;
+            const std::error_code splitError = splitVirtualPath(path, shaderParts);
+            if (splitError) {
+                return splitError;
+            }
+
+            const std::string sourcePath = std::string(shaderParts.alias) + "://" + shader.importBlock.sourcePath;
+            VirtualPathParts sourceParts;
+            const std::error_code sourceSplitError = splitVirtualPath(sourcePath, sourceParts);
+            if (sourceSplitError) {
+                return sourceSplitError;
+            }
+            namedSources.push_back(sourcePath);
+        }
+
+        std::vector<std::string> paths;
+        const std::error_code listError = m_files->list(folder, true, paths);
+        if (listError) {
+            return listError;
+        }
+
+        std::vector<std::string> shaderSources;
+        for (const std::string& path: paths) {
+            if (AssetPaths::lowerExtensionOf(path) != GLSL_EXTENSION) {
+                continue;
+            }
+
+            FileStatus status;
+            const std::error_code statusError = m_files->status(path, status);
+            if (statusError) {
+                return statusError;
+            }
+            if (status.isDirectory) {
+                continue;
+            }
+            shaderSources.push_back(path);
+        }
+
+        std::vector<std::string> includedSources;
+        for (const std::string& path: shaderSources) {
+            VirtualPathParts parts;
+            const std::error_code splitError = splitVirtualPath(path, parts);
+            if (splitError) {
+                return splitError;
+            }
+
+            Shader shader;
+            const std::error_code flattenError = flatten(parts.alias, parts.relative, shader);
+            if (flattenError) {
+                return flattenError;
+            }
+            for (const std::string& includePath: shader.includePaths) {
+                includedSources.push_back(std::string(parts.alias) + "://" + includePath);
+            }
+        }
+
+        for (const std::string& path: shaderSources) {
+            const bool alreadyNamed = std::ranges::find(namedSources, path) != namedSources.end();
+            const bool included = std::ranges::find(includedSources, path) != includedSources.end();
+            if (alreadyNamed || included) {
+                continue;
+            }
+
+            ShaderImportRequest request;
+            request.sourcePath = path;
+            ShaderImportResult imported;
+            const std::error_code importError = importFile(request, imported);
+            if (importError) {
+                return importError;
+            }
+            out.records.insert(out.records.end(), std::make_move_iterator(imported.records.begin()), std::make_move_iterator(imported.records.end()));
+        }
         return {};
     }
 

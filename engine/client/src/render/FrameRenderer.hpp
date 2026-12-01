@@ -9,7 +9,9 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <span>
+#include <string_view>
 #include <system_error>
 
 namespace TechEngine {
@@ -43,6 +45,7 @@ namespace TechEngine {
         FrameStreamBuffer m_drawInstances;
         FrameStreamBuffer m_commands;
         bool m_prepared = false;
+        std::uint64_t m_shaderGeneration = 0;
 
     public:
         FrameRenderer() = default;
@@ -55,7 +58,7 @@ namespace TechEngine {
 
         FrameRenderer& operator=(FrameRenderer&&) = delete;
 
-        bool initialize(RenderDevice& device);
+        void initialize(RenderDevice& device);
 
         // Once per frame, after this frame's uploads are applied. Every draw until the next prepare must pass the same frame and copies.
         void prepare(const FrameView& frame, const GpuCopies& copies);
@@ -73,7 +76,11 @@ namespace TechEngine {
 
         void destroyStream(FrameStreamBuffer& stream);
 
-        bool abandonInitialize(const char* step, const std::error_code& error);
+        void buildPrograms(std::string_view vertexSource, std::string_view fragmentSource);
+
+        void destroyPrograms();
+
+        void abandonPrograms(const char* step, const std::error_code& error);
 
         static PipelineDescription describePipeline(DrawBucket bucket, ProgramHandle forward, ProgramHandle cutout, ProgramHandle blended);
 

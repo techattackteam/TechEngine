@@ -122,7 +122,8 @@ namespace TechEngine {
                 .core46 = GLAD_GL_VERSION_4_6 != 0,
                 .bindlessTextures = GLAD_GL_ARB_bindless_texture != 0,
             };
-            if (meetsGlRequirements(glSupport) && m_renderer.initialize(m_device) && !copies.initialize(m_device)) {
+            if (meetsGlRequirements(glSupport) && !copies.initialize(m_device)) {
+                m_renderer.initialize(m_device);
                 PacketHistory history{m_pool};
                 std::vector<ResourceUploadRecord> uploadRecords;
                 std::vector<FinishedUpload> finishedUploads;

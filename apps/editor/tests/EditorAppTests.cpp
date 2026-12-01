@@ -231,6 +231,13 @@ namespace {
     std::ptrdiff_t fileCount(const std::filesystem::path& directory) {
         return std::distance(std::filesystem::directory_iterator{directory}, std::filesystem::directory_iterator{});
     }
+
+    // The editor indexes the repository's own engine assets, which these tests do not control.
+    std::size_t projectRecordCount(const TechEngine::AssetIndex& index) {
+        return static_cast<std::size_t>(std::ranges::count_if(index.getRecords(), [&index](const TechEngine::AssetRecord& record) {
+            return !index.isEngineOwned(record.path);
+        }));
+    }
 }
 
 TEST_CASE("editor hosts a client", "[editor]") {
@@ -398,7 +405,7 @@ TEST_CASE("the startup load creates a startup scene when the project names none"
         CHECK(record.typeTag == TechEngine::SCENE_TYPE_TAG);
         CHECK(record.side == TechEngine::Side::Common);
         CHECK(record.path == STARTUP_SCENE_PATH);
-        CHECK(editor.getAssetIndex().getRecords().size() == 3);
+        CHECK(projectRecordCount(editor.getAssetIndex()) == 3);
     }
 
     SECTION("the startup load exports nothing") {
@@ -565,7 +572,7 @@ TEST_CASE("a later launch finds the saved startup scene and creates nothing", "[
     CHECK(secondManifest == firstManifest);
     CHECK(secondMesh == firstMesh);
     CHECK(savedStartupScene(scratch) == firstId);
-    CHECK(second.getAssetIndex().getRecords().size() == 2);
+    CHECK(projectRecordCount(second.getAssetIndex()) == 2);
     CHECK(fileCount(scratch.root() / "assets" / "common") == 1);
     CHECK(fileCount(scratch.root() / "assets" / "client") == 1);
     second.shutdown();
@@ -764,7 +771,7 @@ TEST_CASE("the startup load adopts an indexed Startup.tescene when the project n
     REQUIRE(editor.files().read(STARTUP_SCENE_PATH, after) == std::error_code{});
     CHECK(after == original);
     CHECK(savedStartupScene(scratch) == existingId);
-    CHECK(editor.getAssetIndex().getRecords().size() == 1);
+    CHECK(projectRecordCount(editor.getAssetIndex()) == 1);
     CHECK(editor.scene().getRoots().empty());
     editor.shutdown();
 }
@@ -781,7 +788,7 @@ TEST_CASE("the startup load creates nothing when the project already names a sta
 
     CHECK_FALSE(std::filesystem::exists(scratch.root() / STARTUP_SCENE_FILE));
     CHECK(savedStartupScene(scratch) == sceneId);
-    CHECK(editor.getAssetIndex().getRecords().size() == 1);
+    CHECK(projectRecordCount(editor.getAssetIndex()) == 1);
     editor.shutdown();
 }
 
@@ -799,7 +806,7 @@ TEST_CASE("the startup load adopts an indexed Startup.tescene when the project n
     REQUIRE(editor.files().read(STARTUP_SCENE_PATH, after) == std::error_code{});
     CHECK(after == original);
     CHECK(savedStartupScene(scratch) == sceneId);
-    CHECK(editor.getAssetIndex().getRecords().size() == 1);
+    CHECK(projectRecordCount(editor.getAssetIndex()) == 1);
     CHECK(editor.scene().getRoots().empty());
     editor.shutdown();
 }
@@ -822,7 +829,7 @@ TEST_CASE("the startup load does not overwrite a Startup.tescene the index skipp
     CHECK(after == original);
     CHECK_FALSE(savedStartupScene(scratch).valid());
     CHECK_FALSE(std::filesystem::exists(scratch.root() / TRIANGLE_MESH_FILE));
-    CHECK(editor.getAssetIndex().getRecords().empty());
+    CHECK(projectRecordCount(editor.getAssetIndex()) == 0);
     CHECK(editor.scene().getRoots().empty());
     editor.shutdown();
 }
@@ -849,7 +856,7 @@ TEST_CASE("a new startup scene reuses an indexed Triangle.temesh", "[editor][win
     CHECK(after == original);
     CHECK(meshRendererOnRoot(editor.scene()) == meshId);
     CHECK(savedStartupScene(scratch).valid());
-    CHECK(editor.getAssetIndex().getRecords().size() == 2);
+    CHECK(projectRecordCount(editor.getAssetIndex()) == 2);
     CHECK(fileCount(scratch.root() / "assets" / "client") == 1);
     editor.shutdown();
 }
@@ -872,7 +879,7 @@ TEST_CASE("the startup load does not overwrite a Triangle.temesh the index skipp
     CHECK(after == original);
     CHECK_FALSE(std::filesystem::exists(scratch.root() / STARTUP_SCENE_FILE));
     CHECK_FALSE(savedStartupScene(scratch).valid());
-    CHECK(editor.getAssetIndex().getRecords().empty());
+    CHECK(projectRecordCount(editor.getAssetIndex()) == 0);
     CHECK(editor.scene().getRoots().empty());
     editor.shutdown();
 }
@@ -888,7 +895,7 @@ TEST_CASE("the startup load creates nothing from a model source in the project",
     editor.waitForImports();
 
     CHECK(fileCount(sourceFolder) == 1);
-    CHECK(editor.getAssetIndex().getRecords().size() == 2);
+    CHECK(projectRecordCount(editor.getAssetIndex()) == 2);
     editor.shutdown();
 }
 

@@ -74,4 +74,5 @@ if (TE_BUILD_TESTS)
             tests/render/device/RenderDeviceTests.cpp
             tests/render/device/RenderSlotsTests.cpp)
     target_link_libraries(TechEngineClientTests PRIVATE TechEngine::glad)
+    target_compile_definitions(TechEngineClientTests PRIVATE TE_ENGINE_ASSETS_ROOT="${PROJECT_SOURCE_DIR}/engine/assets")
 endif ()

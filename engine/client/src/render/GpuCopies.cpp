@@ -181,6 +181,22 @@ namespace TechEngine {
         return m_materials;
     }
 
+    const GpuCopy* GpuCopies::findRendererSettings() const {
+        if (const auto it = std::ranges::find_if(
+                m_copies,
+                [](const auto& entry) {
+                    return entry.second.typeTag == RENDERER_SETTINGS_TYPE_TAG && !entry.second.released;
+                });
+            it != m_copies.end()) {
+            return &it->second;
+        }
+        return nullptr;
+    }
+
+    std::uint64_t GpuCopies::getShaderGeneration() const {
+        return m_shaderGeneration;
+    }
+
     void GpuCopies::shutdown() {
         for (auto& [slot, copy]: m_copies) {
             if (copy.texture.valid()) {
@@ -258,6 +274,7 @@ namespace TechEngine {
     void GpuCopies::uploadShader(const ResourceUploadRecord& record, GpuCopy& copy) {
         const Shader& shader = *static_cast<const Shader*>(record.payload);
         copy.shaderSource = shader.source;
+        m_shaderGeneration++;
     }
 
     void GpuCopies::uploadRendererSettings(const ResourceUploadRecord& record, GpuCopy& copy) {
@@ -278,6 +295,7 @@ namespace TechEngine {
 
         assignShaderSlot(settings.forwardVertexShader.id, copy.forwardVertexShader);
         assignShaderSlot(settings.forwardFragmentShader.id, copy.forwardFragmentShader);
+        m_shaderGeneration++;
     }
 
     void GpuCopies::refreshMaterialsNaming(const ResourceSlotId texture, const std::uint64_t bindlessHandle) {

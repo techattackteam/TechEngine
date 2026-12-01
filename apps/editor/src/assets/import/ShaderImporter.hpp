@@ -42,6 +42,10 @@ namespace TechEngine {
 
         std::error_code reimport(std::string_view assetPath, ShaderImportResult& out) const;
 
+        // Creates a shader beside each .glsl under `folder` that no shader in `shaderPaths` names as its source and that no
+        // other .glsl under `folder` includes. `out` holds a record for each shader created.
+        std::error_code importMissing(std::string_view folder, std::span<const std::string> shaderPaths, ShaderImportResult& out) const;
+
     private:
         std::error_code flatten(std::string_view alias, std::string_view relativeSource, Shader& out) const;
 

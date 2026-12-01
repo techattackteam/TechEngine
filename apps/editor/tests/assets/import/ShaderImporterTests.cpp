@@ -549,3 +549,102 @@ TEST_CASE("a re-import of a shader that is gone returns the read error", "[edito
     CHECK(fixture.reimport(FORWARD_SHADER, result) == FileError::NotFound);
     CHECK(fixture.shaderFileCount() == 0);
 }
+
+static constexpr std::string_view ENGINE_CLIENT_FOLDER = "engine://assets/client";
+
+static bool hasRecordAt(const ShaderImportResult& result, const std::string_view path) {
+    return std::ranges::any_of(result.records, [path](const TechEngine::AssetRecord& record) {
+        return record.path == path;
+    });
+}
+
+TEST_CASE("importMissing creates a shader beside each .glsl under the folder, in subfolders too, and leaves other files alone", "[editor][assets][shader][engine][os]") {
+    ShaderImportFixture fixture{"shaderImportMissingCreates"};
+    fixture.scratch.writeFile("engine/assets/client/Shaders/Forward.vert.glsl", "void main() {\n}\n");
+    fixture.scratch.writeFile("engine/assets/client/Shaders/Forward.frag.glsl", "out vec4 color;\nvoid main() {\n}\n");
+    fixture.scratch.writeFile("engine/assets/client/Shaders/Debug/Lines.glsl", "void main() {\n}\n");
+    fixture.scratch.writeFile("engine/assets/client/Shaders/Notes.txt", "not a shader\n");
+    ShaderImportResult result;
+
+    REQUIRE(fixture.importer().importMissing(ENGINE_CLIENT_FOLDER, {}, result) == std::error_code{});
+
+    REQUIRE(result.records.size() == 3);
+    CHECK(hasRecordAt(result, "engine://assets/client/Shaders/Forward.vert.teshader"));
+    CHECK(hasRecordAt(result, "engine://assets/client/Shaders/Forward.frag.teshader"));
+    CHECK(hasRecordAt(result, "engine://assets/client/Shaders/Debug/Lines.teshader"));
+    CHECK(fixture.shaderFileCount() == 3);
+    for (const TechEngine::AssetRecord& record: result.records) {
+        const Shader shader = fixture.readShader(record.path);
+        CHECK(record.id == shader.id);
+        CHECK(record.typeTag == TechEngine::SHADER_TYPE_TAG);
+        CHECK(record.side == Side::Client);
+    }
+    const Shader vertex = fixture.readShader("engine://assets/client/Shaders/Forward.vert.teshader");
+    const Shader fragment = fixture.readShader("engine://assets/client/Shaders/Forward.frag.teshader");
+    CHECK(vertex.importBlock.sourcePath == "assets/client/Shaders/Forward.vert.glsl");
+    CHECK(fragment.importBlock.sourcePath == "assets/client/Shaders/Forward.frag.glsl");
+    CHECK(fragment.source == "out vec4 color;\nvoid main() {\n}\n");
+    CHECK(vertex.id != fragment.id);
+}
+
+TEST_CASE("importMissing creates no shader for a .glsl that another source under the folder includes", "[editor][assets][shader][engine][os]") {
+    ShaderImportFixture fixture{"shaderImportMissingIncludes"};
+    fixture.scratch.writeFile("engine/assets/client/Shaders/ForwardCommon.glsl", "const float PI = 3.14159265;\n");
+    fixture.scratch.writeFile("engine/assets/client/Shaders/Forward.vert.glsl", "#include \"ForwardCommon.glsl\"\nvoid main() {\n}\n");
+    fixture.scratch.writeFile("engine/assets/client/Shaders/Forward.frag.glsl", "#include \"ForwardCommon.glsl\"\nvoid main() {\n}\n");
+    ShaderImportResult result;
+
+    REQUIRE(fixture.importer().importMissing(ENGINE_CLIENT_FOLDER, {}, result) == std::error_code{});
+
+    CHECK(result.records.size() == 2);
+    CHECK_FALSE(fixture.exists("engine/assets/client/Shaders/ForwardCommon.teshader"));
+    const Shader vertex = fixture.readShader("engine://assets/client/Shaders/Forward.vert.teshader");
+    CHECK(vertex.includePaths == std::vector<std::string>{"assets/client/Shaders/ForwardCommon.glsl"});
+    CHECK(vertex.source == "const float PI = 3.14159265;\nvoid main() {\n}\n");
+}
+
+TEST_CASE("importMissing creates no shader for a .glsl that a listed shader names as its source, so a second run creates nothing", "[editor][assets][shader][engine][os]") {
+    ShaderImportFixture fixture{"shaderImportMissingNamed"};
+    fixture.scratch.writeFile("engine/assets/client/Shaders/Forward.vert.glsl", "void main() {\n}\n");
+    fixture.scratch.writeFile("engine/assets/client/Shaders/Forward.frag.glsl", "void main() {\n}\n");
+    ShaderImportResult first;
+    REQUIRE(fixture.importer().importMissing(ENGINE_CLIENT_FOLDER, {}, first) == std::error_code{});
+    REQUIRE(first.records.size() == 2);
+    std::vector<std::string> shaderPaths;
+    for (const TechEngine::AssetRecord& record: first.records) {
+        shaderPaths.push_back(record.path);
+    }
+    const std::vector<std::byte> vertexBefore = fixture.readBytes("engine://assets/client/Shaders/Forward.vert.teshader");
+
+    SECTION("every source is named") {
+        ShaderImportResult second;
+
+        REQUIRE(fixture.importer().importMissing(ENGINE_CLIENT_FOLDER, shaderPaths, second) == std::error_code{});
+
+        CHECK(second.records.empty());
+        CHECK(fixture.shaderFileCount() == 2);
+        CHECK(fixture.readBytes("engine://assets/client/Shaders/Forward.vert.teshader") == vertexBefore);
+    }
+
+    SECTION("a new source beside named ones is the only one created") {
+        fixture.scratch.writeFile("engine/assets/client/Shaders/Sky.frag.glsl", "void main() {\n}\n");
+        ShaderImportResult second;
+
+        REQUIRE(fixture.importer().importMissing(ENGINE_CLIENT_FOLDER, shaderPaths, second) == std::error_code{});
+
+        REQUIRE(second.records.size() == 1);
+        CHECK(second.records[0].path == "engine://assets/client/Shaders/Sky.frag.teshader");
+        CHECK(fixture.shaderFileCount() == 3);
+        CHECK(fixture.readBytes("engine://assets/client/Shaders/Forward.vert.teshader") == vertexBefore);
+    }
+}
+
+TEST_CASE("importMissing on a folder with no .glsl creates nothing", "[editor][assets][shader][engine][os]") {
+    ShaderImportFixture fixture{"shaderImportMissingEmpty"};
+    ShaderImportResult result;
+
+    REQUIRE(fixture.importer().importMissing(ENGINE_CLIENT_FOLDER, {}, result) == std::error_code{});
+
+    CHECK(result.records.empty());
+    CHECK(fixture.shaderFileCount() == 0);
+}

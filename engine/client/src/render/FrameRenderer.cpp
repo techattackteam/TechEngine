@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 
 namespace TechEngine {
@@ -22,6 +23,7 @@ namespace TechEngine {
         Mat4 viewProjection = Mat4(1.0f);
     };
 
+    // The engine's forward shaders declare these bindings by number, in engine/assets/client/shaders/ForwardCommon.glsl.
     static constexpr std::uint32_t FRAME_UNIFORM_BINDING = 0;
     static constexpr std::uint32_t MATERIAL_STORAGE_BINDING = 0;
     static constexpr std::uint32_t INSTANCE_WORLD_STORAGE_BINDING = 1;
@@ -41,126 +43,37 @@ namespace TechEngine {
         VertexBinding{ATTRIBUTE_BINDING, static_cast<std::uint32_t>(sizeof(GeometryAttributes))},
     };
 
-    static constexpr const char* FORWARD_VERSION = "#version 460 core\n#extension GL_ARB_bindless_texture : require\n";
+    static constexpr const char* SHADER_PREAMBLE = "#version 460 core\n#extension GL_ARB_bindless_texture : require\n";
 
     static constexpr const char* CUTOUT_DEFINE = "#define TE_ALPHA_CUTOUT\n";
 
     static constexpr const char* BLENDED_DEFINE = "#define TE_ALPHA_BLENDED\n";
 
-    static constexpr const char* FORWARD_VERTEX_SOURCE = R"(
-        layout(location = 0) in vec3 inPosition;
-        layout(location = 1) in vec3 inNormal;
-        layout(location = 2) in vec4 inTangent;
-        layout(location = 3) in vec2 inUv0;
-
-        layout(std140, binding = 0) uniform FrameUniforms {
-            mat4 viewProjection;
-        };
-
-        layout(std430, binding = 1) readonly buffer InstanceWorlds {
-            mat4 instanceWorlds[];
-        };
-
-        layout(std430, binding = 2) readonly buffer DrawInstances {
-            uvec2 drawInstances[];
-        };
-
-        out vec2 uv0;
-        flat out uint materialRecord;
-
-        void main() {
-            uvec2 drawInstance = drawInstances[gl_BaseInstance + gl_InstanceID];
-            uv0 = inUv0;
-            materialRecord = drawInstance.y;
-            gl_Position = viewProjection * instanceWorlds[drawInstance.x] * vec4(inPosition, 1.0);
-        }
-    )";
-
-    static constexpr const char* FORWARD_FRAGMENT_SOURCE = R"(
-        struct GpuMaterial {
-            vec4 baseColorFactor;
-            vec3 emissiveFactor;
-            float alphaCutoff;
-            float occlusionStrength;
-            float roughness;
-            float metallic;
-            float normalScale;
-            uvec2 textureHandles[4];
-            uint shadingModel;
-            uint padding0;
-            uint padding1;
-            uint padding2;
-        };
-
-        layout(std430, binding = 0) readonly buffer Materials {
-            GpuMaterial materials[];
-        };
-
-        in vec2 uv0;
-        flat in uint materialRecord;
-
-        out vec4 outColor;
-
-        vec3 linearToSrgb(vec3 linear) {
-            vec3 lower = 12.92 * linear;
-            vec3 upper = 1.055 * pow(max(linear, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
-            return mix(lower, upper, step(vec3(0.0031308), linear));
-        }
-
-        void main() {
-            GpuMaterial material = materials[materialRecord];
-            vec4 baseColor = material.baseColorFactor;
-            uvec2 baseColorHandle = material.textureHandles[0];
-            if (baseColorHandle != uvec2(0)) {
-                sampler2D baseColorTexture = sampler2D(baseColorHandle);
-                baseColor *= texture(baseColorTexture, uv0);
-            }
-
-        #ifdef TE_ALPHA_CUTOUT
-            if (baseColor.a < material.alphaCutoff) {
-                discard;
-            }
-        #endif
-
-        #ifdef TE_ALPHA_BLENDED
-            outColor = vec4(linearToSrgb(baseColor.rgb), baseColor.a);
-        #else
-            outColor = vec4(linearToSrgb(baseColor.rgb), 1.0);
-        #endif
-        }
-    )";
-
-    bool FrameRenderer::initialize(RenderDevice& device) {
+    void FrameRenderer::initialize(RenderDevice& device) {
         m_device = &device;
-        const std::string vertexSource = std::string(FORWARD_VERSION) + FORWARD_VERTEX_SOURCE;
-        const std::string fragmentSource = std::string(FORWARD_VERSION) + FORWARD_FRAGMENT_SOURCE;
-        const std::string cutoutFragmentSource = std::string(FORWARD_VERSION) + CUTOUT_DEFINE + FORWARD_FRAGMENT_SOURCE;
-        const std::string blendedFragmentSource = std::string(FORWARD_VERSION) + BLENDED_DEFINE + FORWARD_FRAGMENT_SOURCE;
-        const std::error_code forwardError = device.createProgram(ProgramDescription{vertexSource, fragmentSource}, m_forwardProgram);
-        if (forwardError) {
-            return abandonInitialize("forward program", forwardError);
-        }
-        const std::error_code cutoutError = device.createProgram(ProgramDescription{vertexSource, cutoutFragmentSource}, m_cutoutProgram);
-        if (cutoutError) {
-            return abandonInitialize("cut-out program", cutoutError);
-        }
-        const std::error_code blendedError = device.createProgram(ProgramDescription{vertexSource, blendedFragmentSource}, m_blendedProgram);
-        if (blendedError) {
-            return abandonInitialize("blended program", blendedError);
-        }
-        for (std::size_t bucket = 0; bucket < DRAW_BUCKET_COUNT; bucket++) {
-            const PipelineDescription pipeline = describePipeline(static_cast<DrawBucket>(bucket), m_forwardProgram, m_cutoutProgram, m_blendedProgram);
-            const std::error_code pipelineError = device.createPipeline(pipeline, m_pipelines[bucket]);
-            if (pipelineError) {
-                return abandonInitialize("pipeline", pipelineError);
-            }
-        }
-        return true;
     }
 
     void FrameRenderer::prepare(const FrameView& frame, const GpuCopies& copies) {
         m_prepared = false;
         if (m_device == nullptr) {
+            return;
+        }
+
+        if (copies.getShaderGeneration() != m_shaderGeneration) {
+            m_shaderGeneration = copies.getShaderGeneration();
+            const GpuCopy* settingsCopy = copies.findRendererSettings();
+            if (settingsCopy == nullptr) {
+                return;
+            }
+            const GpuCopy* forwardVertexCopy = copies.findCopy(settingsCopy->forwardVertexShader);
+            const GpuCopy* forwardFragmentCopy = copies.findCopy(settingsCopy->forwardFragmentShader);
+            if (forwardVertexCopy == nullptr || forwardFragmentCopy == nullptr) {
+                return;
+            }
+            buildPrograms(forwardVertexCopy->shaderSource, forwardFragmentCopy->shaderSource);
+        }
+
+        if (!m_pipelines[0].valid()) {
             return;
         }
         collectDraws(frame, copies);
@@ -219,6 +132,45 @@ namespace TechEngine {
         destroyStream(m_drawInstances);
         destroyStream(m_instanceWorlds);
         destroyStream(m_frameUniforms);
+        destroyPrograms();
+        m_drawList.clear();
+        m_prepared = false;
+        m_shaderGeneration = 0;
+        m_device = nullptr;
+    }
+
+    void FrameRenderer::buildPrograms(const std::string_view vertexSource, const std::string_view fragmentSource) {
+        destroyPrograms();
+        const std::string vertex = std::string(SHADER_PREAMBLE) + std::string(vertexSource);
+        const std::string fragment = std::string(SHADER_PREAMBLE) + std::string(fragmentSource);
+        const std::string cutoutFragment = std::string(SHADER_PREAMBLE) + CUTOUT_DEFINE + std::string(fragmentSource);
+        const std::string blendedFragment = std::string(SHADER_PREAMBLE) + BLENDED_DEFINE + std::string(fragmentSource);
+        const std::error_code forwardError = m_device->createProgram(ProgramDescription{vertex, fragment}, m_forwardProgram);
+        if (forwardError) {
+            abandonPrograms("forward program", forwardError);
+            return;
+        }
+        const std::error_code cutoutError = m_device->createProgram(ProgramDescription{vertex, cutoutFragment}, m_cutoutProgram);
+        if (cutoutError) {
+            abandonPrograms("cut-out program", cutoutError);
+            return;
+        }
+        const std::error_code blendedError = m_device->createProgram(ProgramDescription{vertex, blendedFragment}, m_blendedProgram);
+        if (blendedError) {
+            abandonPrograms("blended program", blendedError);
+            return;
+        }
+        for (std::size_t bucket = 0; bucket < DRAW_BUCKET_COUNT; bucket++) {
+            const PipelineDescription pipeline = describePipeline(static_cast<DrawBucket>(bucket), m_forwardProgram, m_cutoutProgram, m_blendedProgram);
+            const std::error_code pipelineError = m_device->createPipeline(pipeline, m_pipelines[bucket]);
+            if (pipelineError) {
+                abandonPrograms("pipeline", pipelineError);
+                return;
+            }
+        }
+    }
+
+    void FrameRenderer::destroyPrograms() {
         for (PipelineHandle& pipeline: m_pipelines) {
             if (pipeline.valid()) {
                 m_device->destroyPipeline(pipeline);
@@ -237,9 +189,6 @@ namespace TechEngine {
             m_device->destroyProgram(m_forwardProgram);
             m_forwardProgram = {};
         }
-        m_drawList.clear();
-        m_prepared = false;
-        m_device = nullptr;
     }
 
     void FrameRenderer::collectDraws(const FrameView& frame, const GpuCopies& copies) {
@@ -318,10 +267,9 @@ namespace TechEngine {
         stream.capacity = 0;
     }
 
-    bool FrameRenderer::abandonInitialize(const char* step, const std::error_code& error) {
-        TE_LOGGER_ERROR("Failed to create the forward pass's {0}: {1}", step, error.message());
-        shutdown();
-        return false;
+    void FrameRenderer::abandonPrograms(const char* step, const std::error_code& error) {
+        TE_LOGGER_ERROR("Failed to create the forward pass's {0}, so it draws nothing until a shader upload rebuilds it: {1}", step, error.message());
+        destroyPrograms();
     }
 
     PipelineDescription FrameRenderer::describePipeline(const DrawBucket bucket, const ProgramHandle forward, const ProgramHandle cutout, const ProgramHandle blended) {
