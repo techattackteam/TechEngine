@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <map>
 #include <span>
+#include <string>
 #include <system_error>
 #include <vector>
 
@@ -23,6 +24,8 @@ namespace TechEngine {
     struct FramePacket;
     struct Material;
     struct Mesh;
+    struct RendererSettings;
+    struct Shader;
     struct Texture;
     enum class MaterialAlphaMode : std::uint8_t;
     enum class TextureWrap : std::uint8_t;
@@ -48,6 +51,10 @@ namespace TechEngine {
         bool doubleSided = false;
         // In the record's input order. A null slot is an input that names no texture.
         std::array<ResourceSlotId, MATERIAL_TEXTURE_INPUT_COUNT> textureSlots{};
+        // A copy, because the upload's payload is gone once its token is reported.
+        std::string shaderSource;
+        ResourceSlotId forwardVertexShader;
+        ResourceSlotId forwardFragmentShader;
         bool released = false;
     };
 
@@ -108,6 +115,10 @@ namespace TechEngine {
         void uploadTexture(const ResourceUploadRecord& record, GpuCopy& copy);
 
         void uploadMaterial(const ResourceUploadRecord& record, GpuCopy& copy);
+
+        void uploadShader(const ResourceUploadRecord& record, GpuCopy& copy);
+
+        void uploadRendererSettings(const ResourceUploadRecord& record, GpuCopy& copy);
 
         void refreshMaterialsNaming(ResourceSlotId texture, std::uint64_t bindlessHandle);
 

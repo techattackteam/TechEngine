@@ -25,7 +25,10 @@ namespace TechEngine {
         DeletesEngineAsset,
         UnsupportedShaderType,
         ShaderNotClient,
-        MalformedInclude
+        MalformedInclude,
+        NoSystemSettings,
+        UnknownSystemSettings,
+        SystemSettingsNotInTarget
     };
 
     const std::error_category& projectErrorCategory();

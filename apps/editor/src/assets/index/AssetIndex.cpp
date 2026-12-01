@@ -3,6 +3,7 @@
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
 #include <TechEngine/core/model/Model.hpp>
+#include <TechEngine/core/renderer/RendererSettings.hpp>
 #include <TechEngine/core/scene/SceneAsset.hpp>
 #include <TechEngine/core/serialization/BlobHeader.hpp>
 #include <TechEngine/core/serialization/Reader.hpp>
@@ -48,13 +49,14 @@ namespace TechEngine {
         ListedKind kind = ListedKind::Other;
     };
 
-    static constexpr std::array<IndexedAssetKind, 6> INDEXED_ASSET_KINDS{{
+    static constexpr std::array<IndexedAssetKind, 7> INDEXED_ASSET_KINDS{{
         {SCENE_KIND, SCENE_TYPE_TAG, ".tescene"},
         {MESH_KIND, MESH_TYPE_TAG, ".temesh"},
         {MODEL_KIND, MODEL_TYPE_TAG, ".temodel"},
         {TEXTURE_KIND, TEXTURE_TYPE_TAG, ".tetexture"},
         {MATERIAL_KIND, MATERIAL_TYPE_TAG, ".tematerial"},
         {SHADER_KIND, SHADER_TYPE_TAG, ".teshader"},
+        {RENDERER_SETTINGS_KIND, RENDERER_SETTINGS_TYPE_TAG, ".terenderer"},
     }};
 
     static constexpr std::array<SourceExtension, 5> SOURCE_EXTENSIONS{{

@@ -2,3 +2,6 @@ name = 'Dev'
 
 [export.client]
 startupScene = '0x69964ab4bb19fe10'
+
+[settings]
+renderer = '0x28485156a4f01a84'

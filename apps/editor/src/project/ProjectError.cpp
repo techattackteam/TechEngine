@@ -23,7 +23,7 @@ namespace TechEngine {
                     case ProjectError::StartupSceneNotInTarget:
                         return "export target's startup scene is on a side the target does not ship";
                     case ProjectError::UnknownReference:
-                        return "export target's startup scene references an asset that is not indexed";
+                        return "an asset the export reaches references an asset that is not indexed";
                     case ProjectError::SourceUnreadable:
                         return "source file is not a model the importer can read";
                     case ProjectError::SourceHasNoMeshes:
@@ -52,6 +52,12 @@ namespace TechEngine {
                         return "shader source is not under the client side of the assets folder";
                     case ProjectError::MalformedInclude:
                         return "shader source has an #include line with no quoted path";
+                    case ProjectError::NoSystemSettings:
+                        return "export target selects a system that project.toml names no settings asset for";
+                    case ProjectError::UnknownSystemSettings:
+                        return "a system's settings asset in project.toml is not an indexed asset";
+                    case ProjectError::SystemSettingsNotInTarget:
+                        return "a system's settings asset is on a side the export target does not ship";
                 }
                 return "unknown project error";
             }

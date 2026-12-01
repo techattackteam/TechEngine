@@ -6,6 +6,7 @@
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
 #include <TechEngine/core/mesh/MeshRenderer.hpp>
+#include <TechEngine/core/renderer/RendererSettings.hpp>
 #include <TechEngine/core/resources/AssetRef.hpp>
 #include <TechEngine/core/resources/BootRecord.hpp>
 #include <TechEngine/core/resources/PackReader.hpp>
@@ -20,6 +21,7 @@
 #include <TechEngine/core/scene/components/Name.hpp>
 #include <TechEngine/core/scene/components/Transform.hpp>
 #include <TechEngine/core/serialization/ReadError.hpp>
+#include <TechEngine/core/shader/Shader.hpp>
 #include <TechEngine/core/texture/Texture.hpp>
 #include <TechEngine/platform/files/FileAccess.hpp>
 #include <TechEngine/platform/files/MountTable.hpp>
@@ -59,10 +61,13 @@ using TechEngine::PackReader;
 using TechEngine::PackSource;
 using TechEngine::Project;
 using TechEngine::ProjectError;
+using TechEngine::RENDERER_SETTINGS_SYSTEM;
+using TechEngine::RENDERER_SETTINGS_TYPE_TAG;
 using TechEngine::ResourceId;
 using TechEngine::Role;
 using TechEngine::SCENE_KIND;
 using TechEngine::SCENE_TYPE_TAG;
+using TechEngine::SHADER_TYPE_TAG;
 using TechEngine::Side;
 using TechEngineTests::assetBytes;
 using TechEngineTests::ScratchDirectory;
@@ -93,6 +98,10 @@ namespace {
     constexpr ResourceId EXPORT_MATERIAL_ID{0x8800000000000008};
     constexpr ResourceId EXPORT_SECOND_MATERIAL_ID{0x9900000000000009};
     constexpr ResourceId EXPORT_TEXTURE_ID{0xaa0000000000000a};
+    constexpr ResourceId EXPORT_SETTINGS_ID{0xbb0000000000000b};
+    constexpr ResourceId EXPORT_VERTEX_SHADER_ID{0xcc0000000000000c};
+    constexpr ResourceId EXPORT_FRAGMENT_SHADER_ID{0xdd0000000000000d};
+    constexpr ResourceId EXPORT_SHADED_SETTINGS_ID{0xee0000000000000e};
 
     constexpr std::string_view RUNTIME_STAND_IN = "a stand-in for the runtime executable";
 
@@ -108,7 +117,28 @@ namespace {
         cache.registerLoader<TechEngine::Mesh>(TechEngine::MESH_KIND, MESH_TYPE_TAG, &TechEngine::Mesh::loadPayload);
         cache.registerLoader<TechEngine::Material>(TechEngine::MATERIAL_KIND, TechEngine::MATERIAL_TYPE_TAG, &TechEngine::Material::loadPayload);
         cache.registerLoader<TechEngine::Texture>(TechEngine::TEXTURE_KIND, TechEngine::TEXTURE_TYPE_TAG, &TechEngine::Texture::loadPayload);
+        cache.registerLoader<TechEngine::Shader>(TechEngine::SHADER_KIND, SHADER_TYPE_TAG, &TechEngine::Shader::loadPayload);
+        cache.registerLoader<TechEngine::RendererSettings>(TechEngine::RENDERER_SETTINGS_KIND, RENDERER_SETTINGS_TYPE_TAG, &TechEngine::RendererSettings::loadPayload);
         cache.closeLoaders();
+    }
+
+    std::vector<std::byte> rendererSettingsNaming(const ResourceId id, const ResourceId vertexShader, const ResourceId fragmentShader) {
+        TechEngine::RendererSettings settings;
+        settings.id = id;
+        settings.forwardVertexShader.id = vertexShader;
+        settings.forwardFragmentShader.id = fragmentShader;
+        std::vector<std::byte> bytes;
+        settings.write(bytes);
+        return bytes;
+    }
+
+    std::vector<std::byte> shaderBytes(const ResourceId id) {
+        TechEngine::Shader shader;
+        shader.id = id;
+        shader.source = "#version 460 core\nvoid main() {}\n";
+        std::vector<std::byte> bytes;
+        shader.write(bytes);
+        return bytes;
     }
 
     std::vector<std::byte> sceneReferencing(const ResourceId id, const std::vector<ResourceId>& meshes) {
@@ -139,6 +169,7 @@ namespace {
             writeBytes(m_scratch, "assets/common/start.tescene", m_sceneBytes);
             writeBytes(m_scratch, "assets/client/menu.tescene", sceneReferencing(EXPORT_CLIENT_ID, {}));
             writeBytes(m_scratch, "assets/server/arena.tescene", sceneReferencing(EXPORT_SERVER_ID, {}));
+            writeBytes(m_scratch, "assets/client/Renderer.terenderer", rendererSettingsNaming(EXPORT_SETTINGS_ID, {}, {}));
             m_scratch.writeFile("bin/runtime", RUNTIME_STAND_IN);
         }
 
@@ -218,7 +249,11 @@ namespace {
     };
 }
 
-static std::string manifestNaming(const ResourceId scene) {
+static std::string manifestNaming(const ResourceId scene, const ResourceId rendererSettings = EXPORT_SETTINGS_ID) {
+    return std::format("name = \"Export\"\n\n[export.client]\nstartupScene = \"{:#018x}\"\n\n[settings]\nrenderer = \"{:#018x}\"\n", scene.value(), rendererSettings.value());
+}
+
+static std::string manifestWithoutSettings(const ResourceId scene) {
     return std::format("name = \"Export\"\n\n[export.client]\nstartupScene = \"{:#018x}\"\n", scene.value());
 }
 
@@ -373,6 +408,104 @@ TEST_CASE("save round-trips the client startup scene through load", "[editor][pr
     }
 }
 
+TEST_CASE("load reads each [settings] entry", "[editor][project][os]") {
+    MountedProject env{"projectLoadSettings"};
+    env.scratch.writeFile("project.toml", "name = \"Sandbox\"\n\n[settings]\nrenderer = \"0x9d01e6a2b4c7f315\"\naudio = \"0x00000000000000a1\"\n");
+
+    Project project;
+
+    REQUIRE(project.load(env.files, "project://project.toml") == std::error_code{});
+    CHECK(project.getSystemSettings(RENDERER_SETTINGS_SYSTEM) == ResourceId(0x9d01e6a2b4c7f315));
+    CHECK(project.getSystemSettings("audio") == ResourceId(0xa1));
+    CHECK_FALSE(project.getSystemSettings("physics").valid());
+}
+
+TEST_CASE("load leaves every system's settings null when [settings] is absent or empty", "[editor][project][os]") {
+    MountedProject env{"projectLoadNoSettings"};
+
+    SECTION("absent") {
+        env.scratch.writeFile("project.toml", GOOD_MANIFEST);
+    }
+
+    SECTION("empty") {
+        env.scratch.writeFile("project.toml", "name = \"Sandbox\"\n\n[settings]\n");
+    }
+
+    Project project;
+
+    REQUIRE(project.load(env.files, "project://project.toml") == std::error_code{});
+    CHECK_FALSE(project.getSystemSettings(RENDERER_SETTINGS_SYSTEM).valid());
+}
+
+TEST_CASE("load returns SchemaInvalid when a [settings] value is not an id string", "[editor][project][os]") {
+    MountedProject env{"projectLoadBadSettings"};
+
+    SECTION("an integer") {
+        env.scratch.writeFile("project.toml", "name = \"Sandbox\"\n\n[settings]\nrenderer = 42\n");
+    }
+
+    SECTION("text that is not a hex id") {
+        env.scratch.writeFile("project.toml", "name = \"Sandbox\"\n\n[settings]\nrenderer = \"forward\"\n");
+    }
+
+    SECTION("too few hex digits") {
+        env.scratch.writeFile("project.toml", "name = \"Sandbox\"\n\n[settings]\nrenderer = \"0x9d01\"\n");
+    }
+
+    SECTION("a table instead of a value") {
+        env.scratch.writeFile("project.toml", "name = \"Sandbox\"\n\n[settings.renderer]\nid = \"0x9d01e6a2b4c7f315\"\n");
+    }
+
+    SECTION("settings that is not a table") {
+        env.scratch.writeFile("project.toml", "name = \"Sandbox\"\nsettings = \"0x9d01e6a2b4c7f315\"\n");
+    }
+
+    Project project;
+
+    CHECK(project.load(env.files, "project://project.toml") == ProjectError::SchemaInvalid);
+}
+
+TEST_CASE("a failed load keeps the previous settings", "[editor][project][os]") {
+    MountedProject env{"projectLoadSettingsKept"};
+    env.scratch.writeFile("project.toml", "name = \"Sandbox\"\n\n[settings]\nrenderer = \"0x00000000000000bb\"\n");
+    env.scratch.writeFile("broken.toml", "name = \"Other\"\n\n[settings]\nrenderer = \"forward\"\n");
+
+    Project project;
+    REQUIRE(project.load(env.files, "project://project.toml") == std::error_code{});
+
+    CHECK(project.load(env.files, "project://broken.toml") == ProjectError::SchemaInvalid);
+    CHECK(project.getSystemSettings(RENDERER_SETTINGS_SYSTEM) == ResourceId(0xbb));
+}
+
+TEST_CASE("save round-trips [settings] through load, an id with the top bit set included", "[editor][project][os]") {
+    MountedProject env{"projectSaveSettings"};
+    env.scratch.writeFile("project.toml", "name = \"Sandbox\"\n\n[export.client]\nstartupScene = \"0x00000000000000aa\"\n\n[settings]\nrenderer = \"0xf00dcafe12345678\"\naudio = \"0x00000000000000a1\"\n");
+
+    Project source;
+    REQUIRE(source.load(env.files, "project://project.toml") == std::error_code{});
+    REQUIRE(source.save(env.files, "project://copy.toml") == std::error_code{});
+
+    Project reloaded;
+    REQUIRE(reloaded.load(env.files, "project://copy.toml") == std::error_code{});
+    CHECK(reloaded.getSystemSettings(RENDERER_SETTINGS_SYSTEM) == ResourceId(0xf00dcafe12345678));
+    CHECK(reloaded.getSystemSettings("audio") == ResourceId(0xa1));
+    CHECK(reloaded.getExportStartupScene(Role::Client) == ResourceId(0xaa));
+}
+
+TEST_CASE("save writes no settings table when the project names no settings", "[editor][project][os]") {
+    MountedProject env{"projectSaveNoSettings"};
+    env.scratch.writeFile("project.toml", GOOD_MANIFEST);
+
+    Project project;
+    REQUIRE(project.load(env.files, "project://project.toml") == std::error_code{});
+    REQUIRE(project.save(env.files, "project://copy.toml") == std::error_code{});
+
+    std::vector<std::byte> bytes;
+    REQUIRE(env.files.read("project://copy.toml", bytes) == std::error_code{});
+    const std::string_view text{reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+    CHECK(text.find("settings") == std::string_view::npos);
+}
+
 TEST_CASE("exportTo writes only the client target's packs under <folder>/<project name>/assets", "[editor][project][export][os]") {
     ExportScratch scratch{"projectExportWritesPacks"};
     scratch.open(manifestNaming(EXPORT_SCENE_ID));
@@ -385,7 +518,7 @@ TEST_CASE("exportTo writes only the client target's packs under <folder>/<projec
     CHECK(scratch.outputFiles().status("out://server.tepack", status) == FileError::NotFound);
 }
 
-TEST_CASE("exportTo packs only what the startup scene reaches, into common", "[editor][project][export][os]") {
+TEST_CASE("exportTo packs only what its roots reach: the common scene into common, the renderer settings into client", "[editor][project][export][os]") {
     ExportScratch scratch{"projectExportPacksReached"};
     scratch.open(manifestNaming(EXPORT_SCENE_ID));
     REQUIRE(scratch.runExport() == std::error_code{});
@@ -400,7 +533,12 @@ TEST_CASE("exportTo packs only what the startup scene reaches, into common", "[e
     REQUIRE(common.read(entry, payload) == std::error_code{});
     CHECK(payload == scratch.sceneBytes());
 
-    CHECK(entryCount(scratch.outputFiles(), "out://client.tepack") == 0);
+    PackReader client{scratch.outputFiles()};
+    REQUIRE(client.open("out://client.tepack") == std::error_code{});
+    REQUIRE(client.getEntries().size() == 1);
+    PackEntry settings;
+    REQUIRE(client.find(EXPORT_SETTINGS_ID, settings));
+    CHECK(settings.typeTag == RENDERER_SETTINGS_TYPE_TAG);
 }
 
 TEST_CASE("exportTo puts a boot record for the client role in common", "[editor][project][export][os]") {
@@ -411,13 +549,19 @@ TEST_CASE("exportTo puts a boot record for the client role in common", "[editor]
     const BootRecord record = scratch.readBootRecord();
 
     CHECK(record.startupScene == EXPORT_SCENE_ID);
-    CHECK(record.systemSettings.empty());
+    REQUIRE(record.systemSettings.size() == 1);
+    CHECK(record.systemSettings[0].system == RENDERER_SETTINGS_SYSTEM);
+    CHECK(record.systemSettings[0].settings == EXPORT_SETTINGS_ID);
     REQUIRE(record.rolePacks.size() == 1);
     CHECK(record.rolePacks[0].role == Role::Client);
     CHECK(std::ranges::is_permutation(record.rolePacks[0].packs, std::vector<std::string>{"common.tepack", "client.tepack"}));
-    REQUIRE(record.sides.size() == 1);
-    CHECK(record.sides[0].id == EXPORT_SCENE_ID);
-    CHECK(record.sides[0].side == Side::Common);
+    REQUIRE(record.sides.size() == 2);
+    const auto sceneSide = std::ranges::find(record.sides, EXPORT_SCENE_ID, &TechEngine::ResourceSide::id);
+    REQUIRE(sceneSide != record.sides.end());
+    CHECK(sceneSide->side == Side::Common);
+    const auto settingsSide = std::ranges::find(record.sides, EXPORT_SETTINGS_ID, &TechEngine::ResourceSide::id);
+    REQUIRE(settingsSide != record.sides.end());
+    CHECK(settingsSide->side == Side::Client);
 }
 
 TEST_CASE("the client role reads the startup scene from the exported packs", "[editor][project][export][os]") {
@@ -441,11 +585,12 @@ TEST_CASE("exportTo packs a client startup scene into client.tepack", "[editor][
     const BootRecord record = scratch.readBootRecord();
 
     CHECK(record.startupScene == EXPORT_CLIENT_ID);
-    REQUIRE(record.sides.size() == 1);
-    CHECK(record.sides[0].id == EXPORT_CLIENT_ID);
-    CHECK(record.sides[0].side == Side::Client);
+    REQUIRE(record.sides.size() == 2);
+    const auto sceneSide = std::ranges::find(record.sides, EXPORT_CLIENT_ID, &TechEngine::ResourceSide::id);
+    REQUIRE(sceneSide != record.sides.end());
+    CHECK(sceneSide->side == Side::Client);
     CHECK(entryCount(scratch.outputFiles(), "out://common.tepack") == 0);
-    CHECK(entryCount(scratch.outputFiles(), "out://client.tepack") == 1);
+    CHECK(entryCount(scratch.outputFiles(), "out://client.tepack") == 2);
 
     PackSource source{scratch.outputFiles()};
     REQUIRE(source.open(record, Role::Client, "out://") == std::error_code{});
@@ -617,10 +762,14 @@ TEST_CASE("the dev project exports into a folder the runtime opens beside itself
     BootRecord record;
     REQUIRE(record.read(bootBytes) == std::error_code{});
     CHECK(record.startupScene == project.getExportStartupScene(Role::Client));
+    REQUIRE(record.systemSettings.size() == 1);
+    CHECK(record.systemSettings[0].system == RENDERER_SETTINGS_SYSTEM);
+    CHECK(record.systemSettings[0].settings == project.getSystemSettings(RENDERER_SETTINGS_SYSTEM));
 
     PackSource source{runtimeFiles};
     REQUIRE(source.open(record, Role::Client, "assets://") == std::error_code{});
     REQUIRE(source.find(record.startupScene) == AssetAvailability::Present);
+    CHECK(source.find(record.systemSettings[0].settings) == AssetAvailability::Present);
     std::vector<std::byte> sceneBytes;
     REQUIRE(source.read(record.startupScene, sceneBytes) == std::error_code{});
     TechEngine::Scene scene(registry);
@@ -703,9 +852,9 @@ TEST_CASE("exportTo packs what each reached asset depends on: a mesh's default m
     CHECK(clientPacks(scratch, EXPORT_MATERIAL_ID));
     CHECK(clientPacks(scratch, EXPORT_SECOND_MATERIAL_ID));
     CHECK(clientPacks(scratch, EXPORT_TEXTURE_ID));
-    CHECK(entryCount(scratch.outputFiles(), "out://client.tepack") == 4);
+    CHECK(entryCount(scratch.outputFiles(), "out://client.tepack") == 5);
     const BootRecord record = scratch.readBootRecord();
-    CHECK(record.sides.size() == 5);
+    CHECK(record.sides.size() == 6);
     PackSource source{scratch.outputFiles()};
     REQUIRE(source.open(record, Role::Client, "out://") == std::error_code{});
     CHECK(source.find(EXPORT_TEXTURE_ID) == AssetAvailability::Present);
@@ -749,7 +898,7 @@ TEST_CASE("exportTo packs the mesh the startup scene references into client.tepa
     CHECK(entryCount(scratch.outputFiles(), "out://common.tepack") == 1);
     PackReader client{scratch.outputFiles()};
     REQUIRE(client.open("out://client.tepack") == std::error_code{});
-    REQUIRE(client.getEntries().size() == 1);
+    REQUIRE(client.getEntries().size() == 2);
     PackEntry entry;
     REQUIRE(client.find(EXPORT_MESH_ID, entry));
     CHECK(entry.typeTag == MESH_TYPE_TAG);
@@ -758,7 +907,7 @@ TEST_CASE("exportTo packs the mesh the startup scene references into client.tepa
     CHECK(payload == mesh);
 
     const BootRecord record = scratch.readBootRecord();
-    REQUIRE(record.sides.size() == 2);
+    REQUIRE(record.sides.size() == 3);
     const auto meshSide = std::ranges::find(record.sides, EXPORT_MESH_ID, &TechEngine::ResourceSide::id);
     REQUIRE(meshSide != record.sides.end());
     CHECK(meshSide->side == Side::Client);
@@ -777,7 +926,7 @@ TEST_CASE("exportTo lists a referenced server asset as absent for the client wit
     REQUIRE(scratch.runExport() == std::error_code{});
 
     CHECK(entryCount(scratch.outputFiles(), "out://common.tepack") == 1);
-    CHECK(entryCount(scratch.outputFiles(), "out://client.tepack") == 0);
+    CHECK(entryCount(scratch.outputFiles(), "out://client.tepack") == 1);
     const BootRecord record = scratch.readBootRecord();
     PackSource source{scratch.outputFiles()};
     REQUIRE(source.open(record, Role::Client, "out://") == std::error_code{});
@@ -800,6 +949,82 @@ TEST_CASE("exportTo returns the read error of a startup scene that does not pars
     scratch.open(manifestNaming(EXPORT_LINKED_SCENE_ID));
 
     CHECK(scratch.runExport() == TechEngine::ReadError::Truncated);
+
+    CHECK_FALSE(std::filesystem::exists(scratch.outFolder()));
+}
+
+TEST_CASE("exportTo returns NoSystemSettings when project.toml names no renderer settings, and claims no folder", "[editor][project][export][os]") {
+    ExportScratch scratch{"projectExportNoRendererSettings"};
+    scratch.open(manifestWithoutSettings(EXPORT_SCENE_ID));
+
+    REQUIRE(scratch.runExport() == ProjectError::NoSystemSettings);
+
+    CHECK_FALSE(std::filesystem::exists(scratch.outFolder()));
+}
+
+TEST_CASE("exportTo returns UnknownSystemSettings when the renderer settings are not indexed, and claims no folder", "[editor][project][export][os]") {
+    ExportScratch scratch{"projectExportUnknownRendererSettings"};
+    scratch.open(manifestNaming(EXPORT_SCENE_ID, EXPORT_UNINDEXED_ID));
+
+    REQUIRE(scratch.runExport() == ProjectError::UnknownSystemSettings);
+
+    CHECK_FALSE(std::filesystem::exists(scratch.outFolder()));
+}
+
+TEST_CASE("exportTo packs the renderer settings and the shaders they name, and lists them in the boot record", "[editor][project][export][os]") {
+    ExportScratch scratch{"projectExportPacksShaders"};
+    scratch.writeAsset("assets/client/Shaded.terenderer", rendererSettingsNaming(EXPORT_SHADED_SETTINGS_ID, EXPORT_VERTEX_SHADER_ID, EXPORT_FRAGMENT_SHADER_ID));
+    scratch.writeAsset("assets/client/ForwardVertex.teshader", shaderBytes(EXPORT_VERTEX_SHADER_ID));
+    scratch.writeAsset("assets/client/ForwardFragment.teshader", shaderBytes(EXPORT_FRAGMENT_SHADER_ID));
+    scratch.open(manifestNaming(EXPORT_SCENE_ID, EXPORT_SHADED_SETTINGS_ID));
+
+    REQUIRE(scratch.runExport() == std::error_code{});
+
+    CHECK(clientPacks(scratch, EXPORT_SHADED_SETTINGS_ID));
+    CHECK(clientPacks(scratch, EXPORT_VERTEX_SHADER_ID));
+    CHECK(clientPacks(scratch, EXPORT_FRAGMENT_SHADER_ID));
+    CHECK_FALSE(clientPacks(scratch, EXPORT_SETTINGS_ID));
+    CHECK(entryCount(scratch.outputFiles(), "out://client.tepack") == 3);
+
+    const BootRecord record = scratch.readBootRecord();
+    REQUIRE(record.systemSettings.size() == 1);
+    CHECK(record.systemSettings[0].system == RENDERER_SETTINGS_SYSTEM);
+    CHECK(record.systemSettings[0].settings == EXPORT_SHADED_SETTINGS_ID);
+    PackSource source{scratch.outputFiles()};
+    REQUIRE(source.open(record, Role::Client, "out://") == std::error_code{});
+    CHECK(source.find(EXPORT_SHADED_SETTINGS_ID) == AssetAvailability::Present);
+    CHECK(source.find(EXPORT_VERTEX_SHADER_ID) == AssetAvailability::Present);
+    CHECK(source.find(EXPORT_FRAGMENT_SHADER_ID) == AssetAvailability::Present);
+}
+
+TEST_CASE("exportTo packs a shader the settings name twice only once", "[editor][project][export][os]") {
+    ExportScratch scratch{"projectExportSharedShader"};
+    scratch.writeAsset("assets/client/Shaded.terenderer", rendererSettingsNaming(EXPORT_SHADED_SETTINGS_ID, EXPORT_VERTEX_SHADER_ID, EXPORT_VERTEX_SHADER_ID));
+    scratch.writeAsset("assets/client/Forward.teshader", shaderBytes(EXPORT_VERTEX_SHADER_ID));
+    scratch.open(manifestNaming(EXPORT_SCENE_ID, EXPORT_SHADED_SETTINGS_ID));
+
+    REQUIRE(scratch.runExport() == std::error_code{});
+
+    CHECK(entryCount(scratch.outputFiles(), "out://client.tepack") == 2);
+}
+
+TEST_CASE("exportTo returns UnknownReference when the renderer settings name an unindexed shader, and claims no folder", "[editor][project][export][os]") {
+    ExportScratch scratch{"projectExportUnknownShader"};
+    scratch.writeAsset("assets/client/Shaded.terenderer", rendererSettingsNaming(EXPORT_SHADED_SETTINGS_ID, EXPORT_VERTEX_SHADER_ID, EXPORT_UNINDEXED_ID));
+    scratch.writeAsset("assets/client/ForwardVertex.teshader", shaderBytes(EXPORT_VERTEX_SHADER_ID));
+    scratch.open(manifestNaming(EXPORT_SCENE_ID, EXPORT_SHADED_SETTINGS_ID));
+
+    REQUIRE(scratch.runExport() == ProjectError::UnknownReference);
+
+    CHECK_FALSE(std::filesystem::exists(scratch.outFolder()));
+}
+
+TEST_CASE("exportTo returns SystemSettingsNotInTarget for renderer settings on a side the client target does not ship, and claims no folder", "[editor][project][export][os]") {
+    ExportScratch scratch{"projectExportServerRendererSettings"};
+    scratch.writeAsset("assets/server/Shaded.terenderer", rendererSettingsNaming(EXPORT_SHADED_SETTINGS_ID, {}, {}));
+    scratch.open(manifestNaming(EXPORT_SCENE_ID, EXPORT_SHADED_SETTINGS_ID));
+
+    REQUIRE(scratch.runExport() == ProjectError::SystemSettingsNotInTarget);
 
     CHECK_FALSE(std::filesystem::exists(scratch.outFolder()));
 }
