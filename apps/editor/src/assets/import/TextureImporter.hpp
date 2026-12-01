@@ -95,9 +95,6 @@ namespace TechEngine {
 
         static bool isHdr(std::string_view sourcePath);
 
-        // relativePath is a virtual path's part after the alias, such as assets/client/Sky.hdr.
-        static bool sideOf(std::string_view relativePath, Side& out);
-
     private:
         std::error_code createSkyFile(const SkyImportRequest& request, std::span<const std::byte> bytes, std::string& out) const;
 
@@ -124,7 +121,5 @@ namespace TechEngine {
         static std::uint8_t toByte(float value);
 
         static std::string_view wrapName(TextureWrap wrap);
-
-        static char toLowerAscii(char character);
     };
 }

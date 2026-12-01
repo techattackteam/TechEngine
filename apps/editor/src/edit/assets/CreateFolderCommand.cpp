@@ -2,7 +2,7 @@
 #include <TechEngine/platform/files/FileAccess.hpp>
 
 #include <assets/index/AssetIndex.hpp>
-#include <assets/index/AssetNaming.hpp>
+#include <assets/index/AssetPaths.hpp>
 #include <edit/assets/CreateFolderCommand.hpp>
 #include <edit/assets/RefreshAssetsCommand.hpp>
 
@@ -14,11 +14,11 @@ namespace TechEngine {
     }
 
     std::string CreateFolderCommand::outputPath(const std::string_view folder, const std::string_view name, const std::uint32_t suffix) {
-        return AssetNaming::join(folder, AssetNaming::withSuffix(name, suffix));
+        return AssetPaths::join(folder, AssetPaths::withSuffix(name, suffix));
     }
 
     void CreateFolderCommand::apply(Scene& scene) {
-        if (!AssetNaming::isValidName(m_request.name)) {
+        if (!AssetPaths::isValidName(m_request.name)) {
             TE_LOGGER_WARN("A folder cannot be named '{0}', so none is created in {1}", m_request.name, m_request.folder);
             return;
         }
@@ -36,7 +36,7 @@ namespace TechEngine {
             return m_files->createDirectory(path);
         };
         std::string path;
-        const std::error_code createError = AssetNaming::claimFirstFree(candidate, create, path);
+        const std::error_code createError = AssetPaths::claimFirstFree(candidate, create, path);
         if (createError) {
             TE_LOGGER_ERROR("Failed to create the folder {0} in {1}: {2}", m_request.name, m_request.folder, createError.message());
             return;

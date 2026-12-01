@@ -12,7 +12,7 @@
 #include <assets/import/MaterialImporter.hpp>
 #include <assets/import/MeshImporter.hpp>
 #include <assets/import/ModelImporter.hpp>
-#include <assets/index/AssetNaming.hpp>
+#include <assets/index/AssetPaths.hpp>
 #include <project/ProjectError.hpp>
 
 #include <assimp/Importer.hpp>
@@ -96,13 +96,13 @@ namespace TechEngine {
     }
 
     std::string ModelImporter::importFolder(const std::string_view sourcePath, const std::string_view name, const std::uint32_t suffix) {
-        const std::string_view folderName = name.empty() ? AssetNaming::stemOf(sourcePath) : name;
-        return AssetNaming::join(AssetNaming::folderOf(sourcePath), AssetNaming::withSuffix(folderName, suffix));
+        const std::string_view folderName = name.empty() ? AssetPaths::stemOf(sourcePath) : name;
+        return AssetPaths::join(AssetPaths::folderOf(sourcePath), AssetPaths::withSuffix(folderName, suffix));
     }
 
     std::string ModelImporter::rootAssetPath(const std::string_view folder, const ImportMode mode) {
         const std::string_view extension = mode == ImportMode::MergedMesh ? MESH_EXTENSION : MODEL_EXTENSION;
-        return std::string(folder) + "/" + std::string(fileStem(folder)) + std::string(extension);
+        return std::string(folder) + "/" + std::string(AssetPaths::nameOf(folder)) + std::string(extension);
     }
 
     std::error_code ModelImporter::importFile(const ModelImportRequest& request, ModelImportResult& out) const {
@@ -183,7 +183,7 @@ namespace TechEngine {
         model.id = m_generateId();
         model.importBlock.sourcePath = std::string(parts.relative);
         model.importBlock.settings = request.settings;
-        buildNodes(*scene, meshes, fileStem(folder), meshImporter, model.nodes);
+        buildNodes(*scene, meshes, AssetPaths::nameOf(folder), meshImporter, model.nodes);
 
         std::vector<AssetRecord> records;
         records.reserve(static_cast<std::size_t>(meshCount) + 1);
@@ -301,7 +301,7 @@ namespace TechEngine {
         const auto create = [this](const std::string& path) {
             return m_files->createDirectory(path);
         };
-        return AssetNaming::claimFirstFree(candidate, create, out);
+        return AssetPaths::claimFirstFree(candidate, create, out);
     }
 
     void ModelImporter::removeUnfinishedFolder(const std::string& folder) const {
@@ -610,26 +610,12 @@ namespace TechEngine {
         return candidate;
     }
 
-    std::string_view ModelImporter::fileStem(const std::string_view folder) {
-        const std::size_t slash = folder.find_last_of('/');
-        if (slash == std::string_view::npos) {
-            return folder;
-        }
-        return folder.substr(slash + 1);
-    }
-
     bool ModelImporter::validImportScale(const float scale) {
         return std::isfinite(scale) && scale > 0.0f;
     }
 
     bool ModelImporter::isGltfSource(const std::string_view sourcePath) {
-        const std::size_t slash = sourcePath.find_last_of('/');
-        const std::size_t dot = sourcePath.find_last_of('.');
-        if (dot == std::string_view::npos || (slash != std::string_view::npos && dot < slash)) {
-            return false;
-        }
-        std::string extension(sourcePath.substr(dot));
-        std::ranges::transform(extension, extension.begin(), toLowerAscii);
+        const std::string extension = AssetPaths::lowerExtensionOf(sourcePath);
         return extension == GLTF_EXTENSION || extension == GLB_EXTENSION;
     }
 

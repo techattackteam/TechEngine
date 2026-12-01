@@ -5,7 +5,7 @@
 
 #include <assets/import/ImageDecoder.hpp>
 #include <assets/import/MaterialImporter.hpp>
-#include <assets/index/AssetNaming.hpp>
+#include <assets/index/AssetPaths.hpp>
 #include <project/ProjectError.hpp>
 
 #include <assimp/GltfMaterial.h>
@@ -386,7 +386,7 @@ namespace TechEngine {
         if (image.embeddedIndex >= 0 && image.name.starts_with('*')) {
             return std::string(UNNAMED_TEXTURE) + std::to_string(image.embeddedIndex);
         }
-        return std::string(AssetNaming::stemOf(image.name));
+        return std::string(AssetPaths::stemOf(image.name));
     }
 
     // glTF's URIs escape characters such as spaces as %XX. A malformed escape is kept as written.

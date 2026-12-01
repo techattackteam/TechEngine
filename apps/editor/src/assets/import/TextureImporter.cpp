@@ -4,7 +4,7 @@
 #include <TechEngine/platform/files/VirtualPath.hpp>
 
 #include <assets/import/TextureImporter.hpp>
-#include <assets/index/AssetNaming.hpp>
+#include <assets/index/AssetPaths.hpp>
 #include <project/ProjectError.hpp>
 
 #include <bc7enc.h>
@@ -27,7 +27,6 @@
 namespace TechEngine {
     static constexpr std::string_view HDR_EXTENSION = ".hdr";
     static constexpr std::string_view TEXTURE_EXTENSION = ".tetexture";
-    static constexpr std::string_view ASSETS_FOLDER = "assets/";
     static constexpr std::size_t CHANNELS = 4;
     static constexpr std::uint32_t BLOCK_SIDE = 4;
     static constexpr std::size_t BLOCK_BYTES = 16;
@@ -235,39 +234,11 @@ namespace TechEngine {
     }
 
     std::string TextureImporter::skyOutputPath(const std::string_view sourcePath, const std::string_view name, const std::uint32_t suffix) {
-        const std::string_view fileName = name.empty() ? AssetNaming::stemOf(sourcePath) : name;
-        return AssetNaming::join(AssetNaming::folderOf(sourcePath), AssetNaming::withSuffix(fileName, suffix)) + std::string(TEXTURE_EXTENSION);
+        return AssetPaths::besideSource(sourcePath, name, suffix, TEXTURE_EXTENSION);
     }
 
     bool TextureImporter::isHdr(const std::string_view sourcePath) {
-        const std::size_t slash = sourcePath.find_last_of('/');
-        const std::size_t dot = sourcePath.find_last_of('.');
-        if (dot == std::string_view::npos || (slash != std::string_view::npos && dot < slash)) {
-            return false;
-        }
-        std::string extension(sourcePath.substr(dot));
-        std::ranges::transform(extension, extension.begin(), toLowerAscii);
-        return extension == HDR_EXTENSION;
-    }
-
-    bool TextureImporter::sideOf(const std::string_view relativePath, Side& out) {
-        if (!relativePath.starts_with(ASSETS_FOLDER)) {
-            return false;
-        }
-        const std::string_view inside = relativePath.substr(ASSETS_FOLDER.size());
-        const std::size_t slash = inside.find('/');
-        if (slash == std::string_view::npos) {
-            return false;
-        }
-        static constexpr std::array<std::pair<std::string_view, Side>, 3> SIDES{{{"common", Side::Common}, {"client", Side::Client}, {"server", Side::Server}}};
-        const std::string_view name = inside.substr(0, slash);
-        for (const std::pair<std::string_view, Side>& side: SIDES) {
-            if (side.first == name) {
-                out = side.second;
-                return true;
-            }
-        }
-        return false;
+        return AssetPaths::lowerExtensionOf(sourcePath) == HDR_EXTENSION;
     }
 
     std::error_code TextureImporter::importSky(const SkyImportRequest& request, SkyImportResult& out) const {
@@ -282,7 +253,7 @@ namespace TechEngine {
             return splitError;
         }
         Side side = Side::Common;
-        if (!sideOf(parts.relative, side)) {
+        if (!AssetPaths::sideOf(parts.relative, side)) {
             return ProjectError::SourceNotInAssets;
         }
 
@@ -333,7 +304,7 @@ namespace TechEngine {
         const auto create = [this, bytes](const std::string& path) {
             return m_files->createFile(path, bytes);
         };
-        return AssetNaming::claimFirstFree(candidate, create, out);
+        return AssetPaths::claimFirstFree(candidate, create, out);
     }
 
     void TextureImporter::toFloat(const ByteImage& image, const TexturePurpose purpose, FloatImage& out) {
@@ -516,12 +487,5 @@ namespace TechEngine {
                 return "mirror";
         }
         return "repeat";
-    }
-
-    char TextureImporter::toLowerAscii(const char character) {
-        if (character >= 'A' && character <= 'Z') {
-            return static_cast<char>(character - 'A' + 'a');
-        }
-        return character;
     }
 }

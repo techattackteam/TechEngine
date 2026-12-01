@@ -8,9 +8,10 @@ techengine_app(editor
           src/assets/import/MaterialImporter.cpp
           src/assets/import/MeshImporter.cpp
           src/assets/import/ModelImporter.cpp
+          src/assets/import/ShaderImporter.cpp
           src/assets/import/TextureImporter.cpp
           src/assets/index/AssetIndex.cpp
-          src/assets/index/AssetNaming.cpp
+          src/assets/index/AssetPaths.cpp
           src/assets/index/LooseSource.cpp
           src/edit/EditorCommands.cpp
           src/edit/assets/AssetDragPayload.cpp
@@ -62,9 +63,10 @@ techengine_app(editor
           src/assets/import/MaterialImporter.hpp
           src/assets/import/MeshImporter.hpp
           src/assets/import/ModelImporter.hpp
+          src/assets/import/ShaderImporter.hpp
           src/assets/import/TextureImporter.hpp
           src/assets/index/AssetIndex.hpp
-          src/assets/index/AssetNaming.hpp
+          src/assets/index/AssetPaths.hpp
           src/assets/index/LooseSource.hpp
           src/edit/EditorCommands.hpp
           src/edit/assets/AssetDragPayload.hpp
@@ -123,10 +125,11 @@ techengine_app(editor
           tests/assets/import/MaterialImportTests.cpp
           tests/assets/import/MergedMeshImportTests.cpp
           tests/assets/import/ModelImporterTests.cpp
+          tests/assets/import/ShaderImporterTests.cpp
           tests/assets/import/SkyImportTests.cpp
           tests/assets/import/TextureImporterTests.cpp
           tests/assets/index/AssetIndexTests.cpp
-          tests/assets/index/AssetNamingTests.cpp
+          tests/assets/index/AssetPathsTests.cpp
           tests/assets/index/LooseSourceTests.cpp
           tests/edit/EditorCommandsTests.cpp
           tests/edit/assets/AssetDragPayloadTests.cpp
