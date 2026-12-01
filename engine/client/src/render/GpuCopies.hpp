@@ -52,9 +52,10 @@ namespace TechEngine {
         // In the record's input order. A null slot is an input that names no texture.
         std::array<ResourceSlotId, MATERIAL_TEXTURE_INPUT_COUNT> textureSlots{};
         // A copy, because the upload's payload is gone once its token is reported.
-        std::string shaderSource;
-        ResourceSlotId forwardVertexShader;
-        ResourceSlotId forwardFragmentShader;
+        // Empty for a stage the shader does not have.
+        std::string vertexShaderSource;
+        std::string fragmentShaderSource;
+        ResourceSlotId forwardShader;
         bool released = false;
     };
 

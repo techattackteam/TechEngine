@@ -27,17 +27,17 @@ using TechEngine::ResourceHandle;
 using TechEngine::ResourceId;
 using TechEngine::ResourceState;
 using TechEngine::Shader;
+using TechEngine::ShaderStage;
+using TechEngine::ShaderStageSource;
 using TechEngine::Writer;
 
 static constexpr ResourceId SETTINGS_ID{0x7265736500000001};
-static constexpr ResourceId VERTEX_SHADER_ID{0x7265736500000002};
-static constexpr ResourceId FRAGMENT_SHADER_ID{0x7265736500000003};
+static constexpr ResourceId FORWARD_SHADER_ID{0x7265736500000002};
 
 static RendererSettings makeSettings() {
     RendererSettings settings;
     settings.id = SETTINGS_ID;
-    settings.forwardVertexShader = AssetRef<Shader>{VERTEX_SHADER_ID, {}};
-    settings.forwardFragmentShader = AssetRef<Shader>{FRAGMENT_SHADER_ID, {}};
+    settings.forwardShader = AssetRef<Shader>{FORWARD_SHADER_ID, {}};
     return settings;
 }
 
@@ -50,7 +50,8 @@ static std::vector<std::byte> writeSettings(const RendererSettings& settings) {
 static std::vector<std::byte> writeShaderNamed(const ResourceId id) {
     Shader shader;
     shader.id = id;
-    shader.source = "#version 460 core\nvoid main() {}\n";
+    shader.stages.push_back(ShaderStageSource{ShaderStage::Vertex, "assets/client/Forward.vert.glsl", {}, "void main() {}\n"});
+    shader.stages.push_back(ShaderStageSource{ShaderStage::Fragment, "assets/client/Forward.frag.glsl", {}, "void main() {}\n"});
     std::vector<std::byte> bytes;
     shader.write(bytes);
     return bytes;
@@ -69,7 +70,7 @@ public:
     }
 };
 
-TEST_CASE("renderer settings naming both shaders write and read back equal", "[core][renderer]") {
+TEST_CASE("renderer settings naming a forward shader write and read back equal", "[core][renderer]") {
     const RendererSettings written = makeSettings();
     RendererSettings loaded;
 
@@ -78,7 +79,7 @@ TEST_CASE("renderer settings naming both shaders write and read back equal", "[c
     CHECK(loaded == written);
 }
 
-TEST_CASE("renderer settings naming no shaders write and read back equal", "[core][renderer]") {
+TEST_CASE("renderer settings naming no shader write and read back equal", "[core][renderer]") {
     RendererSettings written;
     written.id = SETTINGS_ID;
     RendererSettings loaded = makeSettings();
@@ -88,29 +89,17 @@ TEST_CASE("renderer settings naming no shaders write and read back equal", "[cor
     CHECK(loaded == written);
 }
 
-TEST_CASE("renderer settings keep the vertex and fragment shaders in their own fields", "[core][renderer]") {
-    RendererSettings written = makeSettings();
-    written.forwardVertexShader.id = FRAGMENT_SHADER_ID;
-    written.forwardFragmentShader.id = VERTEX_SHADER_ID;
-    RendererSettings loaded;
-
-    REQUIRE(loaded.read(writeSettings(written)) == std::error_code{});
-
-    CHECK(loaded.forwardVertexShader.id == FRAGMENT_SHADER_ID);
-    CHECK(loaded.forwardFragmentShader.id == VERTEX_SHADER_ID);
-}
-
 TEST_CASE("read rejects renderer settings bytes that break the container and leaves the settings untouched", "[core][renderer]") {
     std::vector<std::byte> bytes;
     std::error_code expected;
 
-    SECTION("bytes after the last shader") {
+    SECTION("bytes after the forward shader") {
         bytes = writeSettings(makeSettings());
         bytes.push_back(std::byte{0});
         expected = ReadError::Malformed;
     }
 
-    SECTION("bytes cut inside the fragment shader's id") {
+    SECTION("bytes cut inside the forward shader's id") {
         bytes = writeSettings(makeSettings());
         bytes.resize(bytes.size() - 1);
         expected = ReadError::Truncated;
@@ -123,6 +112,17 @@ TEST_CASE("read rejects renderer settings bytes that break the container and lea
         writer.write(SETTINGS_ID.value());
         bytes = std::move(cut);
         expected = ReadError::Truncated;
+    }
+
+    SECTION("a version 1 settings asset, which named a vertex and a fragment shader") {
+        std::vector<std::byte> older;
+        Writer writer{older};
+        writer.writeHeader(TechEngine::BlobKind{TechEngine::RENDERER_SETTINGS_KIND.magic, 1});
+        writer.write(SETTINGS_ID.value());
+        writer.write(FORWARD_SHADER_ID.value());
+        writer.write(FORWARD_SHADER_ID.value());
+        bytes = std::move(older);
+        expected = ReadError::BadVersion;
     }
 
     SECTION("a version 0 settings asset") {
@@ -157,7 +157,7 @@ TEST_CASE("read rejects renderer settings bytes that break the container and lea
     CHECK(loaded == RendererSettings{});
 }
 
-TEST_CASE("the renderer settings loader names its shaders as dependencies, the vertex shader first", "[core][renderer][resources]") {
+TEST_CASE("the renderer settings loader names its forward shader as its only dependency", "[core][renderer][resources]") {
     const RendererSettings written = makeSettings();
     RendererSettings payload;
     std::vector<ResourceId> dependencies{ResourceId{0x7265736500000099}};
@@ -165,33 +165,18 @@ TEST_CASE("the renderer settings loader names its shaders as dependencies, the v
     REQUIRE(RendererSettings::loadPayload(writeSettings(written), &payload, dependencies) == std::error_code{});
 
     CHECK(payload == written);
-    CHECK(dependencies == std::vector<ResourceId>{VERTEX_SHADER_ID, FRAGMENT_SHADER_ID});
+    CHECK(dependencies == std::vector<ResourceId>{FORWARD_SHADER_ID});
 }
 
-TEST_CASE("the renderer settings loader names only the shaders that are set", "[core][renderer][resources]") {
+TEST_CASE("the renderer settings loader names no dependency when no forward shader is set", "[core][renderer][resources]") {
     RendererSettings written = makeSettings();
-    std::vector<ResourceId> expected;
-
-    SECTION("neither") {
-        written.forwardVertexShader = {};
-        written.forwardFragmentShader = {};
-    }
-
-    SECTION("the fragment shader only") {
-        written.forwardVertexShader = {};
-        expected = {FRAGMENT_SHADER_ID};
-    }
-
-    SECTION("the vertex shader only") {
-        written.forwardFragmentShader = {};
-        expected = {VERTEX_SHADER_ID};
-    }
-
+    written.forwardShader = {};
     RendererSettings payload;
     std::vector<ResourceId> dependencies{ResourceId{0x7265736500000099}};
+
     REQUIRE(RendererSettings::loadPayload(writeSettings(written), &payload, dependencies) == std::error_code{});
 
-    CHECK(dependencies == expected);
+    CHECK(dependencies.empty());
 }
 
 TEST_CASE("the renderer settings loader names no dependencies when its bytes are refused", "[core][renderer][resources]") {
@@ -205,12 +190,11 @@ TEST_CASE("the renderer settings loader names no dependencies when its bytes are
     CHECK(dependencies.empty());
 }
 
-TEST_CASE("a cache loads renderer settings together with the shaders they name", "[core][renderer][resources]") {
+TEST_CASE("a cache loads renderer settings together with the shader they name", "[core][renderer][resources]") {
     RendererSettingsLoadHarness harness;
     const RendererSettings written = makeSettings();
     harness.source.addAsset(SETTINGS_ID, writeSettings(written));
-    harness.source.addAsset(VERTEX_SHADER_ID, writeShaderNamed(VERTEX_SHADER_ID));
-    harness.source.addAsset(FRAGMENT_SHADER_ID, writeShaderNamed(FRAGMENT_SHADER_ID));
+    harness.source.addAsset(FORWARD_SHADER_ID, writeShaderNamed(FORWARD_SHADER_ID));
     ResourceHandle<RendererSettings> handle;
 
     REQUIRE(harness.cache.request(SETTINGS_ID, handle) == std::error_code{});
@@ -222,8 +206,7 @@ TEST_CASE("a cache loads renderer settings together with the shaders they name",
     const RendererSettings* settings = harness.cache.resolve(handle);
     REQUIRE(settings != nullptr);
     CHECK(settings->id == SETTINGS_ID);
-    CHECK(settings->forwardVertexShader.id == VERTEX_SHADER_ID);
-    CHECK(settings->forwardFragmentShader.id == FRAGMENT_SHADER_ID);
+    CHECK(settings->forwardShader.id == FORWARD_SHADER_ID);
 
     harness.cache.release(handle);
 }
@@ -231,10 +214,9 @@ TEST_CASE("a cache loads renderer settings together with the shaders they name",
 TEST_CASE("a shader the renderer settings name that does not load fails the loading phase and its own entry, not the settings'", "[core][renderer][resources]") {
     RendererSettingsLoadHarness harness;
     harness.source.addAsset(SETTINGS_ID, writeSettings(makeSettings()));
-    harness.source.addAsset(VERTEX_SHADER_ID, writeShaderNamed(VERTEX_SHADER_ID));
-    std::vector<std::byte> broken = writeShaderNamed(FRAGMENT_SHADER_ID);
+    std::vector<std::byte> broken = writeShaderNamed(FORWARD_SHADER_ID);
     broken.resize(broken.size() - 1);
-    harness.source.addAsset(FRAGMENT_SHADER_ID, std::move(broken));
+    harness.source.addAsset(FORWARD_SHADER_ID, std::move(broken));
     ResourceHandle<RendererSettings> handle;
 
     REQUIRE(harness.cache.request(SETTINGS_ID, handle) == std::error_code{});
@@ -244,13 +226,13 @@ TEST_CASE("a shader the renderer settings name that does not load fails the load
     REQUIRE(harness.cache.getState(handle, settingsState));
     CHECK(settingsState == ResourceState::Ready);
 
-    ResourceHandle<Shader> fragment;
-    REQUIRE(harness.cache.request(FRAGMENT_SHADER_ID, fragment) == std::error_code{});
-    ResourceState fragmentState = ResourceState::Pending;
-    REQUIRE(harness.cache.getState(fragment, fragmentState));
-    CHECK(fragmentState == ResourceState::Failed);
-    CHECK(harness.cache.resolve(fragment) == nullptr);
+    ResourceHandle<Shader> shader;
+    REQUIRE(harness.cache.request(FORWARD_SHADER_ID, shader) == std::error_code{});
+    ResourceState shaderState = ResourceState::Pending;
+    REQUIRE(harness.cache.getState(shader, shaderState));
+    CHECK(shaderState == ResourceState::Failed);
+    CHECK(harness.cache.resolve(shader) == nullptr);
 
-    harness.cache.release(fragment);
+    harness.cache.release(shader);
     harness.cache.release(handle);
 }

@@ -299,7 +299,7 @@ TEST_CASE("init indexes the project's assets", "[editor][gpu][os]") {
     CHECK(record.path == "project://assets/common/level.tescene");
 }
 
-TEST_CASE("init leaves each engine shader source with an indexed shader asset, and none for a file another source includes", "[editor][shader][engine][gpu][os]") {
+TEST_CASE("init leaves the engine's forward stage sources with one indexed shader asset, and none for an include", "[editor][shader][engine][gpu][os]") {
     ScratchDirectory scratch{"editorEngineShaders"};
     writeProjectLayout(scratch);
 
@@ -312,23 +312,24 @@ TEST_CASE("init leaves each engine shader source with an indexed shader asset, a
             return record.typeTag == TechEngine::SHADER_TYPE_TAG && record.path == path;
         });
     };
-    CHECK(indexesShaderAt("engine://assets/client/shaders/Forward.vert.teshader"));
-    CHECK(indexesShaderAt("engine://assets/client/shaders/Forward.frag.teshader"));
+    CHECK(indexesShaderAt("engine://assets/client/shaders/Forward.teshader"));
+    CHECK_FALSE(indexesShaderAt("engine://assets/client/shaders/Forward.vert.teshader"));
+    CHECK_FALSE(indexesShaderAt("engine://assets/client/shaders/Forward.frag.teshader"));
     CHECK_FALSE(indexesShaderAt("engine://assets/client/shaders/ForwardCommon.teshader"));
 }
 
 TEST_CASE("a later launch creates no engine shader and leaves the existing ones as they are", "[editor][shader][engine][gpu][os]") {
-    static constexpr std::string_view VERTEX_SHADER_PATH = "engine://assets/client/shaders/Forward.vert.teshader";
+    static constexpr std::string_view FORWARD_SHADER_PATH = "engine://assets/client/shaders/Forward.teshader";
     const std::filesystem::path shaderFolder = std::filesystem::path(TE_EDITOR_ENGINE_ROOT) / "assets" / "client" / "shaders";
     ScratchDirectory scratch{"editorEngineShadersRelaunch"};
     writeProjectLayout(scratch);
     const std::filesystem::path exportFolder = scratch.makeDirectory("export");
 
-    std::vector<std::byte> vertexBefore;
+    std::vector<std::byte> forwardBefore;
     {
         EditorProbe first{scratch.root(), exportFolder};
         first.bootstrap();
-        REQUIRE(first.files().read(VERTEX_SHADER_PATH, vertexBefore) == std::error_code{});
+        REQUIRE(first.files().read(FORWARD_SHADER_PATH, forwardBefore) == std::error_code{});
         first.shutdown();
     }
     const std::ptrdiff_t filesBefore = fileCount(shaderFolder);
@@ -336,9 +337,9 @@ TEST_CASE("a later launch creates no engine shader and leaves the existing ones 
     EditorProbe second{scratch.root(), exportFolder};
     second.bootstrap();
 
-    std::vector<std::byte> vertexAfter;
-    REQUIRE(second.files().read(VERTEX_SHADER_PATH, vertexAfter) == std::error_code{});
-    CHECK(vertexAfter == vertexBefore);
+    std::vector<std::byte> forwardAfter;
+    REQUIRE(second.files().read(FORWARD_SHADER_PATH, forwardAfter) == std::error_code{});
+    CHECK(forwardAfter == forwardBefore);
     CHECK(fileCount(shaderFolder) == filesBefore);
     second.shutdown();
 }

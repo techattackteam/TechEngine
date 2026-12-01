@@ -65,12 +65,11 @@ namespace TechEngine {
             if (settingsCopy == nullptr) {
                 return;
             }
-            const GpuCopy* forwardVertexCopy = copies.findCopy(settingsCopy->forwardVertexShader);
-            const GpuCopy* forwardFragmentCopy = copies.findCopy(settingsCopy->forwardFragmentShader);
-            if (forwardVertexCopy == nullptr || forwardFragmentCopy == nullptr) {
+            const GpuCopy* forwardShader = copies.findCopy(settingsCopy->forwardShader);
+            if (forwardShader == nullptr) {
                 return;
             }
-            buildPrograms(forwardVertexCopy->shaderSource, forwardFragmentCopy->shaderSource);
+            buildPrograms(forwardShader->vertexShaderSource, forwardShader->fragmentShaderSource);
         }
 
         if (!m_pipelines[0].valid()) {

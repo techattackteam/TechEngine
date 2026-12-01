@@ -29,7 +29,9 @@ namespace TechEngine {
         NoSystemSettings,
         UnknownSystemSettings,
         SystemSettingsNotInTarget,
-        DeletesSystemSettings
+        DeletesSystemSettings,
+        ShaderHasNoStage,
+        ShaderStageMissing
     };
 
     const std::error_category& projectErrorCategory();

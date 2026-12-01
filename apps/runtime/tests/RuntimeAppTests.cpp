@@ -415,11 +415,10 @@ static constexpr std::string_view STARTUP_SCENE_NAME = "project://assets/common/
 static constexpr TechEngine::ResourceId RENDERER_SETTINGS_ID = TechEngine::ResourceId(0x5E7711465000000B);
 static constexpr std::string_view RENDERER_SETTINGS_NAME = "project://assets/client/Renderer.terenderer";
 
-static std::vector<std::byte> rendererSettingsBytes(const TechEngine::ResourceId vertexShader, const TechEngine::ResourceId fragmentShader) {
+static std::vector<std::byte> rendererSettingsBytes(const TechEngine::ResourceId forwardShader) {
     TechEngine::RendererSettings settings;
     settings.id = RENDERER_SETTINGS_ID;
-    settings.forwardVertexShader.id = vertexShader;
-    settings.forwardFragmentShader.id = fragmentShader;
+    settings.forwardShader.id = forwardShader;
     std::vector<std::byte> bytes;
     settings.write(bytes);
     return bytes;
@@ -486,7 +485,7 @@ static void writePack(const ScratchDirectory& scratch, const std::string_view na
 
 static void writeClientExport(const ScratchDirectory& scratch, const TechEngine::Side sceneSide, const std::span<const std::byte> scene) {
     const std::vector<std::byte> bootRecord = bootRecordBytes(clientBootRecord(sceneSide));
-    const std::vector<std::byte> settings = rendererSettingsBytes({}, {});
+    const std::vector<std::byte> settings = rendererSettingsBytes({});
     const TechEngine::PackInput sceneEntry = {STARTUP_SCENE_ID, TechEngine::SCENE_TYPE_TAG, STARTUP_SCENE_NAME, scene};
     const bool sceneInCommon = sceneSide == TechEngine::Side::Common;
     writePack(scratch, "common.tepack", sceneInCommon ? std::vector{sceneEntry} : std::vector<TechEngine::PackInput>{}, bootRecord);
@@ -886,34 +885,31 @@ TEST_CASE("a startup scene that does not parse ends the startup load with its re
     CHECK_FALSE(runtime.sceneHandle().valid());
 }
 
-static constexpr TechEngine::ResourceId VERTEX_SHADER_ID = TechEngine::ResourceId(0x5BAD000000000001);
-static constexpr TechEngine::ResourceId FRAGMENT_SHADER_ID = TechEngine::ResourceId(0x5BAD000000000002);
+static constexpr TechEngine::ResourceId FORWARD_SHADER_ID = TechEngine::ResourceId(0x5BAD000000000001);
 
 static std::vector<std::byte> shaderBytes(const TechEngine::ResourceId id) {
     TechEngine::Shader shader;
     shader.id = id;
-    shader.source = "#version 460 core\nvoid main() {}\n";
+    shader.stages.push_back(TechEngine::ShaderStageSource{TechEngine::ShaderStage::Vertex, "assets/client/shaders/Forward.vert.glsl", {}, "void main() {}\n"});
+    shader.stages.push_back(TechEngine::ShaderStageSource{TechEngine::ShaderStage::Fragment, "assets/client/shaders/Forward.frag.glsl", {}, "void main() {}\n"});
     std::vector<std::byte> bytes;
     shader.write(bytes);
     return bytes;
 }
 
-static void writeClientExportWithShaders(const ScratchDirectory& scratch, const std::span<const std::byte> fragmentShader) {
+static void writeClientExportWithShader(const ScratchDirectory& scratch, const std::span<const std::byte> forwardShader) {
     TechEngine::BootRecord record = clientBootRecord(TechEngine::Side::Common);
-    record.sides.push_back({VERTEX_SHADER_ID, TechEngine::Side::Client});
-    record.sides.push_back({FRAGMENT_SHADER_ID, TechEngine::Side::Client});
+    record.sides.push_back({FORWARD_SHADER_ID, TechEngine::Side::Client});
     const std::vector<std::byte> bootRecord = bootRecordBytes(record);
     const std::vector<std::byte> scene = startupSceneBytes();
-    const std::vector<std::byte> settings = rendererSettingsBytes(VERTEX_SHADER_ID, FRAGMENT_SHADER_ID);
-    const std::vector<std::byte> vertexShader = shaderBytes(VERTEX_SHADER_ID);
+    const std::vector<std::byte> settings = rendererSettingsBytes(FORWARD_SHADER_ID);
     writePack(scratch, "common.tepack", {{STARTUP_SCENE_ID, TechEngine::SCENE_TYPE_TAG, STARTUP_SCENE_NAME, scene}}, bootRecord);
     writePack(
         scratch,
         "client.tepack",
         {
             rendererSettingsEntry(settings),
-            {VERTEX_SHADER_ID, TechEngine::SHADER_TYPE_TAG, "engine://assets/client/ForwardVertex.teshader", vertexShader},
-            {FRAGMENT_SHADER_ID, TechEngine::SHADER_TYPE_TAG, "engine://assets/client/ForwardFragment.teshader", fragmentShader},
+            {FORWARD_SHADER_ID, TechEngine::SHADER_TYPE_TAG, "engine://assets/client/shaders/Forward.teshader", forwardShader},
         },
         {});
 }
@@ -936,7 +932,7 @@ TEST_CASE("a boot record with no renderer settings ends the startup load as Malf
 
     const std::vector<std::byte> bootRecord = bootRecordBytes(record);
     const std::vector<std::byte> scene = startupSceneBytes();
-    const std::vector<std::byte> settings = rendererSettingsBytes({}, {});
+    const std::vector<std::byte> settings = rendererSettingsBytes({});
     writePack(scratch, "common.tepack", {{STARTUP_SCENE_ID, TechEngine::SCENE_TYPE_TAG, STARTUP_SCENE_NAME, scene}}, bootRecord);
     writePack(scratch, "client.tepack", {rendererSettingsEntry(settings)}, {});
     RuntimeProbe runtime{scratch.root()};
@@ -958,10 +954,10 @@ TEST_CASE("renderer settings the client's packs do not hold end the startup load
     CHECK_FALSE(runtime.rendererSettingsHandle().valid());
 }
 
-TEST_CASE("the startup load holds the renderer settings and the shaders they name as Ready entries", "[runtime][load][os]") {
+TEST_CASE("the startup load holds the renderer settings and the shader they name as Ready entries", "[runtime][load][os]") {
     TechEngineTests::LogCaptureGuard logs;
     const ScratchDirectory scratch{"runtimeLoadRendererSettings"};
-    writeClientExportWithShaders(scratch, shaderBytes(FRAGMENT_SHADER_ID));
+    writeClientExportWithShader(scratch, shaderBytes(FORWARD_SHADER_ID));
     RuntimeProbe runtime{scratch.root()};
     prepareStartupLoad(runtime);
 
@@ -970,7 +966,7 @@ TEST_CASE("the startup load holds the renderer settings and the shaders they nam
     const TechEngine::ResourceHandle<TechEngine::RendererSettings> handle = runtime.rendererSettingsHandle();
     REQUIRE(handle.valid());
 
-    SECTION("the settings are Ready, held once, and name both shaders") {
+    SECTION("the settings are Ready, held once, and name the forward shader") {
         TechEngine::ResourceState state = TechEngine::ResourceState::Pending;
         REQUIRE(runtime.resources().getState(handle, state));
         CHECK(state == TechEngine::ResourceState::Ready);
@@ -979,11 +975,10 @@ TEST_CASE("the startup load holds the renderer settings and the shaders they nam
         CHECK(acquires == 1);
         const TechEngine::RendererSettings* settings = runtime.resources().resolve(handle);
         REQUIRE(settings != nullptr);
-        CHECK(settings->forwardVertexShader.id == VERTEX_SHADER_ID);
-        CHECK(settings->forwardFragmentShader.id == FRAGMENT_SHADER_ID);
+        CHECK(settings->forwardShader.id == FORWARD_SHADER_ID);
     }
 
-    SECTION("simulation shutdown releases the settings and their shaders, so the cache's shutdown log names none") {
+    SECTION("simulation shutdown releases the settings and their shader, so the cache's shutdown log names neither") {
         runtime.finishUploads();
         logs.clear();
 
@@ -991,16 +986,15 @@ TEST_CASE("the startup load holds the renderer settings and the shaders they nam
 
         CHECK_FALSE(runtime.rendererSettingsHandle().valid());
         CHECK_FALSE(runtimeLogNames(logs, RENDERER_SETTINGS_ID));
-        CHECK_FALSE(runtimeLogNames(logs, VERTEX_SHADER_ID));
-        CHECK_FALSE(runtimeLogNames(logs, FRAGMENT_SHADER_ID));
+        CHECK_FALSE(runtimeLogNames(logs, FORWARD_SHADER_ID));
     }
 }
 
 TEST_CASE("a shader the renderer settings name that does not load ends the startup load with its read error", "[runtime][load][os]") {
     const ScratchDirectory scratch{"runtimeBadRendererShader"};
-    std::vector<std::byte> broken = shaderBytes(FRAGMENT_SHADER_ID);
+    std::vector<std::byte> broken = shaderBytes(FORWARD_SHADER_ID);
     broken.resize(broken.size() - 1);
-    writeClientExportWithShaders(scratch, broken);
+    writeClientExportWithShader(scratch, broken);
     RuntimeProbe runtime{scratch.root()};
     prepareStartupLoad(runtime);
 
@@ -1044,7 +1038,7 @@ static void writeClientExportWithMesh(const ScratchDirectory& scratch, const std
     TechEngine::BootRecord record = clientBootRecord(TechEngine::Side::Common);
     record.sides.push_back({TRIANGLE_MESH_ID, TechEngine::Side::Client});
     const std::vector<std::byte> bootRecord = bootRecordBytes(record);
-    const std::vector<std::byte> settings = rendererSettingsBytes({}, {});
+    const std::vector<std::byte> settings = rendererSettingsBytes({});
     writePack(scratch, "common.tepack", {{STARTUP_SCENE_ID, TechEngine::SCENE_TYPE_TAG, STARTUP_SCENE_NAME, scene}}, bootRecord);
     writePack(scratch, "client.tepack", {{TRIANGLE_MESH_ID, TechEngine::MESH_TYPE_TAG, TRIANGLE_MESH_NAME, mesh}, rendererSettingsEntry(settings)}, {});
 }

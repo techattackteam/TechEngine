@@ -14,7 +14,7 @@
 namespace TechEngine {
     struct Shader;
 
-    inline constexpr BlobKind RENDERER_SETTINGS_KIND{0x53524554, 1};
+    inline constexpr BlobKind RENDERER_SETTINGS_KIND{0x53524554, 2};
 
     inline constexpr StringId RENDERER_SETTINGS_TYPE_TAG{"TechEngine.RendererSettings"};
 
@@ -22,14 +22,13 @@ namespace TechEngine {
 
     struct RendererSettings {
         ResourceId id;
-        AssetRef<Shader> forwardVertexShader;
-        AssetRef<Shader> forwardFragmentShader;
+        AssetRef<Shader> forwardShader;
 
         void write(std::vector<std::byte>& out) const;
 
         std::error_code read(std::span<const std::byte> bytes);
 
-        // Lists each shader that is set, the vertex shader first, so render matches dependency slots to roles in that order.
+        // Lists the forward shader when it is set, so render finds it in the upload's only dependency slot.
         static std::error_code loadPayload(std::span<const std::byte> bytes, void* payload, std::vector<ResourceId>& dependencies);
 
         bool operator==(const RendererSettings&) const = default;

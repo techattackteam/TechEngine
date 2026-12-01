@@ -273,28 +273,23 @@ namespace TechEngine {
 
     void GpuCopies::uploadShader(const ResourceUploadRecord& record, GpuCopy& copy) {
         const Shader& shader = *static_cast<const Shader*>(record.payload);
-        copy.shaderSource = shader.source;
+        const ShaderStageSource* vertex = shader.findStage(ShaderStage::Vertex);
+        const ShaderStageSource* fragment = shader.findStage(ShaderStage::Fragment);
+        copy.vertexShaderSource = vertex != nullptr ? vertex->source : std::string();
+        copy.fragmentShaderSource = fragment != nullptr ? fragment->source : std::string();
         m_shaderGeneration++;
     }
 
     void GpuCopies::uploadRendererSettings(const ResourceUploadRecord& record, GpuCopy& copy) {
         const RendererSettings& settings = *static_cast<const RendererSettings*>(record.payload);
-        std::size_t dependencyIndex = 0;
-        const auto assignShaderSlot = [&](const ResourceId shader, ResourceSlotId& out) {
-            out = {};
-            if (shader == ResourceId{}) {
-                return;
-            }
-            const bool dependencyAvailable = dependencyIndex < record.dependencies.size();
-            TE_CHECK(dependencyAvailable, "GpuCopies: renderer settings shader dependency list is incomplete");
+        copy.forwardShader = {};
+        if (settings.forwardShader.id != ResourceId{}) {
+            const bool dependencyAvailable = !record.dependencies.empty();
+            TE_CHECK(dependencyAvailable, "GpuCopies: renderer settings name a forward shader but the upload has no dependency slot");
             if (dependencyAvailable) {
-                out = record.dependencies[dependencyIndex];
-                dependencyIndex++;
+                copy.forwardShader = record.dependencies[0];
             }
-        };
-
-        assignShaderSlot(settings.forwardVertexShader.id, copy.forwardVertexShader);
-        assignShaderSlot(settings.forwardFragmentShader.id, copy.forwardFragmentShader);
+        }
         m_shaderGeneration++;
     }
 

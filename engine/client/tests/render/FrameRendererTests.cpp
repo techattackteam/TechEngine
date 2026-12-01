@@ -102,12 +102,10 @@ static constexpr ResourceId DISCARDED_CUTOUT_ID{0x6003};
 static constexpr ResourceId KEPT_CUTOUT_ID{0x6004};
 
 static constexpr ResourceSlotId SETTINGS_SLOT{20, 0};
-static constexpr ResourceSlotId VERTEX_SHADER_SLOT{21, 0};
-static constexpr ResourceSlotId FRAGMENT_SHADER_SLOT{22, 0};
+static constexpr ResourceSlotId FORWARD_SHADER_SLOT{21, 0};
 static constexpr ResourceId SETTINGS_ID{0x6101};
 
-static constexpr const char* FORWARD_VERTEX_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Forward.vert.teshader";
-static constexpr const char* FORWARD_FRAGMENT_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Forward.frag.teshader";
+static constexpr const char* FORWARD_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Forward.teshader";
 
 static constexpr std::string_view BLUE_FRAGMENT_SOURCE = "out vec4 outColor;\nvoid main() {\n    outColor = vec4(0.0, 0.0, 1.0, 1.0);\n}\n";
 
@@ -195,30 +193,23 @@ static bool readEngineShader(const char* path, Shader& out) {
 }
 
 struct ForwardShaders {
-    Shader vertex;
-    Shader fragment;
+    Shader shader;
     RendererSettings settings;
 };
 
 static bool readForwardShaders(ForwardShaders& out) {
-    const bool vertexRead = readEngineShader(FORWARD_VERTEX_SHADER_PATH, out.vertex);
-    const bool fragmentRead = readEngineShader(FORWARD_FRAGMENT_SHADER_PATH, out.fragment);
+    const bool shaderRead = readEngineShader(FORWARD_SHADER_PATH, out.shader);
     out.settings.id = SETTINGS_ID;
-    out.settings.forwardVertexShader = TechEngine::AssetRef<Shader>{out.vertex.id, {}};
-    out.settings.forwardFragmentShader = TechEngine::AssetRef<Shader>{out.fragment.id, {}};
-    return vertexRead && fragmentRead;
+    out.settings.forwardShader = TechEngine::AssetRef<Shader>{out.shader.id, {}};
+    return shaderRead;
 }
 
 static ResourceUploadRecord settingsUpload(const ForwardShaders& shaders, const std::uint64_t token) {
-    return uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &shaders.settings, token, {VERTEX_SHADER_SLOT, FRAGMENT_SHADER_SLOT});
+    return uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &shaders.settings, token, {FORWARD_SHADER_SLOT});
 }
 
-static ResourceUploadRecord vertexUpload(const Shader& vertex, const std::uint64_t token) {
-    return uploadOf(VERTEX_SHADER_SLOT, TechEngine::SHADER_TYPE_TAG, vertex.id, &vertex, token);
-}
-
-static ResourceUploadRecord fragmentUpload(const Shader& fragment, const std::uint64_t token) {
-    return uploadOf(FRAGMENT_SHADER_SLOT, TechEngine::SHADER_TYPE_TAG, fragment.id, &fragment, token);
+static ResourceUploadRecord shaderUpload(const Shader& shader, const std::uint64_t token) {
+    return uploadOf(FORWARD_SHADER_SLOT, TechEngine::SHADER_TYPE_TAG, shader.id, &shader, token);
 }
 
 static ResourceHandle<Material> materialHandle(const ResourceSlotId slot) {
@@ -283,7 +274,7 @@ static ForwardRun runForward(const char* title, Body&& body, const bool uploadSh
     ForwardRun run;
     ForwardShaders shaders;
     run.shadersRead = !uploadShaders || readForwardShaders(shaders);
-    INFO("The engine's forward shaders are read from " << FORWARD_VERTEX_SHADER_PATH << " and " << FORWARD_FRAGMENT_SHADER_PATH);
+    INFO("The engine's forward shader is read from " << FORWARD_SHADER_PATH);
     REQUIRE(run.shadersRead);
     REQUIRE(window.open(320, 240, title) == std::error_code{});
     run.loaded = runOnContext(window, [&] {
@@ -304,8 +295,7 @@ static ForwardRun runForward(const char* title, Body&& body, const bool uploadSh
             if (uploadShaders) {
                 const std::vector<ResourceUploadRecord> records{
                     settingsUpload(shaders, FIRST_SHADER_TOKEN),
-                    vertexUpload(shaders.vertex, FIRST_SHADER_TOKEN + 1),
-                    fragmentUpload(shaders.fragment, FIRST_SHADER_TOKEN + 2),
+                    shaderUpload(shaders.shader, FIRST_SHADER_TOKEN + 1),
                 };
                 std::vector<TechEngine::FinishedUpload> finished;
                 copies.apply(records, FIRST_FRAME, finished);
@@ -352,8 +342,7 @@ TEST_CASE("a forward shader that fails to compile or link builds no program and 
                 uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
                 uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
                 settingsUpload(shaders, 3),
-                vertexUpload(shaders.vertex, 4),
-                fragmentUpload(shaders.fragment, 5),
+                shaderUpload(shaders.shader, 4),
             };
             std::vector<TechEngine::FinishedUpload> finished;
             copies.apply(records, FIRST_FRAME, finished);
@@ -370,7 +359,7 @@ TEST_CASE("a forward shader that fails to compile or link builds no program and 
             device.readTexture(color, failed);
             liveAfterFailure = device.getLiveObjectCount();
 
-            copies.apply(std::vector<ResourceUploadRecord>{fragmentUpload(shaders.fragment, 6)}, FIRST_FRAME + 1, finished);
+            copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(shaders.shader, 5)}, FIRST_FRAME + 1, finished);
             drawOnce(renderer, view, copies, target, full);
             device.readTexture(color, rebuilt);
 
@@ -389,7 +378,7 @@ TEST_CASE("a forward shader that fails to compile or link builds no program and 
     CHECK(liveAfterShutdown == liveBeforeBuild);
 }
 
-TEST_CASE("the forward pass only clears until the renderer settings and both their shaders have arrived, in either order", "[client][render][window][gpu]") {
+TEST_CASE("the forward pass only clears until the renderer settings and their shader have both arrived, in either order", "[client][render][window][gpu]") {
     const TechEngineTests::WindowTerminateGuard scope;
     REQUIRE(TechEngine::Window::initialize() == std::error_code{});
 
@@ -400,15 +389,14 @@ TEST_CASE("the forward pass only clears until the renderer settings and both the
     REQUIRE(shadersRead);
     std::vector<std::vector<ResourceUploadRecord>> arrivals;
 
-    SECTION("the settings first, then the vertex shader, then the fragment shader") {
+    SECTION("the settings first, then the shader") {
         arrivals.push_back({settingsUpload(shaders, 3)});
-        arrivals.push_back({vertexUpload(shaders.vertex, 4)});
-        arrivals.push_back({fragmentUpload(shaders.fragment, 5)});
+        arrivals.push_back({shaderUpload(shaders.shader, 4)});
     }
 
-    SECTION("both shaders first, then the settings") {
-        arrivals.push_back({vertexUpload(shaders.vertex, 3), fragmentUpload(shaders.fragment, 4)});
-        arrivals.push_back({settingsUpload(shaders, 5)});
+    SECTION("the shader first, then the settings") {
+        arrivals.push_back({shaderUpload(shaders.shader, 3)});
+        arrivals.push_back({settingsUpload(shaders, 4)});
     }
 
     Image beforeAny{};
@@ -459,8 +447,15 @@ TEST_CASE("a new upload of a forward shader rebuilds the programs from its sourc
     std::size_t liveAfter = 0;
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
-    Shader blue;
-    blue.source = std::string(BLUE_FRAGMENT_SOURCE);
+    ForwardShaders shaders;
+    const bool shadersRead = readForwardShaders(shaders);
+    REQUIRE(shadersRead);
+    Shader blue = shaders.shader;
+    for (TechEngine::ShaderStageSource& stage: blue.stages) {
+        if (stage.stage == TechEngine::ShaderStage::Fragment) {
+            stage.source = std::string(BLUE_FRAGMENT_SOURCE);
+        }
+    }
     const ForwardRun run = runForward("Shader rebuild test", [&](TechEngine::RenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
         const std::vector<ResourceUploadRecord> records{
             uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
@@ -477,7 +472,7 @@ TEST_CASE("a new upload of a forward shader rebuilds the programs from its sourc
         device.readTexture(color, before);
         liveBefore = device.getLiveObjectCount();
 
-        copies.apply(std::vector<ResourceUploadRecord>{fragmentUpload(blue, 3)}, FIRST_FRAME + 1, finished);
+        copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(blue, 3)}, FIRST_FRAME + 1, finished);
         drawOnce(renderer, view, copies, target, full);
         device.readTexture(color, after);
         liveAfter = device.getLiveObjectCount();

@@ -60,6 +60,10 @@ namespace TechEngine {
                         return "a system's settings asset is on a side the export target does not ship";
                     case ProjectError::DeletesSystemSettings:
                         return "delete would remove a settings asset that project.toml names";
+                    case ProjectError::ShaderHasNoStage:
+                        return "shader source names no stage, such as .vert or .frag, before .glsl";
+                    case ProjectError::ShaderStageMissing:
+                        return "shader source has no source beside it for each other stage";
                 }
                 return "unknown project error";
             }
