@@ -54,8 +54,8 @@ namespace TechEngine {
     static constexpr std::string_view LAYOUT_FOLDER = "project://editorSettings";
     static constexpr std::string_view LAYOUT_PATH = "project://editorSettings/layout.ini";
 
-    EditorApp::EditorApp(std::filesystem::path projectRoot, std::filesystem::path exportFolder, std::filesystem::path runtimePath)
-        : ClientApp(Role::Client, std::string(EDITOR_TITLE)), m_projectRoot(std::move(projectRoot)), m_exportFolder(std::move(exportFolder)), m_runtimePath(std::move(runtimePath)), m_source(m_files, m_assets),
+    EditorApp::EditorApp(std::filesystem::path projectRoot, std::filesystem::path engineRoot, std::filesystem::path exportFolder, std::filesystem::path runtimePath)
+        : ClientApp(Role::Client, std::string(EDITOR_TITLE)), m_projectRoot(std::move(projectRoot)), m_engineRoot(std::move(engineRoot)), m_exportFolder(std::move(exportFolder)), m_runtimePath(std::move(runtimePath)), m_source(m_files, m_assets),
           m_commands(*this, m_session, m_registry, m_files, m_resources, m_sceneHandle, m_assets, m_project, m_jobs, m_importBatches), m_panels(
                                                                                                                                            m_commands,
                                                                                                                                            m_consoleHistory,
@@ -83,7 +83,7 @@ namespace TechEngine {
             TE_LOGGER_WARN("The console shows no log, because its sink did not register: {0}", consoleError.message());
         }
         m_mounts.mount("project", m_projectRoot);
-        m_mounts.mount("engine", TE_EDITOR_ENGINE_ROOT);
+        m_mounts.mount("engine", m_engineRoot);
         const std::error_code loadError = m_project.load(m_files, MANIFEST_PATH);
         TE_CHECK(!loadError, "Failed to load project.toml under {0}: {1}", m_projectRoot.string(), loadError.message());
 

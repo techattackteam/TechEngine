@@ -182,15 +182,13 @@ namespace TechEngine {
     }
 
     const GpuCopy* GpuCopies::findRendererSettings() const {
-        if (const auto it = std::ranges::find_if(
-                m_copies,
-                [](const auto& entry) {
-                    return entry.second.typeTag == RENDERER_SETTINGS_TYPE_TAG && !entry.second.released;
-                });
-            it != m_copies.end()) {
-            return &it->second;
+        const auto it = std::ranges::find_if(m_copies, [](const auto& entry) {
+            return entry.second.typeTag == RENDERER_SETTINGS_TYPE_TAG && !entry.second.released;
+        });
+        if (it == m_copies.end()) {
+            return nullptr;
         }
-        return nullptr;
+        return &it->second;
     }
 
     std::uint64_t GpuCopies::getShaderGeneration() const {

@@ -54,9 +54,17 @@ using TechEngineTests::AppTestAccess;
 using TechEngineTests::ScratchDirectory;
 
 namespace {
+    // Each editor gets its own engine root: the startup import writes shader assets into it.
+    std::filesystem::path makeEngineRoot(const std::filesystem::path& projectRoot) {
+        const std::filesystem::path engineRoot = projectRoot / "engine";
+        std::filesystem::create_directories(engineRoot / "assets" / "common");
+        std::filesystem::create_directories(engineRoot / "assets" / "client");
+        return engineRoot;
+    }
+
     class EditorProbe : public TechEngine::EditorApp {
     public:
-        EditorProbe(std::filesystem::path projectRoot, const std::filesystem::path& exportFolder) : EditorApp(std::move(projectRoot), exportFolder, exportFolder / "runtime") {
+        EditorProbe(const std::filesystem::path& projectRoot, const std::filesystem::path& exportFolder) : EditorApp(projectRoot, makeEngineRoot(projectRoot), exportFolder, exportFolder / "runtime") {
         }
 
         using TechEngine::EditorApp::canRun;
@@ -299,9 +307,16 @@ TEST_CASE("init indexes the project's assets", "[editor][gpu][os]") {
     CHECK(record.path == "project://assets/common/level.tescene");
 }
 
-TEST_CASE("init leaves the engine's forward stage sources with one indexed shader asset, and none for an include", "[editor][shader][engine][gpu][os]") {
+static void writeEngineForwardSources(const ScratchDirectory& scratch) {
+    scratch.writeFile("engine/assets/client/shaders/ForwardCommon.glsl", "// common\n");
+    scratch.writeFile("engine/assets/client/shaders/Forward.vert.glsl", "#include \"ForwardCommon.glsl\"\nvoid main() {\n}\n");
+    scratch.writeFile("engine/assets/client/shaders/Forward.frag.glsl", "#include \"ForwardCommon.glsl\"\nvoid main() {\n}\n");
+}
+
+TEST_CASE("init imports an engine stage pair that has no shader asset as one indexed shader, and nothing for an include", "[editor][shader][engine][gpu][os]") {
     ScratchDirectory scratch{"editorEngineShaders"};
     writeProjectLayout(scratch);
+    writeEngineForwardSources(scratch);
 
     EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
     editor.bootstrap();
@@ -313,17 +328,19 @@ TEST_CASE("init leaves the engine's forward stage sources with one indexed shade
         });
     };
     CHECK(indexesShaderAt("engine://assets/client/shaders/Forward.teshader"));
-    CHECK_FALSE(indexesShaderAt("engine://assets/client/shaders/Forward.vert.teshader"));
-    CHECK_FALSE(indexesShaderAt("engine://assets/client/shaders/Forward.frag.teshader"));
-    CHECK_FALSE(indexesShaderAt("engine://assets/client/shaders/ForwardCommon.teshader"));
+    CHECK(std::filesystem::exists(scratch.root() / "engine" / "assets" / "client" / "shaders" / "Forward.teshader"));
+    CHECK_FALSE(std::filesystem::exists(scratch.root() / "engine" / "assets" / "client" / "shaders" / "ForwardCommon.teshader"));
+    CHECK(fileCount(scratch.root() / "engine" / "assets" / "client" / "shaders") == 4);
+    CHECK(projectRecordCount(index) + 1 == index.getRecords().size());
 }
 
-TEST_CASE("a later launch creates no engine shader and leaves the existing ones as they are", "[editor][shader][engine][gpu][os]") {
+TEST_CASE("a later launch creates no engine shader and leaves the existing one as it is", "[editor][shader][engine][gpu][os]") {
     static constexpr std::string_view FORWARD_SHADER_PATH = "engine://assets/client/shaders/Forward.teshader";
-    const std::filesystem::path shaderFolder = std::filesystem::path(TE_EDITOR_ENGINE_ROOT) / "assets" / "client" / "shaders";
     ScratchDirectory scratch{"editorEngineShadersRelaunch"};
     writeProjectLayout(scratch);
+    writeEngineForwardSources(scratch);
     const std::filesystem::path exportFolder = scratch.makeDirectory("export");
+    const std::filesystem::path shaderFolder = scratch.root() / "engine" / "assets" / "client" / "shaders";
 
     std::vector<std::byte> forwardBefore;
     {
@@ -332,7 +349,7 @@ TEST_CASE("a later launch creates no engine shader and leaves the existing ones 
         REQUIRE(first.files().read(FORWARD_SHADER_PATH, forwardBefore) == std::error_code{});
         first.shutdown();
     }
-    const std::ptrdiff_t filesBefore = fileCount(shaderFolder);
+    REQUIRE(fileCount(shaderFolder) == 4);
 
     EditorProbe second{scratch.root(), exportFolder};
     second.bootstrap();
@@ -340,7 +357,7 @@ TEST_CASE("a later launch creates no engine shader and leaves the existing ones 
     std::vector<std::byte> forwardAfter;
     REQUIRE(second.files().read(FORWARD_SHADER_PATH, forwardAfter) == std::error_code{});
     CHECK(forwardAfter == forwardBefore);
-    CHECK(fileCount(shaderFolder) == filesBefore);
+    CHECK(fileCount(shaderFolder) == 4);
     second.shutdown();
 }
 
@@ -1207,7 +1224,7 @@ TEST_CASE("editor render progresses during a main stall while its simulation sta
     ScratchDirectory scratch{"editorThreadedStall"};
     writeProjectLayout(scratch);
     const std::filesystem::path exportFolder = scratch.makeDirectory("export");
-    EditorStallProbe editor{scratch.root(), exportFolder, exportFolder / "runtime"};
+    EditorStallProbe editor{scratch.root(), makeEngineRoot(scratch.root()), exportFolder, exportFolder / "runtime"};
     std::atomic<bool> rendered = false;
     std::atomic<bool> tickStayed = false;
     std::jthread controller{[&] {

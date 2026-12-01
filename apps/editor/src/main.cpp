@@ -10,5 +10,5 @@ int main(int argc, char** argv) {
 
     const std::filesystem::path executableFolder = TechEngine::executablePath().parent_path();
 
-    return TechEngine::runApp<TechEngine::EditorApp>(projectRoot, executableFolder, executableFolder / TE_EDITOR_RUNTIME_FILE_NAME);
+    return TechEngine::runApp<TechEngine::EditorApp>(projectRoot, TE_EDITOR_ENGINE_ROOT, executableFolder, executableFolder / TE_EDITOR_RUNTIME_FILE_NAME);
 }

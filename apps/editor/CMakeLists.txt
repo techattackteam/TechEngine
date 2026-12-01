@@ -159,12 +159,14 @@ techengine_app(editor
           tests/ui/SceneViewPanelTests.cpp
           tests/ui/ViewTextureSwapTests.cpp)
 
-# On the object library, so the editor's tests can export the dev project too. The editor reads
-# the engine's own assets in place from the checkout, so an edit to one is what the editor sees.
+# On the object library, so the editor's tests can export the dev project too.
 target_compile_definitions(te_editor_objects PUBLIC
-  TE_EDITOR_DEFAULT_PROJECT_ROOT="${PROJECT_SOURCE_DIR}/projects/dev"
-  TE_EDITOR_ENGINE_ROOT="${PROJECT_SOURCE_DIR}/engine")
+  TE_EDITOR_DEFAULT_PROJECT_ROOT="${PROJECT_SOURCE_DIR}/projects/dev")
+# The editor reads the engine's own assets in place from the checkout, so an edit to one is what
+# the editor sees. Only the exe gets it: its startup writes missing shader assets there, so a test
+# must hand EditorApp a scratch engine root instead.
 target_compile_definitions(editor PRIVATE
+  TE_EDITOR_ENGINE_ROOT="${PROJECT_SOURCE_DIR}/engine"
   TE_EDITOR_RUNTIME_FILE_NAME="$<TARGET_FILE_NAME:runtime>")
 
 # File -> Export copies the runtime from the editor's folder.
