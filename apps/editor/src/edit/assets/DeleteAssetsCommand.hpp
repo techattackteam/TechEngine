@@ -13,6 +13,7 @@ namespace TechEngine {
     class EditSession;
     class FileAccess;
     class JobSystem;
+    class Project;
     struct AssetRecord;
     struct BatchId;
 
@@ -21,14 +22,15 @@ namespace TechEngine {
         EditSession* m_session = nullptr;
         FileAccess* m_files = nullptr;
         AssetIndex* m_index = nullptr;
+        const Project* m_project = nullptr;
         JobSystem* m_jobs = nullptr;
         const std::vector<BatchId>* m_createBatches = nullptr;
         std::vector<std::string> m_paths;
 
     public:
-        DeleteAssetsCommand(EditSession& session, FileAccess& files, AssetIndex& index, JobSystem& jobs, const std::vector<BatchId>& createBatches, std::vector<std::string> paths);
+        DeleteAssetsCommand(EditSession& session, FileAccess& files, AssetIndex& index, const Project& project, JobSystem& jobs, const std::vector<BatchId>& createBatches, std::vector<std::string> paths);
 
-        static std::error_code findRefusal(const EditSession& session, const AssetIndex& index, JobSystem& jobs, std::span<const BatchId> createBatches, std::span<const std::string> paths);
+        static std::error_code findRefusal(const EditSession& session, const AssetIndex& index, const Project& project, JobSystem& jobs, std::span<const BatchId> createBatches, std::span<const std::string> paths);
 
         static void collectDeletedRecords(const AssetIndex& index, std::span<const std::string> paths, std::vector<AssetRecord>& out);
 

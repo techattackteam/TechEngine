@@ -28,7 +28,8 @@ namespace TechEngine {
         MalformedInclude,
         NoSystemSettings,
         UnknownSystemSettings,
-        SystemSettingsNotInTarget
+        SystemSettingsNotInTarget,
+        DeletesSystemSettings
     };
 
     const std::error_category& projectErrorCategory();

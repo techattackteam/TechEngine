@@ -32,7 +32,7 @@ static DeletePreview previewPaths(DeleteTestProject& project, const std::vector<
     for (const std::string_view relative: relatives) {
         paths.push_back(projectPath(relative));
     }
-    PreviewDeleteCommand command{project.session, project.getRegistry(), project.files, project.cache, project.index, project.jobs, project.createBatches, std::move(paths), sequence};
+    PreviewDeleteCommand command{project.session, project.getRegistry(), project.files, project.cache, project.index, project.manifest, project.jobs, project.createBatches, std::move(paths), sequence};
     command.apply(project.scene);
 
     EditorSnapshot snapshot;
@@ -160,7 +160,7 @@ TEST_CASE("the preview carries the refusal the delete would give", "[editor][edi
 
     SECTION("an engine asset") {
         std::vector<std::string> paths = {TechEngineTests::enginePath(TechEngineTests::DELETE_ENGINE_MESH)};
-        PreviewDeleteCommand command{project.session, project.getRegistry(), project.files, project.cache, project.index, project.jobs, project.createBatches, std::move(paths), 1};
+        PreviewDeleteCommand command{project.session, project.getRegistry(), project.files, project.cache, project.index, project.manifest, project.jobs, project.createBatches, std::move(paths), 1};
         command.apply(project.scene);
 
         EditorSnapshot snapshot;
@@ -182,4 +182,12 @@ TEST_CASE("a preview deletes nothing and leaves the index and the scene as they 
     CHECK(project.index.getRecords().size() == recordCount);
     CHECK(project.rendererOf(project.painted).mesh.id == TechEngineTests::DELETE_MESH_ID);
     CHECK_FALSE(project.session.hasUnsavedEdits());
+}
+
+TEST_CASE("the preview carries the refusal for a settings asset project.toml names", "[editor][edit][delete][preview][settings][os]") {
+    DeleteTestProject project{"previewRefusesSettings"};
+    project.nameRendererSettings();
+
+    CHECK(previewPaths(project, {TechEngineTests::DELETE_SETTINGS}).refusal == std::error_code{ProjectError::DeletesSystemSettings});
+    CHECK(previewPaths(project, {TechEngineTests::DELETE_SETTINGS_FOLDER}).refusal == std::error_code{ProjectError::DeletesSystemSettings});
 }

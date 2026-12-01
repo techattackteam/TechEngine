@@ -54,15 +54,15 @@ namespace TechEngine {
 
     EditorApp::EditorApp(std::filesystem::path projectRoot, std::filesystem::path exportFolder, std::filesystem::path runtimePath)
         : ClientApp(Role::Client, std::string(EDITOR_TITLE)), m_projectRoot(std::move(projectRoot)), m_exportFolder(std::move(exportFolder)), m_runtimePath(std::move(runtimePath)), m_source(m_files, m_assets),
-          m_commands(*this, m_session, m_registry, m_files, m_resources, m_sceneHandle, m_assets, m_jobs, m_importBatches), m_panels(
-                                                                                                                                m_commands,
-                                                                                                                                m_consoleHistory,
-                                                                                                                                [this] {
-                                                                                                                                    exportProject();
-                                                                                                                                },
-                                                                                                                                [this] {
-                                                                                                                                    runProject();
-                                                                                                                                }),
+          m_commands(*this, m_session, m_registry, m_files, m_resources, m_sceneHandle, m_assets, m_project, m_jobs, m_importBatches), m_panels(
+                                                                                                                                           m_commands,
+                                                                                                                                           m_consoleHistory,
+                                                                                                                                           [this] {
+                                                                                                                                               exportProject();
+                                                                                                                                           },
+                                                                                                                                           [this] {
+                                                                                                                                               runProject();
+                                                                                                                                           }),
           m_console([this] {
               wakeMainThread();
           }) {

@@ -22,6 +22,7 @@ namespace TechEngine {
     class EditSession;
     class FileAccess;
     class JobSystem;
+    class Project;
     class ResourceCache;
     struct BatchId;
     struct FolderCreateRequest;
@@ -38,16 +39,17 @@ namespace TechEngine {
         EditSession* m_session = nullptr;
         ComponentRegistry* m_registry = nullptr;
         FileAccess* m_files = nullptr;
-        // The cache, the scene handle and the index are only handed to commands, like the session.
+        // The cache, the scene handle, the index and the project are only handed to commands, like the session.
         ResourceCache* m_resources = nullptr;
         const ResourceHandle<SceneBytes>* m_sceneHandle = nullptr;
         AssetIndex* m_assets = nullptr;
+        const Project* m_project = nullptr;
         // Only handed to commands: a create adds its job's batch to it on the simulation thread, and a delete reads it there.
         JobSystem* m_jobs = nullptr;
         std::vector<BatchId>* m_importBatches = nullptr;
 
     public:
-        EditorCommands(App& app, EditSession& session, ComponentRegistry& registry, FileAccess& files, ResourceCache& resources, const ResourceHandle<SceneBytes>& sceneHandle, AssetIndex& assets, JobSystem& jobs, std::vector<BatchId>& importBatches);
+        EditorCommands(App& app, EditSession& session, ComponentRegistry& registry, FileAccess& files, ResourceCache& resources, const ResourceHandle<SceneBytes>& sceneHandle, AssetIndex& assets, const Project& project, JobSystem& jobs, std::vector<BatchId>& importBatches);
 
         void create(Entity parent);
 

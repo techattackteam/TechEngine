@@ -15,6 +15,7 @@
 #include <edit/assets/DeletePreview.hpp>
 #include <edit/assets/PreviewDeleteCommand.hpp>
 #include <edit/session/EditSession.hpp>
+#include <project/Project.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -22,15 +23,24 @@
 
 namespace TechEngine {
     PreviewDeleteCommand::PreviewDeleteCommand(
-        EditSession& session, ComponentRegistry& registry, const FileAccess& files, const ResourceCache& resources, const AssetIndex& index, JobSystem& jobs, const std::vector<BatchId>& createBatches, std::vector<std::string> paths, const std::uint64_t sequence)
-        : m_session(&session), m_registry(&registry), m_files(&files), m_resources(&resources), m_index(&index), m_jobs(&jobs), m_createBatches(&createBatches), m_paths(std::move(paths)), m_sequence(sequence) {
+        EditSession& session,
+        ComponentRegistry& registry,
+        const FileAccess& files,
+        const ResourceCache& resources,
+        const AssetIndex& index,
+        const Project& project,
+        JobSystem& jobs,
+        const std::vector<BatchId>& createBatches,
+        std::vector<std::string> paths,
+        const std::uint64_t sequence)
+        : m_session(&session), m_registry(&registry), m_files(&files), m_resources(&resources), m_index(&index), m_project(&project), m_jobs(&jobs), m_createBatches(&createBatches), m_paths(std::move(paths)), m_sequence(sequence) {
     }
 
     void PreviewDeleteCommand::apply(Scene& scene) {
         DeletePreview preview;
         preview.sequence = m_sequence;
         preview.paths = m_paths;
-        preview.refusal = DeleteAssetsCommand::findRefusal(*m_session, *m_index, *m_jobs, *m_createBatches, m_paths);
+        preview.refusal = DeleteAssetsCommand::findRefusal(*m_session, *m_index, *m_project, *m_jobs, *m_createBatches, m_paths);
 
         for (const ListedEntry& entry: m_index->getListing()) {
             if (entry.kind == ListedKind::Folder) {

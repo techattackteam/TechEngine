@@ -315,6 +315,10 @@ namespace TechEngine {
         return entry->settings;
     }
 
+    const std::vector<SystemSettingsEntry>& Project::getSystemSettingsEntries() const {
+        return m_systemSettings;
+    }
+
     std::error_code Project::collectSystemSettings(const ExportTargetSides& target, const AssetIndex& index, std::vector<SystemSettingsEntry>& out) const {
         out.clear();
         for (const std::string_view system: target.settingsSystems) {

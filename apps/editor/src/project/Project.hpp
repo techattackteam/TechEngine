@@ -47,6 +47,8 @@ namespace TechEngine {
 
         ResourceId getSystemSettings(std::string_view system) const;
 
+        const std::vector<SystemSettingsEntry>& getSystemSettingsEntries() const;
+
     private:
         std::error_code collectSystemSettings(const ExportTargetSides& target, const AssetIndex& index, std::vector<SystemSettingsEntry>& out) const;
 
