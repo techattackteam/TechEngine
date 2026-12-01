@@ -1,3 +1,4 @@
+#include <TechEngine/base/diagnostics/Log.hpp>
 #include <TechEngine/base/diagnostics/Profile.hpp>
 #include <TechEngine/core/shader/Shader.hpp>
 #include <TechEngine/platform/files/FileAccess.hpp>
@@ -12,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <span>
 #include <string>
 #include <string_view>
@@ -28,7 +30,7 @@ namespace TechEngine {
     }
 
     std::string ShaderImporter::outputPath(const std::string_view sourcePath, const std::string_view name, const std::uint32_t suffix) {
-        return AssetPaths::besideSource(sourcePath, name, suffix, SHADER_EXTENSION);
+        return AssetPaths::besideSource(sourcePath, name.empty() ? AssetPaths::shaderNameOf(sourcePath) : name, suffix, SHADER_EXTENSION);
     }
 
     void ShaderImporter::toLf(std::string& text) {
@@ -64,7 +66,7 @@ namespace TechEngine {
         }
 
         Shader shader;
-        const std::error_code flattenError = flatten(parts.alias, parts.relative, shader);
+        const std::error_code flattenError = flattenStages(parts.alias, parts.relative, shader);
         if (flattenError) {
             return flattenError;
         }
@@ -114,9 +116,14 @@ namespace TechEngine {
         }
 
         Shader shader;
-        const std::error_code flattenError = flatten(assetParts.alias, original.importBlock.sourcePath, shader);
-        if (flattenError) {
-            return flattenError;
+        for (const ShaderStageSource& originalStage: original.stages) {
+            ShaderStageSource stage;
+            const std::error_code flattenError = flatten(assetParts.alias, originalStage.sourcePath, stage);
+            if (flattenError) {
+                return flattenError;
+            }
+            stage.stage = originalStage.stage;
+            shader.stages.push_back(std::move(stage));
         }
 
         shader.id = original.id;
@@ -133,9 +140,115 @@ namespace TechEngine {
         return {};
     }
 
-    std::error_code ShaderImporter::flatten(const std::string_view alias, const std::string_view relativeSource, Shader& out) const {
+    std::error_code ShaderImporter::importMissing(const std::string_view folder, const std::span<const std::string> shaderPaths, ShaderImportResult& out) const {
+        TE_PROFILER_FUNCTION();
+        out.records.clear();
+        std::vector<std::string> namedSources;
+        for (const std::string& path: shaderPaths) {
+            std::vector<std::byte> bytes;
+            const std::error_code readError = m_files->read(path, bytes);
+            if (readError) {
+                return readError;
+            }
+            Shader shader;
+            const std::error_code shaderReadError = shader.read(bytes);
+            if (shaderReadError) {
+                return shaderReadError;
+            }
+
+            VirtualPathParts shaderParts;
+            const std::error_code splitError = splitVirtualPath(path, shaderParts);
+            if (splitError) {
+                return splitError;
+            }
+            for (const ShaderStageSource& stage: shader.stages) {
+                namedSources.push_back(std::string(shaderParts.alias) + "://" + stage.sourcePath);
+            }
+        }
+
+        std::vector<std::string> paths;
+        const std::error_code listError = m_files->list(folder, true, paths);
+        if (listError) {
+            return listError;
+        }
+
+        std::vector<std::string> handledShaders;
+        for (const std::string& path: paths) {
+            ShaderStage stage = ShaderStage::Vertex;
+            if (!AssetPaths::shaderStageOf(path, stage)) {
+                continue;
+            }
+            if (std::ranges::find(namedSources, path) != namedSources.end()) {
+                continue;
+            }
+
+            FileStatus status;
+            const std::error_code statusError = m_files->status(path, status);
+            if (statusError) {
+                return statusError;
+            }
+            if (status.isDirectory) {
+                continue;
+            }
+
+            std::string shaderKey = AssetPaths::join(AssetPaths::folderOf(path), AssetPaths::shaderNameOf(path));
+            if (std::ranges::find(handledShaders, shaderKey) != handledShaders.end()) {
+                continue;
+            }
+            handledShaders.push_back(std::move(shaderKey));
+
+            ShaderImportRequest request;
+            request.sourcePath = path;
+            ShaderImportResult imported;
+            const std::error_code importError = importFile(request, imported);
+            if (importError == ProjectError::ShaderStageMissing) {
+                TE_LOGGER_WARN("No shader is created from {0}: {1}", path, importError.message());
+                continue;
+            }
+            if (importError) {
+                return importError;
+            }
+            out.records.insert(out.records.end(), std::make_move_iterator(imported.records.begin()), std::make_move_iterator(imported.records.end()));
+        }
+        return {};
+    }
+
+    std::error_code ShaderImporter::flattenStages(const std::string_view alias, const std::string_view relativeSource, Shader& out) const {
+        ShaderStage requestedStage = ShaderStage::Vertex;
+        if (!AssetPaths::shaderStageOf(relativeSource, requestedStage)) {
+            return ProjectError::ShaderHasNoStage;
+        }
+
         Shader flattened;
-        flattened.importBlock.sourcePath = std::string(relativeSource);
+        for (std::size_t i = 0; i < SHADER_STAGE_COUNT; i++) {
+            const auto stageKind = static_cast<ShaderStage>(i);
+            const std::string stagePath = AssetPaths::shaderStageSourceOf(relativeSource, stageKind);
+            FileStatus status;
+            const std::error_code statusError = m_files->status(std::string(alias) + "://" + stagePath, status);
+            if (statusError == FileError::NotFound && stageKind != requestedStage) {
+                return ProjectError::ShaderStageMissing;
+            }
+            if (statusError) {
+                return statusError;
+            }
+
+            ShaderStageSource stage;
+            const std::error_code flattenError = flatten(alias, stagePath, stage);
+            if (flattenError) {
+                return flattenError;
+            }
+            stage.stage = stageKind;
+            flattened.stages.push_back(std::move(stage));
+        }
+
+        flattened.importBlock.sourcePath = flattened.stages.front().sourcePath;
+        out = std::move(flattened);
+        return {};
+    }
+
+    std::error_code ShaderImporter::flatten(const std::string_view alias, const std::string_view relativeSource, ShaderStageSource& out) const {
+        ShaderStageSource flattened;
+        flattened.sourcePath = std::string(relativeSource);
         std::string source;
         const std::error_code flattenError = flattenFile(alias, relativeSource, flattened, source);
         if (flattenError) {
@@ -147,7 +260,7 @@ namespace TechEngine {
         return {};
     }
 
-    std::error_code ShaderImporter::flattenFile(const std::string_view alias, const std::string_view relativePath, Shader& flattened, std::string& destination) const {
+    std::error_code ShaderImporter::flattenFile(const std::string_view alias, const std::string_view relativePath, ShaderStageSource& flattened, std::string& destination) const {
         std::vector<std::byte> bytes;
         const std::error_code readError = m_files->read(std::string(alias) + "://" + std::string(relativePath), bytes);
         if (readError) {
@@ -203,7 +316,7 @@ namespace TechEngine {
                 if (resolveError) {
                     return resolveError;
                 }
-                const bool alreadyPasted = includePath == flattened.importBlock.sourcePath || std::ranges::find(flattened.includePaths, includePath) != flattened.includePaths.end();
+                const bool alreadyPasted = includePath == flattened.sourcePath || std::ranges::find(flattened.includePaths, includePath) != flattened.includePaths.end();
                 if (!alreadyPasted) {
                     flattened.includePaths.push_back(includePath);
                     std::string includedText;

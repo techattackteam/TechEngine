@@ -28,6 +28,8 @@ using TechEngine::ResourceHandle;
 using TechEngine::ResourceId;
 using TechEngine::ResourceState;
 using TechEngine::Shader;
+using TechEngine::ShaderStage;
+using TechEngine::ShaderStageSource;
 using TechEngine::UpAxis;
 using TechEngine::Writer;
 
@@ -36,10 +38,35 @@ static constexpr ResourceId SHADER_ASSET_ID{0x7368647200000001};
 static Shader makeShader() {
     Shader shader;
     shader.id = SHADER_ASSET_ID;
-    shader.importBlock = ImportBlock{"assets/client/Shaders/Forward.glsl", 0, "", ImportSettings{1.0F, UpAxis::Y}};
-    shader.includePaths = {"assets/client/Shaders/Common.glsl", "assets/client/Shaders/Lighting/Lobes.glsl"};
-    shader.source = "#version 460 core\nlayout(location = 0) in vec3 position;\nvoid main() {\n    gl_Position = vec4(position, 1.0);\n}\n";
+    shader.importBlock = ImportBlock{"assets/client/Shaders/Forward.vert.glsl", 0, "", ImportSettings{1.0F, UpAxis::Y}};
+    shader.stages.push_back(ShaderStageSource{
+        ShaderStage::Vertex,
+        "assets/client/Shaders/Forward.vert.glsl",
+        {"assets/client/Shaders/Common.glsl", "assets/client/Shaders/Lighting/Lobes.glsl"},
+        "layout(location = 0) in vec3 position;\nvoid main() {\n    gl_Position = vec4(position, 1.0);\n}\n",
+    });
+    shader.stages.push_back(ShaderStageSource{
+        ShaderStage::Fragment,
+        "assets/client/Shaders/Forward.frag.glsl",
+        {"assets/client/Shaders/Common.glsl"},
+        "out vec4 color;\nvoid main() {\n    color = vec4(1.0);\n}\n",
+    });
     return shader;
+}
+
+// Writes stage values as they are, including orders and values that write itself never produces.
+static std::vector<std::byte> writeStageValues(const std::vector<std::uint8_t>& stageValues) {
+    std::vector<std::byte> bytes;
+    Writer writer{bytes};
+    ImportBlock{}.writeAssetPrologue(writer, TechEngine::SHADER_KIND, SHADER_ASSET_ID);
+    writer.write(static_cast<std::uint32_t>(stageValues.size()));
+    for (const std::uint8_t value: stageValues) {
+        writer.write(value);
+        writer.write(std::string_view{"assets/client/A.glsl"});
+        writer.write(std::uint32_t{0});
+        writer.write(std::string_view{"void main() {}\n"});
+    }
+    return bytes;
 }
 
 static std::vector<std::byte> writeShader(const Shader& shader) {
@@ -60,7 +87,7 @@ public:
     }
 };
 
-TEST_CASE("a shader with includes writes and reads back equal", "[core][shader]") {
+TEST_CASE("a shader with a vertex and a fragment stage, each with includes, writes and reads back equal", "[core][shader]") {
     const Shader written = makeShader();
     Shader loaded;
 
@@ -69,10 +96,11 @@ TEST_CASE("a shader with includes writes and reads back equal", "[core][shader]"
     CHECK(loaded == written);
 }
 
-TEST_CASE("a shader with no includes and an empty source writes and reads back equal", "[core][shader]") {
+TEST_CASE("a shader with one stage, no includes and an empty source writes and reads back equal", "[core][shader]") {
     Shader written = makeShader();
-    written.includePaths.clear();
-    written.source.clear();
+    written.stages.resize(1);
+    written.stages[0].includePaths.clear();
+    written.stages[0].source.clear();
     Shader loaded = makeShader();
 
     REQUIRE(loaded.read(writeShader(written)) == std::error_code{});
@@ -82,28 +110,45 @@ TEST_CASE("a shader with no includes and an empty source writes and reads back e
 
 TEST_CASE("a shader's source keeps every byte, a NUL and bytes above 0x7F included", "[core][shader]") {
     Shader written = makeShader();
-    written.source = std::string("// caf\xC3\xA9\n\0\x7F\xFF\n", 13);
+    written.stages[1].source = std::string("// caf\xC3\xA9\n\0\x7F\xFF\n", 13);
     Shader loaded;
 
     REQUIRE(loaded.read(writeShader(written)) == std::error_code{});
 
-    CHECK(loaded.source == written.source);
-    CHECK(loaded.source.size() == 13);
+    REQUIRE(loaded.stages.size() == 2);
+    CHECK(loaded.stages[1].source == written.stages[1].source);
+    CHECK(loaded.stages[1].source.size() == 13);
 }
 
-TEST_CASE("a shader keeps the order of its include paths", "[core][shader]") {
+TEST_CASE("a shader keeps the order of each stage's include paths", "[core][shader]") {
     Shader written = makeShader();
-    written.includePaths = {"assets/client/Z.glsl", "assets/client/A.glsl", "assets/client/M.glsl"};
+    written.stages[0].includePaths = {"assets/client/Z.glsl", "assets/client/A.glsl", "assets/client/M.glsl"};
+    written.stages[1].includePaths = {"assets/client/M.glsl", "assets/client/Z.glsl"};
     Shader loaded;
 
     REQUIRE(loaded.read(writeShader(written)) == std::error_code{});
 
-    CHECK(loaded.includePaths == written.includePaths);
+    REQUIRE(loaded.stages.size() == 2);
+    CHECK(loaded.stages[0].includePaths == written.stages[0].includePaths);
+    CHECK(loaded.stages[1].includePaths == written.stages[1].includePaths);
+}
+
+TEST_CASE("findStage finds each stage the shader holds and nothing else", "[core][shader]") {
+    Shader shader = makeShader();
+
+    REQUIRE(shader.findStage(ShaderStage::Vertex) != nullptr);
+    CHECK(shader.findStage(ShaderStage::Vertex)->sourcePath == "assets/client/Shaders/Forward.vert.glsl");
+    REQUIRE(shader.findStage(ShaderStage::Fragment) != nullptr);
+    CHECK(shader.findStage(ShaderStage::Fragment)->sourcePath == "assets/client/Shaders/Forward.frag.glsl");
+
+    shader.stages.resize(1);
+    CHECK(shader.findStage(ShaderStage::Fragment) == nullptr);
+    CHECK(Shader{}.findStage(ShaderStage::Vertex) == nullptr);
 }
 
 TEST_CASE("a shader of 1 MiB writes and reads back equal", "[core][shader]") {
     Shader written = makeShader();
-    written.source.assign(std::size_t{1} << 20, 'x');
+    written.stages[0].source.assign(std::size_t{1} << 20, 'x');
     Shader loaded;
 
     REQUIRE(loaded.read(writeShader(written)) == std::error_code{});
@@ -115,21 +160,21 @@ TEST_CASE("read rejects bytes that break the container and leaves the shader unt
     std::vector<std::byte> bytes;
     std::error_code expected;
 
-    SECTION("bytes after the source") {
+    SECTION("bytes after the last stage") {
         bytes = writeShader(makeShader());
         bytes.push_back(std::byte{0});
         expected = ReadError::Malformed;
     }
 
-    SECTION("bytes cut inside the source") {
+    SECTION("bytes cut inside the last stage's source") {
         bytes = writeShader(makeShader());
         bytes.resize(bytes.size() - 1);
         expected = ReadError::Truncated;
     }
 
-    SECTION("bytes cut inside the include paths") {
+    SECTION("bytes cut inside the last stage's include paths") {
         Shader shader = makeShader();
-        shader.source.clear();
+        shader.stages[1].source.clear();
         std::vector<std::byte> full = writeShader(shader);
         full.resize(full.size() - sizeof(std::uint32_t) - 1);
         bytes = std::move(full);
@@ -139,13 +184,48 @@ TEST_CASE("read rejects bytes that break the container and leaves the shader unt
     SECTION("an include count larger than the bytes left, refused before it allocates") {
         std::vector<std::byte> huge;
         Writer writer{huge};
-        writer.writeHeader(TechEngine::SHADER_KIND);
-        writer.write(SHADER_ASSET_ID.value());
-        ImportBlock{}.write(writer);
+        ImportBlock{}.writeAssetPrologue(writer, TechEngine::SHADER_KIND, SHADER_ASSET_ID);
+        writer.write(std::uint32_t{1});
+        writer.write(std::uint8_t{0});
+        writer.write(std::string_view{"assets/client/A.glsl"});
         writer.write(std::uint32_t{0xFFFFFFFF});
         writer.write(std::string_view{"x"});
         bytes = std::move(huge);
         expected = ReadError::Truncated;
+    }
+
+    SECTION("no stages") {
+        bytes = writeStageValues({});
+        expected = ReadError::Malformed;
+    }
+
+    SECTION("more stages than there are") {
+        bytes = writeStageValues({0, 1, 1});
+        expected = ReadError::Malformed;
+    }
+
+    SECTION("an unknown stage") {
+        bytes = writeStageValues({2});
+        expected = ReadError::Malformed;
+    }
+
+    SECTION("the same stage twice") {
+        bytes = writeStageValues({0, 0});
+        expected = ReadError::Malformed;
+    }
+
+    SECTION("the stages out of order") {
+        bytes = writeStageValues({1, 0});
+        expected = ReadError::Malformed;
+    }
+
+    SECTION("a version 1 shader, which held one source and no stages") {
+        std::vector<std::byte> older;
+        Writer writer{older};
+        writer.writeHeader(TechEngine::BlobKind{TechEngine::SHADER_KIND.magic, 1});
+        writer.write(SHADER_ASSET_ID.value());
+        bytes = std::move(older);
+        expected = ReadError::BadVersion;
     }
 
     SECTION("a version 0 shader") {

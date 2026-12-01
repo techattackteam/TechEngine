@@ -33,6 +33,7 @@ namespace TechEngine {
     class EditorApp : public ClientApp {
     private:
         std::filesystem::path m_projectRoot;
+        std::filesystem::path m_engineRoot;
         std::filesystem::path m_exportFolder;
         std::filesystem::path m_runtimePath;
         std::filesystem::path m_exportedRuntimePath;
@@ -66,7 +67,7 @@ namespace TechEngine {
         ConsoleLog m_console;
 
     public:
-        EditorApp(std::filesystem::path projectRoot, std::filesystem::path exportFolder, std::filesystem::path runtimePath);
+        EditorApp(std::filesystem::path projectRoot, std::filesystem::path engineRoot, std::filesystem::path exportFolder, std::filesystem::path runtimePath);
 
         ~EditorApp() override;
 
@@ -135,6 +136,9 @@ namespace TechEngine {
         void startRuntime();
 
         void stopImGui();
+
+        // Main thread, before the simulation starts: it writes the index.
+        void importMissingEngineShaders();
 
         void createStartupScene(Scene& scene);
 

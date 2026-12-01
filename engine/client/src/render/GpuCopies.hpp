@@ -52,9 +52,10 @@ namespace TechEngine {
         // In the record's input order. A null slot is an input that names no texture.
         std::array<ResourceSlotId, MATERIAL_TEXTURE_INPUT_COUNT> textureSlots{};
         // A copy, because the upload's payload is gone once its token is reported.
-        std::string shaderSource;
-        ResourceSlotId forwardVertexShader;
-        ResourceSlotId forwardFragmentShader;
+        // Empty for a stage the shader does not have.
+        std::string vertexShaderSource;
+        std::string fragmentShaderSource;
+        ResourceSlotId forwardShader;
         bool released = false;
     };
 
@@ -72,6 +73,7 @@ namespace TechEngine {
         GeometryBuffers m_geometry;
         MaterialBuffer m_materials;
         RenderDevice* m_device = nullptr;
+        std::uint64_t m_shaderGeneration = 0;
 
     public:
         GpuCopies() = default;
@@ -96,6 +98,11 @@ namespace TechEngine {
         void dropFinished(std::uint64_t completedFrame);
 
         const GpuCopy* findCopy(ResourceSlotId slot) const;
+
+        // The renderer settings copy that is not released, or null.
+        const GpuCopy* findRendererSettings() const;
+
+        std::uint64_t getShaderGeneration() const;
 
         std::size_t getRetiredCount() const;
 

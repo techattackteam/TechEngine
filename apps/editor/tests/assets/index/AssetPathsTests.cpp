@@ -1,4 +1,5 @@
 #include <TechEngine/core/resources/Side.hpp>
+#include <TechEngine/core/shader/Shader.hpp>
 #include <TechEngine/platform/files/FileError.hpp>
 
 #include <assets/index/AssetPaths.hpp>
@@ -13,6 +14,7 @@
 
 using TechEngine::AssetPaths;
 using TechEngine::FileError;
+using TechEngine::ShaderStage;
 using TechEngine::Side;
 
 TEST_CASE("a name is valid unless a file name cannot hold it", "[editor][assets][paths]") {
@@ -135,6 +137,44 @@ TEST_CASE("a file beside a source takes the source's stem or a typed name, then 
     CHECK(AssetPaths::besideSource("project://assets/client/Sky.hdr", "", 2, ".tetexture") == "project://assets/client/Sky_2.tetexture");
     CHECK(AssetPaths::besideSource("engine://assets/client/Forward.glsl", "Opaque", 1, ".teshader") == "engine://assets/client/Opaque_1.teshader");
     CHECK(AssetPaths::besideSource("Forward.glsl", "", 0, ".teshader") == "Forward.teshader");
+}
+
+TEST_CASE("a shader source's stage is the extension before .glsl, in any case", "[editor][assets][paths][shader]") {
+    ShaderStage stage = ShaderStage::Fragment;
+    REQUIRE(AssetPaths::shaderStageOf("engine://assets/client/shaders/Forward.vert.glsl", stage));
+    CHECK(stage == ShaderStage::Vertex);
+    REQUIRE(AssetPaths::shaderStageOf("assets/client/Forward.frag.glsl", stage));
+    CHECK(stage == ShaderStage::Fragment);
+    REQUIRE(AssetPaths::shaderStageOf("assets/client/Forward.VERT.GLSL", stage));
+    CHECK(stage == ShaderStage::Vertex);
+    REQUIRE(AssetPaths::shaderStageOf("assets/client/My.Forward.frag.glsl", stage));
+    CHECK(stage == ShaderStage::Fragment);
+
+    ShaderStage untouched = ShaderStage::Fragment;
+    CHECK_FALSE(AssetPaths::shaderStageOf("assets/client/ForwardCommon.glsl", untouched));
+    CHECK_FALSE(AssetPaths::shaderStageOf("assets/client/Forward.lit.glsl", untouched));
+    CHECK_FALSE(AssetPaths::shaderStageOf("assets/client/Forward.vert", untouched));
+    CHECK_FALSE(AssetPaths::shaderStageOf("assets/client/Forward.vert.txt", untouched));
+    CHECK_FALSE(AssetPaths::shaderStageOf("assets/client.vert/Forward.glsl", untouched));
+    CHECK_FALSE(AssetPaths::shaderStageOf("", untouched));
+    CHECK(untouched == ShaderStage::Fragment);
+}
+
+TEST_CASE("a shader's name is its stage source's name without the stage, or the stem of a name with no stage", "[editor][assets][paths][shader]") {
+    CHECK(AssetPaths::shaderNameOf("engine://assets/client/shaders/Forward.vert.glsl") == "Forward");
+    CHECK(AssetPaths::shaderNameOf("assets/client/Forward.frag.glsl") == "Forward");
+    CHECK(AssetPaths::shaderNameOf("assets/client/My.Forward.frag.glsl") == "My.Forward");
+    CHECK(AssetPaths::shaderNameOf("assets/client/ForwardCommon.glsl") == "ForwardCommon");
+    CHECK(AssetPaths::shaderNameOf("assets/client/Forward.lit.glsl") == "Forward.lit");
+}
+
+TEST_CASE("each stage's source sits beside a stage source under the same name, and a stage source is its own", "[editor][assets][paths][shader]") {
+    CHECK(AssetPaths::shaderStageSourceOf("engine://assets/client/shaders/Forward.vert.glsl", ShaderStage::Fragment) == "engine://assets/client/shaders/Forward.frag.glsl");
+    CHECK(AssetPaths::shaderStageSourceOf("assets/client/Forward.frag.glsl", ShaderStage::Vertex) == "assets/client/Forward.vert.glsl");
+    CHECK(AssetPaths::shaderStageSourceOf("assets/client/Forward.vert.glsl", ShaderStage::Vertex) == "assets/client/Forward.vert.glsl");
+    CHECK(AssetPaths::shaderStageSourceOf("assets/client/Forward.VERT.GLSL", ShaderStage::Vertex) == "assets/client/Forward.VERT.GLSL");
+    CHECK(AssetPaths::shaderStageSourceOf("assets/client/Forward.VERT.GLSL", ShaderStage::Fragment) == "assets/client/Forward.frag.glsl");
+    CHECK(AssetPaths::shaderStageSourceOf("Forward.vert.glsl", ShaderStage::Fragment) == "Forward.frag.glsl");
 }
 
 TEST_CASE("the claim takes the first candidate the create does not find taken", "[editor][assets][paths]") {

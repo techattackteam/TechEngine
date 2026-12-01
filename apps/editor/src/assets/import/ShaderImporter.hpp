@@ -42,10 +42,17 @@ namespace TechEngine {
 
         std::error_code reimport(std::string_view assetPath, ShaderImportResult& out) const;
 
-    private:
-        std::error_code flatten(std::string_view alias, std::string_view relativeSource, Shader& out) const;
+        // Creates a shader for each set of stage sources under `folder` that no shader in `shaderPaths` names. A .glsl with no
+        // stage in its name is only ever an include, and a stage whose other stages are missing is logged and skipped. `out`
+        // holds a record for each shader created.
+        std::error_code importMissing(std::string_view folder, std::span<const std::string> shaderPaths, ShaderImportResult& out) const;
 
-        std::error_code flattenFile(std::string_view alias, std::string_view relativePath, Shader& flattened, std::string& destination) const;
+    private:
+        std::error_code flattenStages(std::string_view alias, std::string_view relativeSource, Shader& out) const;
+
+        std::error_code flatten(std::string_view alias, std::string_view relativeSource, ShaderStageSource& out) const;
+
+        std::error_code flattenFile(std::string_view alias, std::string_view relativePath, ShaderStageSource& flattened, std::string& destination) const;
 
         std::error_code resolveInclude(std::string_view alias, std::string_view includingPath, std::string_view includeName, std::string& out) const;
 

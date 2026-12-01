@@ -1,6 +1,7 @@
 #pragma once
 
 #include <TechEngine/core/resources/Side.hpp>
+#include <TechEngine/core/shader/Shader.hpp>
 
 #include <cstdint>
 #include <functional>
@@ -32,6 +33,16 @@ namespace TechEngine {
 
         // assets/client for assets/client/Shaders/Forward.glsl, or empty when the path is under no side folder.
         static std::string_view sideFolderOf(std::string_view relativePath);
+
+        // The stage a shader source's name carries before .glsl, as .vert in Forward.vert.glsl.
+        static bool shaderStageOf(std::string_view path, ShaderStage& out);
+
+        // Forward for Forward.vert.glsl, and the stem for a name that carries no stage.
+        static std::string_view shaderNameOf(std::string_view path);
+
+        // The source of `stage` beside the stage source `path`: Forward.frag.glsl for Forward.vert.glsl and Fragment, and
+        // `path` itself, in its own case, for its own stage.
+        static std::string shaderStageSourceOf(std::string_view path, ShaderStage stage);
 
         static std::string besideSource(std::string_view sourcePath, std::string_view name, std::uint32_t suffix, std::string_view extension);
 

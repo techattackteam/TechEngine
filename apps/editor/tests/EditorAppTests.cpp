@@ -17,6 +17,7 @@
 #include <TechEngine/core/scene/components/Hierarchy.hpp>
 #include <TechEngine/core/scene/components/Name.hpp>
 #include <TechEngine/core/scene/components/Transform.hpp>
+#include <TechEngine/core/shader/Shader.hpp>
 #include <TechEngine/platform/files/FileAccess.hpp>
 #include <TechEngine/platform/files/MountTable.hpp>
 #include <TechEngine/testing/AppTestAccess.hpp>
@@ -53,9 +54,17 @@ using TechEngineTests::AppTestAccess;
 using TechEngineTests::ScratchDirectory;
 
 namespace {
+    // Each editor gets its own engine root: the startup import writes shader assets into it.
+    std::filesystem::path makeEngineRoot(const std::filesystem::path& projectRoot) {
+        const std::filesystem::path engineRoot = projectRoot / "engine";
+        std::filesystem::create_directories(engineRoot / "assets" / "common");
+        std::filesystem::create_directories(engineRoot / "assets" / "client");
+        return engineRoot;
+    }
+
     class EditorProbe : public TechEngine::EditorApp {
     public:
-        EditorProbe(std::filesystem::path projectRoot, const std::filesystem::path& exportFolder) : EditorApp(std::move(projectRoot), exportFolder, exportFolder / "runtime") {
+        EditorProbe(const std::filesystem::path& projectRoot, const std::filesystem::path& exportFolder) : EditorApp(projectRoot, makeEngineRoot(projectRoot), exportFolder, exportFolder / "runtime") {
         }
 
         using TechEngine::EditorApp::canRun;
@@ -231,6 +240,13 @@ namespace {
     std::ptrdiff_t fileCount(const std::filesystem::path& directory) {
         return std::distance(std::filesystem::directory_iterator{directory}, std::filesystem::directory_iterator{});
     }
+
+    // The editor indexes the repository's own engine assets, which these tests do not control.
+    std::size_t projectRecordCount(const TechEngine::AssetIndex& index) {
+        return static_cast<std::size_t>(std::ranges::count_if(index.getRecords(), [&index](const TechEngine::AssetRecord& record) {
+            return !index.isEngineOwned(record.path);
+        }));
+    }
 }
 
 TEST_CASE("editor hosts a client", "[editor]") {
@@ -289,6 +305,60 @@ TEST_CASE("init indexes the project's assets", "[editor][gpu][os]") {
     REQUIRE(editor.getAssetIndex().find(sceneId, record));
     CHECK(record.side == TechEngine::Side::Common);
     CHECK(record.path == "project://assets/common/level.tescene");
+}
+
+static void writeEngineForwardSources(const ScratchDirectory& scratch) {
+    scratch.writeFile("engine/assets/client/shaders/ForwardCommon.glsl", "// common\n");
+    scratch.writeFile("engine/assets/client/shaders/Forward.vert.glsl", "#include \"ForwardCommon.glsl\"\nvoid main() {\n}\n");
+    scratch.writeFile("engine/assets/client/shaders/Forward.frag.glsl", "#include \"ForwardCommon.glsl\"\nvoid main() {\n}\n");
+}
+
+TEST_CASE("init imports an engine stage pair that has no shader asset as one indexed shader, and nothing for an include", "[editor][shader][engine][gpu][os]") {
+    ScratchDirectory scratch{"editorEngineShaders"};
+    writeProjectLayout(scratch);
+    writeEngineForwardSources(scratch);
+
+    EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+    editor.bootstrap();
+
+    const TechEngine::AssetIndex& index = editor.getAssetIndex();
+    const auto indexesShaderAt = [&index](const std::string_view path) {
+        return std::ranges::any_of(index.getRecords(), [path](const TechEngine::AssetRecord& record) {
+            return record.typeTag == TechEngine::SHADER_TYPE_TAG && record.path == path;
+        });
+    };
+    CHECK(indexesShaderAt("engine://assets/client/shaders/Forward.teshader"));
+    CHECK(std::filesystem::exists(scratch.root() / "engine" / "assets" / "client" / "shaders" / "Forward.teshader"));
+    CHECK_FALSE(std::filesystem::exists(scratch.root() / "engine" / "assets" / "client" / "shaders" / "ForwardCommon.teshader"));
+    CHECK(fileCount(scratch.root() / "engine" / "assets" / "client" / "shaders") == 4);
+    CHECK(projectRecordCount(index) + 1 == index.getRecords().size());
+}
+
+TEST_CASE("a later launch creates no engine shader and leaves the existing one as it is", "[editor][shader][engine][gpu][os]") {
+    static constexpr std::string_view FORWARD_SHADER_PATH = "engine://assets/client/shaders/Forward.teshader";
+    ScratchDirectory scratch{"editorEngineShadersRelaunch"};
+    writeProjectLayout(scratch);
+    writeEngineForwardSources(scratch);
+    const std::filesystem::path exportFolder = scratch.makeDirectory("export");
+    const std::filesystem::path shaderFolder = scratch.root() / "engine" / "assets" / "client" / "shaders";
+
+    std::vector<std::byte> forwardBefore;
+    {
+        EditorProbe first{scratch.root(), exportFolder};
+        first.bootstrap();
+        REQUIRE(first.files().read(FORWARD_SHADER_PATH, forwardBefore) == std::error_code{});
+        first.shutdown();
+    }
+    REQUIRE(fileCount(shaderFolder) == 4);
+
+    EditorProbe second{scratch.root(), exportFolder};
+    second.bootstrap();
+
+    std::vector<std::byte> forwardAfter;
+    REQUIRE(second.files().read(FORWARD_SHADER_PATH, forwardAfter) == std::error_code{});
+    CHECK(forwardAfter == forwardBefore);
+    CHECK(fileCount(shaderFolder) == 4);
+    second.shutdown();
 }
 
 TEST_CASE("the startup load replaces a named startup scene that no asset file holds with a new one the editor can save", "[editor][window][save][gpu][os]") {
@@ -398,7 +468,7 @@ TEST_CASE("the startup load creates a startup scene when the project names none"
         CHECK(record.typeTag == TechEngine::SCENE_TYPE_TAG);
         CHECK(record.side == TechEngine::Side::Common);
         CHECK(record.path == STARTUP_SCENE_PATH);
-        CHECK(editor.getAssetIndex().getRecords().size() == 3);
+        CHECK(projectRecordCount(editor.getAssetIndex()) == 3);
     }
 
     SECTION("the startup load exports nothing") {
@@ -565,7 +635,7 @@ TEST_CASE("a later launch finds the saved startup scene and creates nothing", "[
     CHECK(secondManifest == firstManifest);
     CHECK(secondMesh == firstMesh);
     CHECK(savedStartupScene(scratch) == firstId);
-    CHECK(second.getAssetIndex().getRecords().size() == 2);
+    CHECK(projectRecordCount(second.getAssetIndex()) == 2);
     CHECK(fileCount(scratch.root() / "assets" / "common") == 1);
     CHECK(fileCount(scratch.root() / "assets" / "client") == 1);
     second.shutdown();
@@ -764,7 +834,7 @@ TEST_CASE("the startup load adopts an indexed Startup.tescene when the project n
     REQUIRE(editor.files().read(STARTUP_SCENE_PATH, after) == std::error_code{});
     CHECK(after == original);
     CHECK(savedStartupScene(scratch) == existingId);
-    CHECK(editor.getAssetIndex().getRecords().size() == 1);
+    CHECK(projectRecordCount(editor.getAssetIndex()) == 1);
     CHECK(editor.scene().getRoots().empty());
     editor.shutdown();
 }
@@ -781,7 +851,7 @@ TEST_CASE("the startup load creates nothing when the project already names a sta
 
     CHECK_FALSE(std::filesystem::exists(scratch.root() / STARTUP_SCENE_FILE));
     CHECK(savedStartupScene(scratch) == sceneId);
-    CHECK(editor.getAssetIndex().getRecords().size() == 1);
+    CHECK(projectRecordCount(editor.getAssetIndex()) == 1);
     editor.shutdown();
 }
 
@@ -799,7 +869,7 @@ TEST_CASE("the startup load adopts an indexed Startup.tescene when the project n
     REQUIRE(editor.files().read(STARTUP_SCENE_PATH, after) == std::error_code{});
     CHECK(after == original);
     CHECK(savedStartupScene(scratch) == sceneId);
-    CHECK(editor.getAssetIndex().getRecords().size() == 1);
+    CHECK(projectRecordCount(editor.getAssetIndex()) == 1);
     CHECK(editor.scene().getRoots().empty());
     editor.shutdown();
 }
@@ -822,7 +892,7 @@ TEST_CASE("the startup load does not overwrite a Startup.tescene the index skipp
     CHECK(after == original);
     CHECK_FALSE(savedStartupScene(scratch).valid());
     CHECK_FALSE(std::filesystem::exists(scratch.root() / TRIANGLE_MESH_FILE));
-    CHECK(editor.getAssetIndex().getRecords().empty());
+    CHECK(projectRecordCount(editor.getAssetIndex()) == 0);
     CHECK(editor.scene().getRoots().empty());
     editor.shutdown();
 }
@@ -849,7 +919,7 @@ TEST_CASE("a new startup scene reuses an indexed Triangle.temesh", "[editor][win
     CHECK(after == original);
     CHECK(meshRendererOnRoot(editor.scene()) == meshId);
     CHECK(savedStartupScene(scratch).valid());
-    CHECK(editor.getAssetIndex().getRecords().size() == 2);
+    CHECK(projectRecordCount(editor.getAssetIndex()) == 2);
     CHECK(fileCount(scratch.root() / "assets" / "client") == 1);
     editor.shutdown();
 }
@@ -872,7 +942,7 @@ TEST_CASE("the startup load does not overwrite a Triangle.temesh the index skipp
     CHECK(after == original);
     CHECK_FALSE(std::filesystem::exists(scratch.root() / STARTUP_SCENE_FILE));
     CHECK_FALSE(savedStartupScene(scratch).valid());
-    CHECK(editor.getAssetIndex().getRecords().empty());
+    CHECK(projectRecordCount(editor.getAssetIndex()) == 0);
     CHECK(editor.scene().getRoots().empty());
     editor.shutdown();
 }
@@ -888,7 +958,7 @@ TEST_CASE("the startup load creates nothing from a model source in the project",
     editor.waitForImports();
 
     CHECK(fileCount(sourceFolder) == 1);
-    CHECK(editor.getAssetIndex().getRecords().size() == 2);
+    CHECK(projectRecordCount(editor.getAssetIndex()) == 2);
     editor.shutdown();
 }
 
@@ -1154,7 +1224,7 @@ TEST_CASE("editor render progresses during a main stall while its simulation sta
     ScratchDirectory scratch{"editorThreadedStall"};
     writeProjectLayout(scratch);
     const std::filesystem::path exportFolder = scratch.makeDirectory("export");
-    EditorStallProbe editor{scratch.root(), exportFolder, exportFolder / "runtime"};
+    EditorStallProbe editor{scratch.root(), makeEngineRoot(scratch.root()), exportFolder, exportFolder / "runtime"};
     std::atomic<bool> rendered = false;
     std::atomic<bool> tickStayed = false;
     std::jthread controller{[&] {

@@ -99,8 +99,7 @@ namespace {
     constexpr ResourceId EXPORT_SECOND_MATERIAL_ID{0x9900000000000009};
     constexpr ResourceId EXPORT_TEXTURE_ID{0xaa0000000000000a};
     constexpr ResourceId EXPORT_SETTINGS_ID{0xbb0000000000000b};
-    constexpr ResourceId EXPORT_VERTEX_SHADER_ID{0xcc0000000000000c};
-    constexpr ResourceId EXPORT_FRAGMENT_SHADER_ID{0xdd0000000000000d};
+    constexpr ResourceId EXPORT_SHADER_ID{0xcc0000000000000c};
     constexpr ResourceId EXPORT_SHADED_SETTINGS_ID{0xee0000000000000e};
 
     constexpr std::string_view RUNTIME_STAND_IN = "a stand-in for the runtime executable";
@@ -122,11 +121,10 @@ namespace {
         cache.closeLoaders();
     }
 
-    std::vector<std::byte> rendererSettingsNaming(const ResourceId id, const ResourceId vertexShader, const ResourceId fragmentShader) {
+    std::vector<std::byte> rendererSettingsNaming(const ResourceId id, const ResourceId forwardShader) {
         TechEngine::RendererSettings settings;
         settings.id = id;
-        settings.forwardVertexShader.id = vertexShader;
-        settings.forwardFragmentShader.id = fragmentShader;
+        settings.forwardShader.id = forwardShader;
         std::vector<std::byte> bytes;
         settings.write(bytes);
         return bytes;
@@ -135,7 +133,8 @@ namespace {
     std::vector<std::byte> shaderBytes(const ResourceId id) {
         TechEngine::Shader shader;
         shader.id = id;
-        shader.source = "#version 460 core\nvoid main() {}\n";
+        shader.stages.push_back(TechEngine::ShaderStageSource{TechEngine::ShaderStage::Vertex, "assets/client/Forward.vert.glsl", {}, "void main() {}\n"});
+        shader.stages.push_back(TechEngine::ShaderStageSource{TechEngine::ShaderStage::Fragment, "assets/client/Forward.frag.glsl", {}, "void main() {}\n"});
         std::vector<std::byte> bytes;
         shader.write(bytes);
         return bytes;
@@ -169,7 +168,7 @@ namespace {
             writeBytes(m_scratch, "assets/common/start.tescene", m_sceneBytes);
             writeBytes(m_scratch, "assets/client/menu.tescene", sceneReferencing(EXPORT_CLIENT_ID, {}));
             writeBytes(m_scratch, "assets/server/arena.tescene", sceneReferencing(EXPORT_SERVER_ID, {}));
-            writeBytes(m_scratch, "assets/client/Renderer.terenderer", rendererSettingsNaming(EXPORT_SETTINGS_ID, {}, {}));
+            writeBytes(m_scratch, "assets/client/Renderer.terenderer", rendererSettingsNaming(EXPORT_SETTINGS_ID, {}));
             m_scratch.writeFile("bin/runtime", RUNTIME_STAND_IN);
         }
 
@@ -971,20 +970,18 @@ TEST_CASE("exportTo returns UnknownSystemSettings when the renderer settings are
     CHECK_FALSE(std::filesystem::exists(scratch.outFolder()));
 }
 
-TEST_CASE("exportTo packs the renderer settings and the shaders they name, and lists them in the boot record", "[editor][project][export][os]") {
+TEST_CASE("exportTo packs the renderer settings and the shader they name, and lists them in the boot record", "[editor][project][export][os]") {
     ExportScratch scratch{"projectExportPacksShaders"};
-    scratch.writeAsset("assets/client/Shaded.terenderer", rendererSettingsNaming(EXPORT_SHADED_SETTINGS_ID, EXPORT_VERTEX_SHADER_ID, EXPORT_FRAGMENT_SHADER_ID));
-    scratch.writeAsset("assets/client/ForwardVertex.teshader", shaderBytes(EXPORT_VERTEX_SHADER_ID));
-    scratch.writeAsset("assets/client/ForwardFragment.teshader", shaderBytes(EXPORT_FRAGMENT_SHADER_ID));
+    scratch.writeAsset("assets/client/Shaded.terenderer", rendererSettingsNaming(EXPORT_SHADED_SETTINGS_ID, EXPORT_SHADER_ID));
+    scratch.writeAsset("assets/client/Forward.teshader", shaderBytes(EXPORT_SHADER_ID));
     scratch.open(manifestNaming(EXPORT_SCENE_ID, EXPORT_SHADED_SETTINGS_ID));
 
     REQUIRE(scratch.runExport() == std::error_code{});
 
     CHECK(clientPacks(scratch, EXPORT_SHADED_SETTINGS_ID));
-    CHECK(clientPacks(scratch, EXPORT_VERTEX_SHADER_ID));
-    CHECK(clientPacks(scratch, EXPORT_FRAGMENT_SHADER_ID));
+    CHECK(clientPacks(scratch, EXPORT_SHADER_ID));
     CHECK_FALSE(clientPacks(scratch, EXPORT_SETTINGS_ID));
-    CHECK(entryCount(scratch.outputFiles(), "out://client.tepack") == 3);
+    CHECK(entryCount(scratch.outputFiles(), "out://client.tepack") == 2);
 
     const BootRecord record = scratch.readBootRecord();
     REQUIRE(record.systemSettings.size() == 1);
@@ -993,25 +990,12 @@ TEST_CASE("exportTo packs the renderer settings and the shaders they name, and l
     PackSource source{scratch.outputFiles()};
     REQUIRE(source.open(record, Role::Client, "out://") == std::error_code{});
     CHECK(source.find(EXPORT_SHADED_SETTINGS_ID) == AssetAvailability::Present);
-    CHECK(source.find(EXPORT_VERTEX_SHADER_ID) == AssetAvailability::Present);
-    CHECK(source.find(EXPORT_FRAGMENT_SHADER_ID) == AssetAvailability::Present);
-}
-
-TEST_CASE("exportTo packs a shader the settings name twice only once", "[editor][project][export][os]") {
-    ExportScratch scratch{"projectExportSharedShader"};
-    scratch.writeAsset("assets/client/Shaded.terenderer", rendererSettingsNaming(EXPORT_SHADED_SETTINGS_ID, EXPORT_VERTEX_SHADER_ID, EXPORT_VERTEX_SHADER_ID));
-    scratch.writeAsset("assets/client/Forward.teshader", shaderBytes(EXPORT_VERTEX_SHADER_ID));
-    scratch.open(manifestNaming(EXPORT_SCENE_ID, EXPORT_SHADED_SETTINGS_ID));
-
-    REQUIRE(scratch.runExport() == std::error_code{});
-
-    CHECK(entryCount(scratch.outputFiles(), "out://client.tepack") == 2);
+    CHECK(source.find(EXPORT_SHADER_ID) == AssetAvailability::Present);
 }
 
 TEST_CASE("exportTo returns UnknownReference when the renderer settings name an unindexed shader, and claims no folder", "[editor][project][export][os]") {
     ExportScratch scratch{"projectExportUnknownShader"};
-    scratch.writeAsset("assets/client/Shaded.terenderer", rendererSettingsNaming(EXPORT_SHADED_SETTINGS_ID, EXPORT_VERTEX_SHADER_ID, EXPORT_UNINDEXED_ID));
-    scratch.writeAsset("assets/client/ForwardVertex.teshader", shaderBytes(EXPORT_VERTEX_SHADER_ID));
+    scratch.writeAsset("assets/client/Shaded.terenderer", rendererSettingsNaming(EXPORT_SHADED_SETTINGS_ID, EXPORT_UNINDEXED_ID));
     scratch.open(manifestNaming(EXPORT_SCENE_ID, EXPORT_SHADED_SETTINGS_ID));
 
     REQUIRE(scratch.runExport() == ProjectError::UnknownReference);
@@ -1021,7 +1005,7 @@ TEST_CASE("exportTo returns UnknownReference when the renderer settings name an 
 
 TEST_CASE("exportTo returns SystemSettingsNotInTarget for renderer settings on a side the client target does not ship, and claims no folder", "[editor][project][export][os]") {
     ExportScratch scratch{"projectExportServerRendererSettings"};
-    scratch.writeAsset("assets/server/Shaded.terenderer", rendererSettingsNaming(EXPORT_SHADED_SETTINGS_ID, {}, {}));
+    scratch.writeAsset("assets/server/Shaded.terenderer", rendererSettingsNaming(EXPORT_SHADED_SETTINGS_ID, {}));
     scratch.open(manifestNaming(EXPORT_SCENE_ID, EXPORT_SHADED_SETTINGS_ID));
 
     REQUIRE(scratch.runExport() == ProjectError::SystemSettingsNotInTarget);

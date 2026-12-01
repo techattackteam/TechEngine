@@ -14,6 +14,11 @@
 namespace TechEngine {
     static constexpr std::string_view REFUSED_NAME_CHARACTERS = "/\\:*?\"<>|";
     static constexpr std::string_view ASSETS_FOLDER = "assets/";
+    static constexpr std::string_view SHADER_SOURCE_EXTENSION = ".glsl";
+    static constexpr std::array<std::pair<ShaderStage, std::string_view>, SHADER_STAGE_COUNT> SHADER_STAGE_EXTENSIONS{{
+        {ShaderStage::Vertex, ".vert"},
+        {ShaderStage::Fragment, ".frag"},
+    }};
 
     bool AssetPaths::isValidName(const std::string_view name) {
         if (name.empty() || name.back() == '.' || name.back() == ' ') {
@@ -110,6 +115,35 @@ namespace TechEngine {
             return {};
         }
         return relativePath.substr(0, relativePath.find('/', ASSETS_FOLDER.size()));
+    }
+
+    bool AssetPaths::shaderStageOf(const std::string_view path, ShaderStage& out) {
+        if (lowerExtensionOf(path) != SHADER_SOURCE_EXTENSION) {
+            return false;
+        }
+        const std::string stageExtension = lowerExtensionOf(stemOf(path));
+        for (const std::pair<ShaderStage, std::string_view>& stage: SHADER_STAGE_EXTENSIONS) {
+            if (stageExtension == stage.second) {
+                out = stage.first;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    std::string_view AssetPaths::shaderNameOf(const std::string_view path) {
+        ShaderStage stage = ShaderStage::Vertex;
+        const std::string_view stem = stemOf(path);
+        return shaderStageOf(path, stage) ? stemOf(stem) : stem;
+    }
+
+    std::string AssetPaths::shaderStageSourceOf(const std::string_view path, const ShaderStage stage) {
+        ShaderStage pathStage = ShaderStage::Vertex;
+        if (shaderStageOf(path, pathStage) && pathStage == stage) {
+            return std::string(path);
+        }
+        const auto extension = std::ranges::find(SHADER_STAGE_EXTENSIONS, stage, &std::pair<ShaderStage, std::string_view>::first);
+        return join(folderOf(path), std::string(shaderNameOf(path)) + std::string(extension->second) + std::string(SHADER_SOURCE_EXTENSION));
     }
 
     std::string AssetPaths::besideSource(const std::string_view sourcePath, const std::string_view name, const std::uint32_t suffix, const std::string_view extension) {

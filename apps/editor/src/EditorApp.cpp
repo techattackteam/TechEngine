@@ -20,6 +20,7 @@
 #include <TechEngine/platform/files/FileError.hpp>
 
 #include <EditorApp.hpp>
+#include <assets/import/ShaderImporter.hpp>
 #include <edit/project/ExportCommand.hpp>
 #include <edit/scene/MaterialSlotRebuild.hpp>
 #include <ui/EditorTheme.hpp>
@@ -47,13 +48,14 @@ namespace TechEngine {
     static constexpr std::string_view MANIFEST_PATH = "project://project.toml";
     static constexpr std::string_view PROJECT_ASSETS_ROOT = "project://assets";
     static constexpr std::string_view ENGINE_ASSETS_ROOT = "engine://assets";
+    static constexpr std::string_view ENGINE_CLIENT_ASSETS = "engine://assets/client";
     static constexpr std::string_view STARTUP_SCENE_PATH = "project://assets/common/Startup.tescene";
     static constexpr std::string_view TRIANGLE_MESH_PATH = "project://assets/client/Triangle.temesh";
     static constexpr std::string_view LAYOUT_FOLDER = "project://editorSettings";
     static constexpr std::string_view LAYOUT_PATH = "project://editorSettings/layout.ini";
 
-    EditorApp::EditorApp(std::filesystem::path projectRoot, std::filesystem::path exportFolder, std::filesystem::path runtimePath)
-        : ClientApp(Role::Client, std::string(EDITOR_TITLE)), m_projectRoot(std::move(projectRoot)), m_exportFolder(std::move(exportFolder)), m_runtimePath(std::move(runtimePath)), m_source(m_files, m_assets),
+    EditorApp::EditorApp(std::filesystem::path projectRoot, std::filesystem::path engineRoot, std::filesystem::path exportFolder, std::filesystem::path runtimePath)
+        : ClientApp(Role::Client, std::string(EDITOR_TITLE)), m_projectRoot(std::move(projectRoot)), m_engineRoot(std::move(engineRoot)), m_exportFolder(std::move(exportFolder)), m_runtimePath(std::move(runtimePath)), m_source(m_files, m_assets),
           m_commands(*this, m_session, m_registry, m_files, m_resources, m_sceneHandle, m_assets, m_project, m_jobs, m_importBatches), m_panels(
                                                                                                                                            m_commands,
                                                                                                                                            m_consoleHistory,
@@ -81,7 +83,7 @@ namespace TechEngine {
             TE_LOGGER_WARN("The console shows no log, because its sink did not register: {0}", consoleError.message());
         }
         m_mounts.mount("project", m_projectRoot);
-        m_mounts.mount("engine", TE_EDITOR_ENGINE_ROOT);
+        m_mounts.mount("engine", m_engineRoot);
         const std::error_code loadError = m_project.load(m_files, MANIFEST_PATH);
         TE_CHECK(!loadError, "Failed to load project.toml under {0}: {1}", m_projectRoot.string(), loadError.message());
 
@@ -90,6 +92,7 @@ namespace TechEngine {
         m_mounts.mount("assets", root / "assets" / "client", 100);
         const std::error_code indexError = m_assets.build(m_files, PROJECT_ASSETS_ROOT, ENGINE_ASSETS_ROOT);
         TE_CHECK(!indexError, "Failed to index the assets under {0}: {1}", root.string(), indexError.message());
+        importMissingEngineShaders();
         TE_LOGGER_INFO("Indexed {0} assets with {1} duplicates", m_assets.getRecords().size(), m_assets.getDuplicates().size());
         TE_LOGGER_INFO("Opened project '{0}' at {1}", m_project.name(), root.string());
         m_exportedRuntimePath = m_exportFolder / m_project.name() / m_runtimePath.filename();
@@ -102,6 +105,28 @@ namespace TechEngine {
         initImGuiPlatform();
         // Nothing consumes the input buffer while the simulation is Stopped, so an attached one fills until it overflows.
         detachInput();
+    }
+
+    void EditorApp::importMissingEngineShaders() {
+        std::vector<std::string> shaderPaths;
+        for (const AssetRecord& record: m_assets.getRecords()) {
+            if (record.typeTag == SHADER_TYPE_TAG && m_assets.isEngineOwned(record.path)) {
+                shaderPaths.push_back(record.path);
+            }
+        }
+
+        const ShaderImporter importer(m_files, [this] {
+            return m_assets.generateId();
+        });
+        ShaderImportResult result;
+        const std::error_code importError = importer.importMissing(ENGINE_CLIENT_ASSETS, shaderPaths, result);
+        if (importError) {
+            TE_LOGGER_ERROR("The engine's missing shaders under {0} were not all imported: {1}", ENGINE_CLIENT_ASSETS, importError.message());
+        }
+        for (AssetRecord& record: result.records) {
+            TE_LOGGER_INFO("Imported the engine shader {0}", record.path);
+            m_assets.add(std::move(record));
+        }
     }
 
     void EditorApp::configureSimulation() {

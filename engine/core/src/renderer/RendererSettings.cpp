@@ -16,8 +16,7 @@ namespace TechEngine {
         Writer writer(out);
         writer.writeHeader(RENDERER_SETTINGS_KIND);
         writer.write(id.value());
-        writer.write(forwardVertexShader);
-        writer.write(forwardFragmentShader);
+        writer.write(forwardShader);
     }
 
     std::error_code RendererSettings::read(const std::span<const std::byte> bytes) {
@@ -32,11 +31,9 @@ namespace TechEngine {
         }
 
         std::uint64_t readId = 0;
-        AssetRef<Shader> readVertexShader;
-        AssetRef<Shader> readFragmentShader;
+        AssetRef<Shader> readForwardShader;
         reader.read(readId);
-        reader.read(readVertexShader);
-        reader.read(readFragmentShader);
+        reader.read(readForwardShader);
 
         if (!reader.ok()) {
             return reader.error();
@@ -47,8 +44,7 @@ namespace TechEngine {
         }
 
         id = ResourceId(readId);
-        forwardVertexShader = readVertexShader;
-        forwardFragmentShader = readFragmentShader;
+        forwardShader = readForwardShader;
         return {};
     }
 
@@ -60,11 +56,8 @@ namespace TechEngine {
             return error;
         }
 
-        if (settings->forwardVertexShader.id != ResourceId{}) {
-            dependencies.push_back(settings->forwardVertexShader.id);
-        }
-        if (settings->forwardFragmentShader.id != ResourceId{}) {
-            dependencies.push_back(settings->forwardFragmentShader.id);
+        if (settings->forwardShader.id != ResourceId{}) {
+            dependencies.push_back(settings->forwardShader.id);
         }
         return {};
     }
