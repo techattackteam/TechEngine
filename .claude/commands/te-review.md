@@ -23,7 +23,7 @@ solved problem is how a review becomes noise:
 | Reaching into private plumbing | `ci.yml` → *No reaching into private plumbing* | the greps it already runs |
 
 **Not a bug hunt either.** Correctness, logic errors and edge cases are `/code-review` and
-`/card-review`. If you
+`/card-review`. The one exception is the *Silent failures* row below. If you
 see a real defect while reading, say it once at the end under *Off-rubric*, then get back to
 the rubric.
 
@@ -58,6 +58,29 @@ the rubric.
   constructor call, and deliberate narrowing checks. Member-init lists use `()`: `: m_id(id)`,
   with braces only for value-init `{}` or aggregate init.
 - `i++` in a `for` step, not `++i`.
+
+**Silent failures** (*Error handling*, *Attributes*)
+This row is the one exception to *not a bug hunt*. With no `[[nodiscard]]`, *Attributes* names
+review as the only thing that catches a discarded error, so this pass is that gate.
+- **A dropped `std::error_code`**: a call whose result is not named, returned or tested. When a
+  diff adds or changes a function that returns one, check its callers too, not only the diff.
+- **Named but never tested**, tested on one path only, or overwritten before the test.
+- **A `bool` caller left behind** after a signature moved to `std::error_code`: `if (!f())` or
+  `REQUIRE(f())` still compiles and now means the opposite. Grep every caller; a diff alone
+  shows too few.
+- **A failure turned into success**: an error that is logged and then `return {};`, or a
+  default written into the out-param with an empty code. The out-param must not be read after
+  a failed call.
+- **A code that loses its cause**: a layer that cannot act on the failure but returns a
+  different or more generic code instead of the one it got. An OS or `std::filesystem` code
+  that is never read, or that crosses into the module unmapped, or is mapped without logging
+  the OS detail.
+- **A sticky error never checked**: a `Reader` (or any stateful object with a sticky error)
+  whose error is not read after its last read.
+- **A swallowed exception**: an empty or logging-only `catch`. In `core` a `catch` only rolls
+  back and rethrows; a Thread or App boundary hands a `std::exception_ptr` to its owner.
+- **A dropped `bool`** from the Scene and `Transform` mutators that still return one
+  (`setParent`, `destroyEntity`, `setLocal` and the rest of that list).
 
 **Headers** (*Headers*, *Privacy*)
 - `#pragma once`, never guards. Forward-declare in the header, include in the `.cpp`.
