@@ -11,6 +11,7 @@
 #include <edit/assets/DeleteAssetsCommand.hpp>
 #include <edit/assets/RefreshAssetsCommand.hpp>
 #include <edit/session/EditSession.hpp>
+#include <project/Project.hpp>
 #include <project/ProjectError.hpp>
 
 #include <algorithm>
@@ -18,11 +19,11 @@
 #include <utility>
 
 namespace TechEngine {
-    DeleteAssetsCommand::DeleteAssetsCommand(EditSession& session, FileAccess& files, AssetIndex& index, JobSystem& jobs, const std::vector<BatchId>& createBatches, std::vector<std::string> paths)
-        : m_session(&session), m_files(&files), m_index(&index), m_jobs(&jobs), m_createBatches(&createBatches), m_paths(std::move(paths)) {
+    DeleteAssetsCommand::DeleteAssetsCommand(EditSession& session, FileAccess& files, AssetIndex& index, const Project& project, JobSystem& jobs, const std::vector<BatchId>& createBatches, std::vector<std::string> paths)
+        : m_session(&session), m_files(&files), m_index(&index), m_project(&project), m_jobs(&jobs), m_createBatches(&createBatches), m_paths(std::move(paths)) {
     }
 
-    std::error_code DeleteAssetsCommand::findRefusal(const EditSession& session, const AssetIndex& index, JobSystem& jobs, const std::span<const BatchId> createBatches, const std::span<const std::string> paths) {
+    std::error_code DeleteAssetsCommand::findRefusal(const EditSession& session, const AssetIndex& index, const Project& project, JobSystem& jobs, const std::span<const BatchId> createBatches, const std::span<const std::string> paths) {
         SceneFile sceneFile;
         const bool hasSceneFile = session.getSceneFile(sceneFile);
         if (hasSceneFile && isAtOrUnderAny(sceneFile.path, paths)) {
@@ -34,6 +35,14 @@ namespace TechEngine {
         });
         if (deletesEngineAsset) {
             return ProjectError::DeletesEngineAsset;
+        }
+
+        const bool deletesSystemSettings = std::ranges::any_of(project.getSystemSettingsEntries(), [&index, paths](const SystemSettingsEntry& entry) {
+            AssetRecord record;
+            return index.find(entry.settings, record) && isAtOrUnderAny(record.path, paths);
+        });
+        if (deletesSystemSettings) {
+            return ProjectError::DeletesSystemSettings;
         }
 
         const bool creating = std::ranges::any_of(createBatches, [&jobs](const BatchId batch) {
@@ -61,7 +70,7 @@ namespace TechEngine {
     }
 
     void DeleteAssetsCommand::apply(Scene& scene) {
-        const std::error_code refusal = findRefusal(*m_session, *m_index, *m_jobs, *m_createBatches, m_paths);
+        const std::error_code refusal = findRefusal(*m_session, *m_index, *m_project, *m_jobs, *m_createBatches, m_paths);
         if (refusal) {
             TE_LOGGER_WARN("Nothing is deleted: {0}", refusal.message());
             return;

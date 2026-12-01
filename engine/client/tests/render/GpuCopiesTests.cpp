@@ -1,9 +1,12 @@
 #include <TechEngine/client/render/FramePacket.hpp>
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
+#include <TechEngine/core/renderer/RendererSettings.hpp>
+#include <TechEngine/core/resources/AssetRef.hpp>
 #include <TechEngine/core/resources/ResourceHandle.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/resources/ResourceUploadRecord.hpp>
+#include <TechEngine/core/shader/Shader.hpp>
 #include <TechEngine/core/texture/Texture.hpp>
 #include <TechEngine/platform/window/Window.hpp>
 #include <TechEngine/testing/WindowTerminateGuard.hpp>
@@ -18,6 +21,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -34,11 +38,13 @@ using TechEngine::Material;
 using TechEngine::Mesh;
 using TechEngine::MeshSlot;
 using TechEngine::PacketInstance;
+using TechEngine::RendererSettings;
 using TechEngine::ResourceHandle;
 using TechEngine::ResourceId;
 using TechEngine::ResourceSlotId;
 using TechEngine::ResourceUploadKind;
 using TechEngine::ResourceUploadRecord;
+using TechEngine::Shader;
 using TechEngine::Texture;
 using TechEngine::TextureFormat;
 using TechEngine::Vec3;
@@ -310,6 +316,110 @@ TEST_CASE("a slot that never had an upload has no copy", "[client][render][uploa
 
     REQUIRE(copies.findCopy(MESH_SLOT) == nullptr);
     REQUIRE(copies.findCopy(ResourceSlotId{}) == nullptr);
+}
+
+static constexpr ResourceId SETTINGS_ID{0x5101};
+static constexpr ResourceId VERTEX_SHADER_ID{0x5102};
+static constexpr ResourceId FRAGMENT_SHADER_ID{0x5103};
+
+static constexpr ResourceSlotId SETTINGS_SLOT{11, 0};
+static constexpr ResourceSlotId VERTEX_SHADER_SLOT{12, 0};
+static constexpr ResourceSlotId FRAGMENT_SHADER_SLOT{13, 0};
+
+TEST_CASE("a shader's copy keeps its source text after the upload is reported", "[client][render][upload][shader]") {
+    GpuCopies copies;
+    std::vector<FinishedUpload> finished;
+    {
+        Shader shader;
+        shader.id = VERTEX_SHADER_ID;
+        shader.source = "#version 460 core\n void main() {}";
+        const std::vector<ResourceUploadRecord> records{uploadOf(VERTEX_SHADER_SLOT, TechEngine::SHADER_TYPE_TAG, VERTEX_SHADER_ID, &shader, 4)};
+
+        copies.apply(records, FIRST_FRAME, finished);
+    }
+
+    REQUIRE(finished == std::vector<FinishedUpload>{FinishedUpload{VERTEX_SHADER_SLOT, 4}});
+    const GpuCopy* copy = copies.findCopy(VERTEX_SHADER_SLOT);
+    REQUIRE(copy != nullptr);
+    CHECK(copy->typeTag == TechEngine::SHADER_TYPE_TAG);
+    CHECK(copy->shaderSource == "#version 460 core\n void main() {}");
+}
+
+TEST_CASE("a shader reload replaces the source its copy keeps", "[client][render][upload][shader]") {
+    GpuCopies copies;
+    Shader first;
+    first.source = "// first";
+    Shader second;
+    second.source = "// second";
+    std::vector<FinishedUpload> finished;
+
+    copies.apply(std::vector<ResourceUploadRecord>{uploadOf(VERTEX_SHADER_SLOT, TechEngine::SHADER_TYPE_TAG, VERTEX_SHADER_ID, &first, 1)}, FIRST_FRAME, finished);
+    copies.apply(std::vector<ResourceUploadRecord>{uploadOf(VERTEX_SHADER_SLOT, TechEngine::SHADER_TYPE_TAG, VERTEX_SHADER_ID, &second, 2)}, FIRST_FRAME + 1, finished);
+
+    const GpuCopy* copy = copies.findCopy(VERTEX_SHADER_SLOT);
+    REQUIRE(copy != nullptr);
+    CHECK(copy->shaderSource == "// second");
+}
+
+TEST_CASE("a renderer settings copy finds each shader through the upload's slots, the vertex shader first", "[client][render][upload][shader]") {
+    GpuCopies copies;
+    RendererSettings settings;
+    settings.id = SETTINGS_ID;
+    settings.forwardVertexShader = TechEngine::AssetRef<Shader>{VERTEX_SHADER_ID, {}};
+    settings.forwardFragmentShader = TechEngine::AssetRef<Shader>{FRAGMENT_SHADER_ID, {}};
+    const std::vector<ResourceUploadRecord> records{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &settings, 9, {VERTEX_SHADER_SLOT, FRAGMENT_SHADER_SLOT})};
+    std::vector<FinishedUpload> finished;
+
+    copies.apply(records, FIRST_FRAME, finished);
+
+    REQUIRE(finished == std::vector<FinishedUpload>{FinishedUpload{SETTINGS_SLOT, 9}});
+    const GpuCopy* copy = copies.findCopy(SETTINGS_SLOT);
+    REQUIRE(copy != nullptr);
+    CHECK(copy->typeTag == TechEngine::RENDERER_SETTINGS_TYPE_TAG);
+    CHECK(copy->forwardVertexShader == VERTEX_SHADER_SLOT);
+    CHECK(copy->forwardFragmentShader == FRAGMENT_SHADER_SLOT);
+}
+
+TEST_CASE("a shader the renderer settings do not set keeps a null slot, and the other takes the upload's only slot", "[client][render][upload][shader]") {
+    GpuCopies copies;
+    RendererSettings settings;
+    settings.id = SETTINGS_ID;
+    ResourceSlotId expectedVertex;
+    ResourceSlotId expectedFragment;
+
+    SECTION("only the fragment shader is set") {
+        settings.forwardFragmentShader = TechEngine::AssetRef<Shader>{FRAGMENT_SHADER_ID, {}};
+        expectedFragment = FRAGMENT_SHADER_SLOT;
+    }
+
+    SECTION("only the vertex shader is set") {
+        settings.forwardVertexShader = TechEngine::AssetRef<Shader>{VERTEX_SHADER_ID, {}};
+        expectedVertex = FRAGMENT_SHADER_SLOT;
+    }
+
+    const std::vector<ResourceUploadRecord> records{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &settings, 1, {FRAGMENT_SHADER_SLOT})};
+    std::vector<FinishedUpload> finished;
+
+    copies.apply(records, FIRST_FRAME, finished);
+
+    const GpuCopy* copy = copies.findCopy(SETTINGS_SLOT);
+    REQUIRE(copy != nullptr);
+    CHECK(copy->forwardVertexShader == expectedVertex);
+    CHECK(copy->forwardFragmentShader == expectedFragment);
+}
+
+TEST_CASE("renderer settings naming no shaders upload with both slots null", "[client][render][upload][shader]") {
+    GpuCopies copies;
+    RendererSettings settings;
+    settings.id = SETTINGS_ID;
+    std::vector<FinishedUpload> finished;
+
+    copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &settings, 1)}, FIRST_FRAME, finished);
+
+    const GpuCopy* copy = copies.findCopy(SETTINGS_SLOT);
+    REQUIRE(copy != nullptr);
+    CHECK(copy->forwardVertexShader == ResourceSlotId{});
+    CHECK(copy->forwardFragmentShader == ResourceSlotId{});
 }
 
 static PacketInstance instanceOf(const ResourceSlotId mesh) {

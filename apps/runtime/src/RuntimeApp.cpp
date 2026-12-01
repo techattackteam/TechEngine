@@ -8,6 +8,7 @@
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
 #include <TechEngine/core/mesh/MeshRenderer.hpp>
+#include <TechEngine/core/renderer/RendererSettings.hpp>
 #include <TechEngine/core/resources/AssetRef.hpp>
 #include <TechEngine/core/resources/BootRecord.hpp>
 #include <TechEngine/core/resources/PackReader.hpp>
@@ -55,9 +56,12 @@ namespace TechEngine {
         m_resources.registerLoader<Texture>(TEXTURE_KIND, TEXTURE_TYPE_TAG, &Texture::loadPayload);
         m_resources.registerLoader<Material>(MATERIAL_KIND, MATERIAL_TYPE_TAG, &Material::loadPayload);
         m_resources.registerLoader<Shader>(SHADER_KIND, SHADER_TYPE_TAG, &Shader::loadPayload);
+        m_resources.registerLoader<RendererSettings>(RENDERER_SETTINGS_KIND, RENDERER_SETTINGS_TYPE_TAG, &RendererSettings::loadPayload);
         m_resources.markUploaded<Mesh>();
         m_resources.markUploaded<Texture>();
         m_resources.markUploaded<Material>();
+        m_resources.markUploaded<Shader>();
+        m_resources.markUploaded<RendererSettings>();
     }
 
     std::error_code RuntimeApp::simulationStartupLoad(Scene& scene) {
@@ -88,6 +92,18 @@ namespace TechEngine {
             TE_LOGGER_ERROR("The boot record in {0} names no startup scene", COMMON_PACK_PATH);
             return ReadError::Malformed;
         }
+        ResourceId rendererSettings;
+        for (const SystemSettingsEntry& entry: record.systemSettings) {
+            if (entry.system == RENDERER_SETTINGS_SYSTEM) {
+                rendererSettings = entry.settings;
+                break;
+            }
+        }
+
+        if (!rendererSettings.valid()) {
+            TE_LOGGER_ERROR("{0} names no renderer settings for {1}", COMMON_PACK_PATH, RENDERER_SETTINGS_SYSTEM);
+            return ReadError::Malformed;
+        }
 
         m_resources.setSource(m_source);
         const std::error_code sourceError = m_source.open(record, Role::Client, ASSETS_DIRECTORY);
@@ -104,6 +120,17 @@ namespace TechEngine {
         if (loadError) {
             TE_LOGGER_ERROR("The startup scene {0:#018x} does not load: {1}", record.startupScene.value(), loadError.message());
             return loadError;
+        }
+
+        if (m_source.find(rendererSettings) != AssetAvailability::Present) {
+            TE_LOGGER_ERROR("The client's packs do not hold the renderer settings {0:#018x} that {1} names", rendererSettings.value(), COMMON_PACK_PATH);
+            return ReadError::Malformed;
+        }
+
+        const std::error_code settingsError = loadRendererSettings(rendererSettings);
+        if (settingsError) {
+            TE_LOGGER_ERROR("The renderer settings {0:#018x} do not load: {1}", rendererSettings.value(), settingsError.message());
+            return settingsError;
         }
 
         const std::vector<Entity> roots = scene.getRoots();

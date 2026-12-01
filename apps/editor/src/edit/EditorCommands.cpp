@@ -21,8 +21,9 @@
 #include <utility>
 
 namespace TechEngine {
-    EditorCommands::EditorCommands(App& app, EditSession& session, ComponentRegistry& registry, FileAccess& files, ResourceCache& resources, const ResourceHandle<SceneBytes>& sceneHandle, AssetIndex& assets, JobSystem& jobs, std::vector<BatchId>& importBatches)
-        : m_app(&app), m_session(&session), m_registry(&registry), m_files(&files), m_resources(&resources), m_sceneHandle(&sceneHandle), m_assets(&assets), m_jobs(&jobs), m_importBatches(&importBatches) {
+    EditorCommands::EditorCommands(
+        App& app, EditSession& session, ComponentRegistry& registry, FileAccess& files, ResourceCache& resources, const ResourceHandle<SceneBytes>& sceneHandle, AssetIndex& assets, const Project& project, JobSystem& jobs, std::vector<BatchId>& importBatches)
+        : m_app(&app), m_session(&session), m_registry(&registry), m_files(&files), m_resources(&resources), m_sceneHandle(&sceneHandle), m_assets(&assets), m_project(&project), m_jobs(&jobs), m_importBatches(&importBatches) {
     }
 
     void EditorCommands::create(const Entity parent) {
@@ -94,11 +95,11 @@ namespace TechEngine {
     }
 
     void EditorCommands::previewDelete(std::vector<std::string> paths, const std::uint64_t sequence) {
-        submit(std::make_unique<PreviewDeleteCommand>(*m_session, *m_registry, *m_files, *m_resources, *m_assets, *m_jobs, *m_importBatches, std::move(paths), sequence));
+        submit(std::make_unique<PreviewDeleteCommand>(*m_session, *m_registry, *m_files, *m_resources, *m_assets, *m_project, *m_jobs, *m_importBatches, std::move(paths), sequence));
     }
 
     void EditorCommands::deleteAssets(std::vector<std::string> paths) {
-        submit(std::make_unique<DeleteAssetsCommand>(*m_session, *m_files, *m_assets, *m_jobs, *m_importBatches, std::move(paths)));
+        submit(std::make_unique<DeleteAssetsCommand>(*m_session, *m_files, *m_assets, *m_project, *m_jobs, *m_importBatches, std::move(paths)));
     }
 
     void EditorCommands::save() {

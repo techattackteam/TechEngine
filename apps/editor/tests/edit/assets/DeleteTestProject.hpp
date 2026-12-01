@@ -6,6 +6,7 @@
 #include <TechEngine/core/mesh/Mesh.hpp>
 #include <TechEngine/core/mesh/MeshRenderer.hpp>
 #include <TechEngine/core/model/Model.hpp>
+#include <TechEngine/core/renderer/RendererSettings.hpp>
 #include <TechEngine/core/resources/AssetRef.hpp>
 #include <TechEngine/core/resources/ResourceCache.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
@@ -22,6 +23,7 @@
 #include <assets/index/AssetTestFiles.hpp>
 #include <edit/scene/AssetEditHarness.hpp>
 #include <edit/session/EditSession.hpp>
+#include <project/Project.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -48,6 +50,7 @@ namespace TechEngineTests {
     inline constexpr TechEngine::ResourceId DELETE_CRATE_MESH_ID{0xDE1E000000000041};
     inline constexpr TechEngine::ResourceId DELETE_CRATE_MATERIAL_ID{0xDE1E000000000042};
     inline constexpr TechEngine::ResourceId DELETE_ENGINE_MESH_ID{0xDE1E000000000050};
+    inline constexpr TechEngine::ResourceId DELETE_SETTINGS_ID{0xDE1E000000000060};
 
     inline constexpr std::string_view DELETE_ASSETS_ROOT = "project://assets";
     inline constexpr std::string_view DELETE_ENGINE_ASSETS_ROOT = "engine://assets";
@@ -65,6 +68,9 @@ namespace TechEngineTests {
     inline constexpr std::string_view DELETE_CRATE_MATERIAL = "assets/client/Crate/Crate.tematerial";
     inline constexpr std::string_view DELETE_ENGINE_CLIENT_FOLDER = "assets/client";
     inline constexpr std::string_view DELETE_ENGINE_MESH = "assets/client/Engine.temesh";
+    inline constexpr std::string_view DELETE_SETTINGS_FOLDER = "assets/client/Settings";
+    inline constexpr std::string_view DELETE_SETTINGS = "assets/client/Settings/Renderer.terenderer";
+    inline constexpr std::string_view DELETE_SETTINGS_MANIFEST = "name = \"Delete\"\n\n[settings]\nrenderer = \"0xde1e000000000060\"\n";
 
     inline std::string projectPath(const std::string_view relative) {
         return "project://" + std::string(relative);
@@ -94,6 +100,7 @@ namespace TechEngineTests {
         TechEngine::JobSystem jobs;
         TechEngine::ResourceCache cache;
         TechEngine::AssetIndex index;
+        TechEngine::Project manifest;
         std::vector<TechEngine::BatchId> createBatches;
         TechEngine::Entity painted;
         TechEngine::Entity kept;
@@ -178,6 +185,21 @@ namespace TechEngineTests {
 
         void releaseCreate() {
             m_createReleased.store(true);
+        }
+
+        void writeRendererSettings() {
+            TechEngine::RendererSettings settings;
+            settings.id = DELETE_SETTINGS_ID;
+            std::vector<std::byte> bytes;
+            settings.write(bytes);
+            writeBytes(m_scratch, DELETE_SETTINGS, bytes);
+            REQUIRE(index.build(files, DELETE_ASSETS_ROOT, DELETE_ENGINE_ASSETS_ROOT) == std::error_code{});
+        }
+
+        void nameRendererSettings() {
+            writeRendererSettings();
+            m_scratch.writeFile("project.toml", DELETE_SETTINGS_MANIFEST);
+            REQUIRE(manifest.load(files, "project://project.toml") == std::error_code{});
         }
 
     private:

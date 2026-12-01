@@ -9,6 +9,7 @@
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
 #include <TechEngine/core/mesh/MeshRenderer.hpp>
+#include <TechEngine/core/renderer/RendererSettings.hpp>
 #include <TechEngine/core/resources/AssetRef.hpp>
 #include <TechEngine/core/resources/Side.hpp>
 #include <TechEngine/core/scene/SceneAsset.hpp>
@@ -53,15 +54,15 @@ namespace TechEngine {
 
     EditorApp::EditorApp(std::filesystem::path projectRoot, std::filesystem::path exportFolder, std::filesystem::path runtimePath)
         : ClientApp(Role::Client, std::string(EDITOR_TITLE)), m_projectRoot(std::move(projectRoot)), m_exportFolder(std::move(exportFolder)), m_runtimePath(std::move(runtimePath)), m_source(m_files, m_assets),
-          m_commands(*this, m_session, m_registry, m_files, m_resources, m_sceneHandle, m_assets, m_jobs, m_importBatches), m_panels(
-                                                                                                                                m_commands,
-                                                                                                                                m_consoleHistory,
-                                                                                                                                [this] {
-                                                                                                                                    exportProject();
-                                                                                                                                },
-                                                                                                                                [this] {
-                                                                                                                                    runProject();
-                                                                                                                                }),
+          m_commands(*this, m_session, m_registry, m_files, m_resources, m_sceneHandle, m_assets, m_project, m_jobs, m_importBatches), m_panels(
+                                                                                                                                           m_commands,
+                                                                                                                                           m_consoleHistory,
+                                                                                                                                           [this] {
+                                                                                                                                               exportProject();
+                                                                                                                                           },
+                                                                                                                                           [this] {
+                                                                                                                                               runProject();
+                                                                                                                                           }),
           m_console([this] {
               wakeMainThread();
           }) {
@@ -115,9 +116,12 @@ namespace TechEngine {
         m_resources.registerLoader<Texture>(TEXTURE_KIND, TEXTURE_TYPE_TAG, &Texture::loadPayload);
         m_resources.registerLoader<Material>(MATERIAL_KIND, MATERIAL_TYPE_TAG, &Material::loadPayload);
         m_resources.registerLoader<Shader>(SHADER_KIND, SHADER_TYPE_TAG, &Shader::loadPayload);
+        m_resources.registerLoader<RendererSettings>(RENDERER_SETTINGS_KIND, RENDERER_SETTINGS_TYPE_TAG, &RendererSettings::loadPayload);
         m_resources.markUploaded<Mesh>();
         m_resources.markUploaded<Texture>();
         m_resources.markUploaded<Material>();
+        m_resources.markUploaded<Shader>();
+        m_resources.markUploaded<RendererSettings>();
     }
 
     bool EditorApp::simulationTicks() const {
@@ -149,6 +153,16 @@ namespace TechEngine {
                 TE_LOGGER_ERROR("{0} names the startup scene {1:#018x}, but no asset file holds it, so the editor starts a new one", MANIFEST_PATH, startupScene.value());
             }
             createStartupScene(scene);
+        }
+
+        const ResourceId rendererSettings = m_project.getSystemSettings(RENDERER_SETTINGS_SYSTEM);
+        if (!rendererSettings.valid()) {
+            TE_LOGGER_ERROR("{0} names no renderer settings", MANIFEST_PATH);
+        } else {
+            const std::error_code settingsError = loadRendererSettings(rendererSettings);
+            if (settingsError) {
+                TE_LOGGER_ERROR("The renderer settings {0:#018x} that {1} names do not load: {2}", rendererSettings.value(), MANIFEST_PATH, settingsError.message());
+            }
         }
 
         // Stopped, the editor gets no batch until the first edit, so without this the panels start empty.

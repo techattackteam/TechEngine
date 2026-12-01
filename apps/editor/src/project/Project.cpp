@@ -1,6 +1,7 @@
 #include <TechEngine/base/diagnostics/Assert.hpp>
 #include <TechEngine/base/diagnostics/Log.hpp>
 #include <TechEngine/core/SimulationContext.hpp>
+#include <TechEngine/core/renderer/RendererSettings.hpp>
 #include <TechEngine/core/resources/BootRecord.hpp>
 #include <TechEngine/core/resources/PackWriter.hpp>
 #include <TechEngine/core/resources/ResourceCache.hpp>
@@ -26,6 +27,7 @@
 #include <span>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <unordered_set>
 #include <utility>
@@ -36,6 +38,11 @@ namespace TechEngine {
         Role role{};
         bool shipsClient = false;
         bool shipsServer = false;
+        std::span<const std::string_view> settingsSystems;
+
+        bool ships(const Side side) const {
+            return side == Side::Common || (side == Side::Client && shipsClient) || (side == Side::Server && shipsServer);
+        }
     };
 
     struct ExportPackFile {
@@ -53,8 +60,10 @@ namespace TechEngine {
         ResourceId id;
     };
 
+    static constexpr std::array<std::string_view, 1> CLIENT_SETTINGS_SYSTEMS{RENDERER_SETTINGS_SYSTEM};
+
     static constexpr std::array<ExportTargetSides, 1> EXPORT_TARGETS{{
-        {Role::Client, true, false},
+        {Role::Client, true, false, CLIENT_SETTINGS_SYSTEMS},
         // TODO: add the server targets when a server executable or hosting exists.
         // {Role::DedicatedServer, false, true},
         // {Role::ListenServer, true, true},
@@ -95,22 +104,32 @@ namespace TechEngine {
         ResourceId clientStartupScene;
         if (sceneNode) {
             const std::optional<std::string> sceneID = sceneNode.value_exact<std::string>();
-            if (!sceneID || sceneID->size() != 18 || !sceneID->starts_with("0x")) {
+            if (!sceneID || !parseResourceId(*sceneID, clientStartupScene)) {
                 return ProjectError::SchemaInvalid;
             }
+        }
 
-            std::uint64_t value = 0;
-            const char* const digitsEnd = sceneID->data() + sceneID->size();
-            const std::from_chars_result parsedId = std::from_chars(sceneID->data() + 2, digitsEnd, value, 16);
-            if (parsedId.ec != std::errc{} || parsedId.ptr != digitsEnd) {
+        std::vector<SystemSettingsEntry> systemSettings;
+        const auto settingsNode = parsed["settings"];
+        if (settingsNode) {
+            const toml::table* settingsTable = settingsNode.as_table();
+            if (settingsTable == nullptr) {
                 return ProjectError::SchemaInvalid;
             }
-            clientStartupScene = ResourceId(value);
+            for (const auto& [key, node]: *settingsTable) {
+                const std::optional<std::string> idText = node.value_exact<std::string>();
+                ResourceId id;
+                if (!idText || !parseResourceId(*idText, id)) {
+                    return ProjectError::SchemaInvalid;
+                }
+                systemSettings.push_back(SystemSettingsEntry{std::string(key.str()), id});
+            }
         }
 
         m_root = physical.parent_path();
         m_name = *name;
         m_clientStartupScene = clientStartupScene;
+        m_systemSettings = std::move(systemSettings);
         return {};
     }
 
@@ -123,6 +142,14 @@ namespace TechEngine {
             toml::table exportTargets;
             exportTargets.insert_or_assign("client", std::move(client));
             manifest.insert_or_assign("export", std::move(exportTargets));
+        }
+
+        if (!m_systemSettings.empty()) {
+            toml::table settings;
+            for (const SystemSettingsEntry& entry: m_systemSettings) {
+                settings.insert_or_assign(entry.system, std::format("{:#018x}", entry.settings.value()));
+            }
+            manifest.insert_or_assign("settings", std::move(settings));
         }
 
         std::ostringstream stream;
@@ -141,9 +168,6 @@ namespace TechEngine {
     std::error_code Project::exportTo(const Role target, const AssetIndex& index, const FileAccess& files, ComponentRegistry& registry, const ResourceCache& resources, const std::filesystem::path& runtimePath, const std::filesystem::path& exportFolder) const {
         const auto exportTarget = std::ranges::find(EXPORT_TARGETS, target, &ExportTargetSides::role);
         TE_CHECK(exportTarget != EXPORT_TARGETS.end(), "Export target {0} is not built yet", static_cast<int>(target));
-        const auto ships = [&exportTarget](const Side side) {
-            return side == Side::Common || (side == Side::Client && exportTarget->shipsClient) || (side == Side::Server && exportTarget->shipsServer);
-        };
 
         const ResourceId startupScene = getExportStartupScene(target);
         if (!startupScene.valid()) {
@@ -154,8 +178,14 @@ namespace TechEngine {
         if (!index.find(startupScene, scene)) {
             return ProjectError::UnknownStartupScene;
         }
-        if (!ships(scene.side)) {
+        if (!exportTarget->ships(scene.side)) {
             return ProjectError::StartupSceneNotInTarget;
+        }
+
+        std::vector<SystemSettingsEntry> systemSettings;
+        const std::error_code settingsError = collectSystemSettings(*exportTarget, index, systemSettings);
+        if (settingsError) {
+            return settingsError;
         }
 
         std::vector<std::byte> scenePayload;
@@ -166,7 +196,7 @@ namespace TechEngine {
 
         std::vector<AssetRecord> reached;
         std::vector<std::vector<std::byte>> payloads;
-        const std::error_code reachError = collectReachedAssets(scene, scenePayload, index, files, registry, resources, reached, payloads);
+        const std::error_code reachError = collectReachedAssets(scene, scenePayload, systemSettings, index, files, registry, resources, reached, payloads);
         if (reachError) {
             return reachError;
         }
@@ -176,7 +206,7 @@ namespace TechEngine {
         RolePacks rolePacks;
         rolePacks.role = target;
         for (const ExportPackFile& file: PACK_FILES) {
-            if (ships(file.side)) {
+            if (exportTarget->ships(file.side)) {
                 packs.emplace_back().file = file;
                 rolePacks.packs.emplace_back(file.name);
             }
@@ -184,6 +214,7 @@ namespace TechEngine {
 
         BootRecord bootRecord;
         bootRecord.startupScene = scene.id;
+        bootRecord.systemSettings = std::move(systemSettings);
         bootRecord.rolePacks = {rolePacks};
         for (const AssetRecord& record: reached) {
             bootRecord.sides.push_back({record.id, record.side});
@@ -245,7 +276,7 @@ namespace TechEngine {
             }
         }
         for (const ExportPackFile& file: PACK_FILES) {
-            if (ships(file.side)) {
+            if (exportTarget->ships(file.side)) {
                 continue;
             }
             const std::error_code removeError = output.remove(assetsFolder + "/" + file.name, false);
@@ -276,8 +307,47 @@ namespace TechEngine {
         m_clientStartupScene = id;
     }
 
+    ResourceId Project::getSystemSettings(const std::string_view system) const {
+        const auto entry = std::ranges::find(m_systemSettings, system, &SystemSettingsEntry::system);
+        if (entry == m_systemSettings.end()) {
+            return ResourceId{};
+        }
+        return entry->settings;
+    }
+
+    const std::vector<SystemSettingsEntry>& Project::getSystemSettingsEntries() const {
+        return m_systemSettings;
+    }
+
+    std::error_code Project::collectSystemSettings(const ExportTargetSides& target, const AssetIndex& index, std::vector<SystemSettingsEntry>& out) const {
+        out.clear();
+        for (const std::string_view system: target.settingsSystems) {
+            const ResourceId id = getSystemSettings(system);
+            if (!id.valid()) {
+                return ProjectError::NoSystemSettings;
+            }
+            AssetRecord record;
+            if (!index.find(id, record)) {
+                return ProjectError::UnknownSystemSettings;
+            }
+            if (!target.ships(record.side)) {
+                return ProjectError::SystemSettingsNotInTarget;
+            }
+            out.push_back(SystemSettingsEntry{std::string(system), id});
+        }
+        return {};
+    }
+
     std::error_code Project::collectReachedAssets(
-        const AssetRecord& scene, const std::span<const std::byte> sceneBytes, const AssetIndex& index, const FileAccess& files, ComponentRegistry& registry, const ResourceCache& resources, std::vector<AssetRecord>& out, std::vector<std::vector<std::byte>>& payloads) const {
+        const AssetRecord& scene,
+        const std::span<const std::byte> sceneBytes,
+        const std::span<const SystemSettingsEntry> systemSettings,
+        const AssetIndex& index,
+        const FileAccess& files,
+        ComponentRegistry& registry,
+        const ResourceCache& resources,
+        std::vector<AssetRecord>& out,
+        std::vector<std::vector<std::byte>>& payloads) const {
         Scene parsed(registry);
         SceneAsset asset;
         const std::error_code parseError = asset.read(sceneBytes, parsed);
@@ -291,6 +361,10 @@ namespace TechEngine {
         for (const ResourceId reference: sceneReferences) {
             pending.push_back(ExportReference{scene.id, reference});
         }
+        for (const SystemSettingsEntry& entry: systemSettings) {
+            pending.push_back(ExportReference{scene.id, entry.settings});
+        }
+
         std::vector<AssetRecord> reached = {scene};
         std::vector<std::vector<std::byte>> reachedPayloads(1);
         std::unordered_set<ResourceId> visited = {scene.id};
@@ -337,5 +411,19 @@ namespace TechEngine {
             return removeError;
         }
         return output.copy("runtime://" + runtimeName, destination);
+    }
+
+    bool Project::parseResourceId(const std::string_view text, ResourceId& out) const {
+        if (text.size() != 18 || !text.starts_with("0x")) {
+            return false;
+        }
+        std::uint64_t value = 0;
+        const char* const digitsEnd = text.data() + text.size();
+        const std::from_chars_result parsed = std::from_chars(text.data() + 2, digitsEnd, value, 16);
+        if (parsed.ec != std::errc{} || parsed.ptr != digitsEnd) {
+            return false;
+        }
+        out = ResourceId(value);
+        return true;
     }
 }

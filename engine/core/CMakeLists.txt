@@ -14,6 +14,7 @@ techengine_module(core
           src/mesh/Mesh.cpp
           src/mesh/MeshRenderer.cpp
           src/model/Model.cpp
+          src/renderer/RendererSettings.cpp
           src/resources/BootRecord.cpp
           src/resources/PackReader.cpp
           src/resources/PackWriter.cpp
@@ -63,6 +64,7 @@ techengine_module(core
           include/TechEngine/core/mesh/Mesh.hpp
           include/TechEngine/core/mesh/MeshRenderer.hpp
           include/TechEngine/core/model/Model.hpp
+          include/TechEngine/core/renderer/RendererSettings.hpp
           include/TechEngine/core/resources/AssetRef.hpp
           include/TechEngine/core/resources/BootRecord.hpp
           include/TechEngine/core/resources/PackFormat.hpp
@@ -136,6 +138,7 @@ if(TE_BUILD_TESTS)
           tests/mesh/MeshRendererTests.cpp
           tests/mesh/MeshTests.cpp
           tests/model/ModelTests.cpp
+          tests/renderer/RendererSettingsTests.cpp
           tests/resources/BootRecordTests.cpp
           tests/resources/PackTests.cpp
           tests/resources/ResourceCacheTests.cpp

@@ -3,6 +3,7 @@
 #include <TechEngine/client/render/FramePacket.hpp>
 #include <TechEngine/client/render/RenderView.hpp>
 #include <TechEngine/clientapp/ClientApp.hpp>
+#include <TechEngine/core/renderer/RendererSettings.hpp>
 
 #include <cstdint>
 #include <memory>
@@ -56,6 +57,23 @@ namespace TechEngine {
         m_client.setViews(views);
     }
 
+    std::error_code ClientApp::loadRendererSettings(const ResourceId id) {
+        ResourceHandle<RendererSettings> handle;
+        const std::error_code requestError = m_resources.request(id, handle);
+        if (requestError) {
+            return requestError;
+        }
+
+        const std::error_code phaseError = m_resources.runLoadingPhase();
+        if (phaseError) {
+            m_resources.release(handle);
+            return phaseError;
+        }
+
+        m_rendererSettingsHandle = handle;
+        return {};
+    }
+
     void ClientApp::publishFrame(const Scene& scene, const SimulationContext& simulation) {
         // Before the packet is acquired, so an empty pool cannot hold an upload back.
         exchangeUploads();
@@ -78,6 +96,8 @@ namespace TechEngine {
         // An app that publishes only on an edit has not collected what render finished since, and the
         // scene's release would leave every entry still waiting on an upload, with all it holds, unfreed.
         collectFinishedUploads();
+        m_resources.release(m_rendererSettingsHandle);
+        m_rendererSettingsHandle = {};
         App::simulationShutdown();
     }
 

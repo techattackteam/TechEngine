@@ -5,6 +5,7 @@
 #include <TechEngine/core/light/SpotLight.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
 #include <TechEngine/core/mesh/MeshRenderer.hpp>
+#include <TechEngine/core/renderer/RendererSettings.hpp>
 #include <TechEngine/core/resources/PackReader.hpp>
 #include <TechEngine/core/resources/ResourceCache.hpp>
 #include <TechEngine/core/resources/ResourceHandle.hpp>
@@ -20,6 +21,7 @@
 #include <TechEngine/platform/files/MountTable.hpp>
 #include <TechEngine/testing/AppTestAccess.hpp>
 #include <TechEngine/testing/AssertCapture.hpp>
+#include <TechEngine/testing/LogCapture.hpp>
 #include <TechEngine/testing/ScratchDirectory.hpp>
 
 #include <EditorApp.hpp>
@@ -124,6 +126,10 @@ namespace {
             return m_sceneHandle;
         }
 
+        TechEngine::ResourceHandle<TechEngine::RendererSettings> rendererSettingsHandle() const {
+            return m_rendererSettingsHandle;
+        }
+
         void exportProject() {
             makeExportCommand({})->apply(AppTestAccess::scene(*this));
         }
@@ -143,6 +149,9 @@ namespace {
     };
 
     constexpr std::string_view DEV_MANIFEST = "name = \"Dev\"\n";
+    constexpr std::string_view DEV_MANIFEST_WITH_SETTINGS = "name = \"Dev\"\n\n[settings]\nrenderer = \"0x5e77114650000001\"\n";
+    constexpr TechEngine::ResourceId DEV_RENDERER_SETTINGS_ID{0x5e77114650000001};
+    constexpr std::string_view DEV_RENDERER_SETTINGS_FILE = "assets/client/Renderer.terenderer";
     constexpr std::string_view STARTUP_SCENE_FILE = "assets/common/Startup.tescene";
     constexpr std::string_view STARTUP_SCENE_PATH = "project://assets/common/Startup.tescene";
     constexpr std::string_view MANIFEST_PATH = "project://project.toml";
@@ -159,6 +168,15 @@ namespace {
         scratch.makeDirectory("assets/common");
         scratch.makeDirectory("assets/client");
         scratch.makeDirectory("assets/server");
+    }
+
+    void writeRendererSettings(const ScratchDirectory& scratch) {
+        scratch.writeFile("project.toml", DEV_MANIFEST_WITH_SETTINGS);
+        TechEngine::RendererSettings settings;
+        settings.id = DEV_RENDERER_SETTINGS_ID;
+        std::vector<std::byte> bytes;
+        settings.write(bytes);
+        TechEngineTests::writeBytes(scratch, DEV_RENDERER_SETTINGS_FILE, bytes);
     }
 
     TechEngine::ResourceId savedStartupScene(const ScratchDirectory& scratch) {
@@ -314,6 +332,7 @@ TEST_CASE("the startup load replaces a named startup scene that no asset file ho
 TEST_CASE("the startup load creates a startup scene when the project names none", "[editor][window][gpu][os]") {
     ScratchDirectory scratch{"editorCreatesStartupScene"};
     writeProjectLayout(scratch);
+    writeRendererSettings(scratch);
     const std::filesystem::path exportFolder = scratch.makeDirectory("export");
 
     EditorProbe editor{scratch.root(), exportFolder};
@@ -356,7 +375,7 @@ TEST_CASE("the startup load creates a startup scene when the project names none"
         CHECK(mesh.id != savedStartupScene(scratch));
         CHECK(mesh.positions == std::vector<TechEngine::Vec3>{TechEngine::Vec3(-0.5f, -0.5f, 0.0f), TechEngine::Vec3(0.5f, -0.5f, 0.0f), TechEngine::Vec3(0.0f, 0.5f, 0.0f)});
         CHECK(mesh.indices == std::vector<std::uint32_t>{0, 1, 2});
-        CHECK(fileCount(scratch.root() / "assets" / "client") == 1);
+        CHECK(fileCount(scratch.root() / "assets" / "client") == 2);
 
         TechEngine::AssetRecord record;
         REQUIRE(editor.getAssetIndex().find(mesh.id, record));
@@ -379,7 +398,7 @@ TEST_CASE("the startup load creates a startup scene when the project names none"
         CHECK(record.typeTag == TechEngine::SCENE_TYPE_TAG);
         CHECK(record.side == TechEngine::Side::Common);
         CHECK(record.path == STARTUP_SCENE_PATH);
-        CHECK(editor.getAssetIndex().getRecords().size() == 2);
+        CHECK(editor.getAssetIndex().getRecords().size() == 3);
     }
 
     SECTION("the startup load exports nothing") {
@@ -468,6 +487,7 @@ TEST_CASE("File, Run starts nothing when its export fails", "[editor][window][ru
 TEST_CASE("File, Run exports first and stays enabled when the exported runtime fails to start", "[editor][window][run][gpu][os]") {
     ScratchDirectory scratch{"editorRunStartFails"};
     writeProjectLayout(scratch);
+    writeRendererSettings(scratch);
     const std::filesystem::path exportFolder = scratch.makeDirectory("export");
     scratch.writeFile("export/runtime", "runtime");
     EditorProbe editor{scratch.root(), exportFolder};
@@ -486,6 +506,7 @@ TEST_CASE("File, Run exports first and stays enabled when the exported runtime f
 TEST_CASE("File, Run exports, starts the exported runtime and is disabled until it exits", "[editor][window][run][gpu][os]") {
     ScratchDirectory scratch{"editorRunStarts"};
     writeProjectLayout(scratch);
+    writeRendererSettings(scratch);
     const std::filesystem::path exportFolder = scratch.makeDirectory("export");
     // The runtime waits for the test's release file, so it cannot exit before the test sees it running. The 30 second
     // bound ends it even when the test fails first.
@@ -644,6 +665,55 @@ TEST_CASE("an adopted Startup.tescene that does not load leaves the scene with n
 
     CHECK(editor.scene().getRoots().empty());
     CHECK_FALSE(editor.sceneHandle().valid());
+    editor.shutdown();
+}
+
+TEST_CASE("the startup load holds the renderer settings project.toml names as a Ready entry", "[editor][window][gpu][os]") {
+    ScratchDirectory scratch{"editorLoadsRendererSettings"};
+    writeProjectLayout(scratch);
+    writeRendererSettings(scratch);
+
+    EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+    editor.bootstrap();
+
+    const TechEngine::ResourceHandle<TechEngine::RendererSettings> handle = editor.rendererSettingsHandle();
+    REQUIRE(handle.valid());
+    TechEngine::ResourceState state = TechEngine::ResourceState::Pending;
+    REQUIRE(editor.resources().getState(handle, state));
+    CHECK(state == TechEngine::ResourceState::Ready);
+    const TechEngine::RendererSettings* settings = editor.resources().resolve(handle);
+    REQUIRE(settings != nullptr);
+    CHECK(settings->id == DEV_RENDERER_SETTINGS_ID);
+    editor.shutdown();
+}
+
+TEST_CASE("the startup load keeps the editor open, with no renderer settings held, when they are missing or do not load", "[editor][window][gpu][os]") {
+    TechEngineTests::LogCaptureGuard logs;
+    ScratchDirectory scratch{"editorMissingRendererSettings"};
+    writeProjectLayout(scratch);
+    writeRendererSettings(scratch);
+
+    SECTION("project.toml has no entry") {
+        scratch.writeFile("project.toml", "name = \"Dev\"\n");
+    }
+
+    SECTION("no asset file holds the entry's id") {
+        std::filesystem::remove(scratch.root() / DEV_RENDERER_SETTINGS_FILE);
+    }
+
+    SECTION("the asset does not parse") {
+        TechEngineTests::writeBytes(scratch, DEV_RENDERER_SETTINGS_FILE, TechEngineTests::assetBytes(TechEngine::RENDERER_SETTINGS_KIND, DEV_RENDERER_SETTINGS_ID, "x"));
+    }
+
+    EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+    editor.prepare();
+
+    REQUIRE(editor.startupLoad() == std::error_code{});
+
+    CHECK_FALSE(editor.rendererSettingsHandle().valid());
+    CHECK_FALSE(editor.shouldClose());
+    CHECK(editor.scene().getRoots().size() == 1);
+    CHECK(logs.contains("project.toml"));
     editor.shutdown();
 }
 

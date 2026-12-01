@@ -3,6 +3,8 @@
 #include <TechEngine/client/render/FramePacket.hpp>
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
+#include <TechEngine/core/renderer/RendererSettings.hpp>
+#include <TechEngine/core/shader/Shader.hpp>
 #include <TechEngine/core/texture/Texture.hpp>
 
 #include <render/GpuCopies.hpp>
@@ -36,6 +38,10 @@ namespace TechEngine {
                     uploadTexture(record, copy);
                 } else if (record.typeTag == MATERIAL_TYPE_TAG) {
                     uploadMaterial(record, copy);
+                } else if (record.typeTag == SHADER_TYPE_TAG) {
+                    uploadShader(record, copy);
+                } else if (record.typeTag == RENDERER_SETTINGS_TYPE_TAG) {
+                    uploadRendererSettings(record, copy);
                 } else {
                     TE_LOGGER_WARN("GpuCopies: no upload handler for {0}", record.typeTag);
                 }
@@ -247,6 +253,31 @@ namespace TechEngine {
             m_materials.free(copy.materialRecord);
             copy.materialRecord = DEFAULT_MATERIAL_RECORD;
         }
+    }
+
+    void GpuCopies::uploadShader(const ResourceUploadRecord& record, GpuCopy& copy) {
+        const Shader& shader = *static_cast<const Shader*>(record.payload);
+        copy.shaderSource = shader.source;
+    }
+
+    void GpuCopies::uploadRendererSettings(const ResourceUploadRecord& record, GpuCopy& copy) {
+        const RendererSettings& settings = *static_cast<const RendererSettings*>(record.payload);
+        std::size_t dependencyIndex = 0;
+        const auto assignShaderSlot = [&](const ResourceId shader, ResourceSlotId& out) {
+            out = {};
+            if (shader == ResourceId{}) {
+                return;
+            }
+            const bool dependencyAvailable = dependencyIndex < record.dependencies.size();
+            TE_CHECK(dependencyAvailable, "GpuCopies: renderer settings shader dependency list is incomplete");
+            if (dependencyAvailable) {
+                out = record.dependencies[dependencyIndex];
+                dependencyIndex++;
+            }
+        };
+
+        assignShaderSlot(settings.forwardVertexShader.id, copy.forwardVertexShader);
+        assignShaderSlot(settings.forwardFragmentShader.id, copy.forwardFragmentShader);
     }
 
     void GpuCopies::refreshMaterialsNaming(const ResourceSlotId texture, const std::uint64_t bindlessHandle) {

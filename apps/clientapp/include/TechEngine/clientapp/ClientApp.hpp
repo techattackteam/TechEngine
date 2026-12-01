@@ -2,14 +2,19 @@
 
 #include <TechEngine/app/App.hpp>
 #include <TechEngine/client/Client.hpp>
+#include <TechEngine/core/resources/ResourceHandle.hpp>
+#include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/resources/ResourceUploadRecord.hpp>
 
 #include <cstdint>
 #include <span>
 #include <string>
+#include <system_error>
 #include <vector>
 
 namespace TechEngine {
+    struct RendererSettings;
+
     class ClientApp : public App {
     private:
         Client m_client;
@@ -29,6 +34,8 @@ namespace TechEngine {
         ~ClientApp() override = default;
 
     protected:
+        ResourceHandle<RendererSettings> m_rendererSettingsHandle;
+
         // The ImGui hook must outlive the client session.
         void startClient(ImGuiHook* imguiHook = nullptr);
 
@@ -47,6 +54,8 @@ namespace TechEngine {
 
         // Main thread only.
         void setViews(std::span<const ViewRequest> views);
+
+        std::error_code loadRendererSettings(ResourceId id);
 
         void publishFrame(const Scene& scene, const SimulationContext& simulation) override;
 
