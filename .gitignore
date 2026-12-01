@@ -34,6 +34,9 @@
 /cmake-build-release/
 /bin
 
+# The session log, written relative to the working directory
+logs/
+
 # CMake preset build tree (ADR-008 §3) + local preset overrides
 /build
 CMakeUserPresets.json
