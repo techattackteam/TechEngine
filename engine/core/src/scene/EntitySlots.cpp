@@ -24,7 +24,7 @@ namespace TechEngine {
     }
 
     bool EntitySlots::destroy(Entity entity) {
-        if (entity.index < m_slots.size() && m_slots[entity.index].occupied && m_slots[entity.index].generation == entity.generation) {
+        if (contains(entity)) {
             Slot& slot = m_slots[entity.index];
             slot.occupied = false;
             slot.location = {};
