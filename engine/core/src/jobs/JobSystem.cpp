@@ -28,7 +28,7 @@ namespace TechEngine {
                     [this, name = std::format("TEWorker{0}", i)] {
                         return registerCurrentThread(name, ThreadRole::PoolWorker);
                     },
-                    [this, i](const std::stop_token stopToken) {
+                    [this, i](const std::stop_token) {
                         workerMain(i);
                     },
                     [](const std::exception_ptr failure) {
