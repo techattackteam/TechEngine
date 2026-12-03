@@ -50,17 +50,11 @@ namespace TechEngine {
         }
 
         bool destroy(const Handle handle) {
-            if (!handle.valid()) {
+            if (find(handle) == nullptr) {
                 return false;
             }
             const auto index = handle.index;
-            if (index >= m_slots.size()) {
-                return false;
-            }
             auto& slot = m_slots[index];
-            if (!slot.occupied || slot.generation != handle.generation) {
-                return false;
-            }
             slot.payload = Payload{};
             slot.occupied = false;
             m_liveCount--;

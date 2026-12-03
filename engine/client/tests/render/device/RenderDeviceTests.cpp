@@ -695,6 +695,71 @@ TEST_CASE("A stale handle or a call out of order is caught by a check and reache
     CHECK(error == GL_NO_ERROR);
 }
 
+TEST_CASE("A storage or uniform bind with a stale handle or a range past the buffer is caught by a check and binds nothing", "[client][render][window][gpu]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+    TechEngine::Window window;
+    REQUIRE(window.open(320, 240, "Device buffer range test") == std::error_code{});
+
+    std::error_code createError;
+    std::vector<std::size_t> firedAfterEachStep;
+    int storageBound = 0;
+    int storageRefused = 0;
+    int uniformRefused = 0;
+    int staleStorage = 0;
+    int staleUniform = 0;
+    unsigned int error = GL_NO_ERROR;
+    const TechEngineTests::AssertHandlerGuard asserts;
+    const bool loaded = runOnContext(window, [&] {
+        TechEngine::RenderDevice device;
+        TechEngine::BufferHandle buffer;
+        createError = device.createBuffer({16, TechEngine::BufferUsage::Dynamic, {}}, buffer);
+        if (createError) {
+            device.shutdown();
+            return;
+        }
+        const auto record = [&] {
+            firedAfterEachStep.push_back(TechEngineTests::g_fired.size());
+        };
+
+        device.bindStorageBuffer(0, buffer, 0, 16);
+        record();
+        device.bindStorageBuffer(1, buffer, 8, 16);
+        record();
+        device.bindUniformBuffer(1, buffer, 17, 0);
+        record();
+        glGetIntegeri_v(GL_SHADER_STORAGE_BUFFER_BINDING, 0, &storageBound);
+        glGetIntegeri_v(GL_SHADER_STORAGE_BUFFER_BINDING, 1, &storageRefused);
+        glGetIntegeri_v(GL_UNIFORM_BUFFER_BINDING, 1, &uniformRefused);
+
+        device.destroyBuffer(buffer);
+        device.bindStorageBuffer(2, buffer, 0, 16);
+        record();
+        device.bindUniformBuffer(2, buffer, 0, 16);
+        record();
+        glGetIntegeri_v(GL_SHADER_STORAGE_BUFFER_BINDING, 2, &staleStorage);
+        glGetIntegeri_v(GL_UNIFORM_BUFFER_BINDING, 2, &staleUniform);
+
+        device.shutdown();
+        error = glGetError();
+    });
+
+    REQUIRE(loaded);
+    REQUIRE(createError == std::error_code{});
+    REQUIRE(firedAfterEachStep.size() == 5);
+    CHECK(firedAfterEachStep[0] == 0);
+    CHECK(firedAfterEachStep[1] == 1);
+    CHECK(firedAfterEachStep[2] == 2);
+    CHECK(firedAfterEachStep[3] == 3);
+    CHECK(firedAfterEachStep[4] == 4);
+    CHECK(storageBound != 0);
+    CHECK(storageRefused == 0);
+    CHECK(uniformRefused == 0);
+    CHECK(staleStorage == 0);
+    CHECK(staleUniform == 0);
+    CHECK(error == GL_NO_ERROR);
+}
+
 TEST_CASE("An asset texture takes every level, is made resident once, and is refused as a render target's colour", "[client][render][window][gpu]") {
     const TechEngineTests::AssertHandlerGuard guard;
     const TechEngineTests::WindowTerminateGuard scope;
