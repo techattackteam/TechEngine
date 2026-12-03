@@ -816,3 +816,56 @@ TEST_CASE("the grid is depth-tested, so a mesh between it and the camera hides i
     CHECK(countPixels(withGrid, 0, 255, 0) == greenWithout);
     CHECK(countPixels(withGrid, 255, 0, 0) < countPixels(withoutGrid, 255, 0, 0));
 }
+
+TEST_CASE("a grid shader that fails to compile builds no grid pass and leaks nothing, and the next shader upload builds it", "[client][render][window][gpu][grid]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    Image failed{};
+    Image rebuilt{};
+    std::size_t liveBeforeBuild = 0;
+    std::size_t liveAfterFailure = 0;
+    RendererShaders shaders;
+    const bool shadersRead = readRendererShaders(shaders);
+    REQUIRE(shadersRead);
+    const ForwardRun run = runForward(
+        "Grid failure test",
+        [&](TechEngine::RenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+            std::vector<TechEngine::FinishedUpload> finished;
+            copies.apply(std::vector<ResourceUploadRecord>{settingsUpload(shaders, 1), gridShaderUpload(shaders.grid, 2)}, FIRST_FRAME, finished);
+
+            FramePacket packet;
+            FrameView view;
+            view.packet = &packet;
+            view.clearColor = RED_CLEAR;
+            view.hasCamera = true;
+            view.camera.world = lookingDownFrom(5.0f);
+            view.camera.settings.verticalFieldOfView = 90.0f;
+            view.camera.settings.nearPlane = 0.1f;
+            view.camera.settings.farPlane = GRID_TEST_FAR_PLANE;
+            const TechEngine::ViewDraw gridView{target, TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, &view.camera, false, true};
+
+            liveBeforeBuild = device.getLiveObjectCount();
+            {
+                const FrameShaderFailureScope failureScope{FrameShaderFailure::FragmentCompile};
+                renderer.prepare(view, copies);
+            }
+            renderer.draw(view, copies, gridView);
+            device.readTexture(color, failed);
+            liveAfterFailure = device.getLiveObjectCount();
+
+            copies.apply(std::vector<ResourceUploadRecord>{gridShaderUpload(shaders.grid, 3)}, FIRST_FRAME + 1, finished);
+            renderer.prepare(view, copies);
+            renderer.draw(view, copies, gridView);
+            device.readTexture(color, rebuilt);
+        },
+        false);
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
+    CHECK(countPixels(failed, 255, 0, 0) == total);
+    CHECK(liveAfterFailure == liveBeforeBuild);
+    CHECK(countPixels(rebuilt, 255, 0, 0) < total);
+}
