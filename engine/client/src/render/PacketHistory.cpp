@@ -111,14 +111,15 @@ namespace TechEngine {
             out.instanceWorlds[i] = matched != nullptr ? blendWorld(matched->world, instance.world, blend) : instance.world;
         }
 
-        if (current.hasCamera) {
+        if (current.hasMainCamera) {
+            const PacketCamera& currentCamera = current.cameras[current.mainCamera].camera;
             out.hasCamera = true;
-            if (m_previous && m_previous->hasCamera) {
-                out.camera.world = blendWorld(m_previous->camera.world, current.camera.world, blend);
+            if (m_previous && m_previous->hasMainCamera) {
+                out.camera.world = blendWorld(m_previous->cameras[m_previous->mainCamera].camera.world, currentCamera.world, blend);
             } else {
-                out.camera.world = current.camera.world;
+                out.camera.world = currentCamera.world;
             }
-            out.camera.settings = current.camera.settings;
+            out.camera.settings = currentCamera.settings;
         }
     }
 

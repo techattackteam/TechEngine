@@ -1,6 +1,9 @@
 #include <TechEngine/client/render/FrameExtraction.hpp>
 #include <TechEngine/client/render/FramePacket.hpp>
 #include <TechEngine/core/camera/Camera.hpp>
+#include <TechEngine/core/light/DirectionalLight.hpp>
+#include <TechEngine/core/light/PointLight.hpp>
+#include <TechEngine/core/light/SpotLight.hpp>
 #include <TechEngine/core/mesh/MeshRenderer.hpp>
 #include <TechEngine/core/resources/AssetRef.hpp>
 #include <TechEngine/core/resources/ResourceHandle.hpp>
@@ -21,6 +24,7 @@
 using TechEngine::AssetRef;
 using TechEngine::Camera;
 using TechEngine::ComponentRegistry;
+using TechEngine::DirectionalLight;
 using TechEngine::Entity;
 using TechEngine::FramePacket;
 using TechEngine::Material;
@@ -28,19 +32,31 @@ using TechEngine::MaterialSlot;
 using TechEngine::Mesh;
 using TechEngine::MeshRenderer;
 using TechEngine::PacketInstance;
+using TechEngine::PacketLight;
+using TechEngine::PacketSceneCamera;
+using TechEngine::PointLight;
 using TechEngine::ResourceHandle;
 using TechEngine::ResourceId;
 using TechEngine::Scene;
+using TechEngine::SpotLight;
 using TechEngine::Transform;
 using TechEngine::TransformValues;
 using TechEngine::Vec3;
 
-static ComponentRegistry& registerFrameComponents(ComponentRegistry& registry) {
+static ComponentRegistry& registerSceneComponents(ComponentRegistry& registry) {
     registry.registerComponent<TechEngine::Hierarchy>(TechEngine::Hierarchy::tag);
     registry.registerComponent<Transform>(Transform::tag);
     registry.registerComponent<TechEngine::Name>(TechEngine::Name::tag);
+    return registry;
+}
+
+static ComponentRegistry& registerFrameComponents(ComponentRegistry& registry) {
+    registerSceneComponents(registry);
     registry.registerComponent<MeshRenderer>(MeshRenderer::tag);
     registry.registerComponent<Camera>(Camera::tag);
+    registry.registerComponent<DirectionalLight>(DirectionalLight::tag);
+    registry.registerComponent<PointLight>(PointLight::tag);
+    registry.registerComponent<SpotLight>(SpotLight::tag);
     return registry;
 }
 
@@ -74,6 +90,25 @@ static const PacketInstance* findInstance(const FramePacket& packet, const Entit
     for (const PacketInstance& instance: packet.instances) {
         if (instance.entity == entity) {
             return &instance;
+        }
+    }
+    return nullptr;
+}
+
+static const PacketSceneCamera* findCamera(const FramePacket& packet, const Entity entity) {
+    for (const PacketSceneCamera& camera: packet.cameras) {
+        if (camera.entity == entity) {
+            return &camera;
+        }
+    }
+    return nullptr;
+}
+
+template<typename Light>
+static const PacketLight<Light>* findLight(const std::vector<PacketLight<Light>>& lights, const Entity entity) {
+    for (const PacketLight<Light>& light: lights) {
+        if (light.entity == entity) {
+            return &light;
         }
     }
     return nullptr;
@@ -164,12 +199,15 @@ TEST_CASE("a packet carries the main active camera's settings and world", "[clie
     FramePacket packet;
     bool warnedNoCamera = false;
     TechEngine::FrameExtraction::extractFramePacket(scene, warnedNoCamera, packet);
-    REQUIRE(packet.hasCamera);
-    CHECK(packet.camera.world == scene.getComponent<Transform>(eye).getWorldMatrix());
-    CHECK(packet.camera.settings.verticalFieldOfView == 75.0f);
-    CHECK(packet.camera.settings.nearPlane == 0.5f);
-    CHECK(packet.camera.settings.farPlane == 400.0f);
-    CHECK(packet.camera.settings.exposure == 2.0f);
+    REQUIRE(packet.hasMainCamera);
+    REQUIRE(packet.mainCamera < packet.cameras.size());
+    const PacketSceneCamera& mainCamera = packet.cameras[packet.mainCamera];
+    CHECK(mainCamera.entity == eye);
+    CHECK(mainCamera.camera.world == scene.getComponent<Transform>(eye).getWorldMatrix());
+    CHECK(mainCamera.camera.settings.verticalFieldOfView == 75.0f);
+    CHECK(mainCamera.camera.settings.nearPlane == 0.5f);
+    CHECK(mainCamera.camera.settings.farPlane == 400.0f);
+    CHECK(mainCamera.camera.settings.exposure == 2.0f);
     CHECK_FALSE(warnedNoCamera);
 }
 
@@ -179,10 +217,10 @@ TEST_CASE("a scene with no main camera gives a packet with no camera and sets th
     scene.createEntity();
 
     FramePacket packet;
-    packet.hasCamera = true;
+    packet.hasMainCamera = true;
     bool warnedNoCamera = false;
     TechEngine::FrameExtraction::extractFramePacket(scene, warnedNoCamera, packet);
-    CHECK_FALSE(packet.hasCamera);
+    CHECK_FALSE(packet.hasMainCamera);
     CHECK(warnedNoCamera);
 }
 
@@ -213,4 +251,170 @@ TEST_CASE("extracting again replaces the packet's contents and keeps its capacit
     CHECK(packet.materials.size() == 2);
     CHECK(packet.instances.capacity() == instanceCapacity);
     CHECK(packet.materials.capacity() == materialCapacity);
+}
+
+TEST_CASE("a packet holds every Camera of its scene with its world, not only the main one", "[client][extraction][camera]") {
+    ComponentRegistry registry;
+    Scene scene(registerFrameComponents(registry));
+    const Entity rig = scene.createEntity();
+    place(scene, rig, Vec3(0.0f, 0.0f, 5.0f));
+    const Entity side = createChild(scene, rig);
+    place(scene, side, Vec3(3.0f, 0.0f, 0.0f));
+    Camera sideCamera;
+    sideCamera.main = false;
+    sideCamera.verticalFieldOfView = 30.0f;
+    scene.addComponent<Camera>(side, sideCamera);
+    const Entity eye = scene.createEntity();
+    scene.addComponent<Camera>(eye, Camera{});
+
+    FramePacket packet;
+    bool warnedNoCamera = false;
+    TechEngine::FrameExtraction::extractFramePacket(scene, warnedNoCamera, packet);
+    REQUIRE(packet.cameras.size() == 2);
+    const PacketSceneCamera* sideFound = findCamera(packet, side);
+    REQUIRE(sideFound != nullptr);
+    CHECK(sideFound->camera.world == scene.getComponent<Transform>(side).getWorldMatrix());
+    CHECK(sideFound->camera.world[3].x == 3.0f);
+    CHECK(sideFound->camera.world[3].z == 5.0f);
+    CHECK(sideFound->camera.settings.verticalFieldOfView == 30.0f);
+    CHECK_FALSE(sideFound->camera.settings.main);
+    REQUIRE(packet.hasMainCamera);
+    CHECK(packet.cameras[packet.mainCamera].entity == eye);
+}
+
+TEST_CASE("cameras with none set as main are all carried, and the packet has no main camera", "[client][extraction][camera]") {
+    ComponentRegistry registry;
+    Scene scene(registerFrameComponents(registry));
+    Camera off;
+    off.main = false;
+    scene.addComponent<Camera>(scene.createEntity(), off);
+    scene.addComponent<Camera>(scene.createEntity(), off);
+
+    FramePacket packet;
+    bool warnedNoCamera = false;
+    TechEngine::FrameExtraction::extractFramePacket(scene, warnedNoCamera, packet);
+    CHECK(packet.cameras.size() == 2);
+    CHECK_FALSE(packet.hasMainCamera);
+    CHECK(warnedNoCamera);
+}
+
+TEST_CASE("a packet holds each light of its scene with its entity, world and values", "[client][extraction][light]") {
+    ComponentRegistry registry;
+    Scene scene(registerFrameComponents(registry));
+    const Entity parent = scene.createEntity();
+    place(scene, parent, Vec3(10.0f, 0.0f, 0.0f));
+
+    const Entity sun = scene.createEntity();
+    DirectionalLight sunLight;
+    sunLight.color = Vec3(1.0f, 0.9f, 0.8f);
+    sunLight.illuminance = 100000.0f;
+    scene.addComponent<DirectionalLight>(sun, sunLight);
+
+    const Entity bulb = createChild(scene, parent);
+    place(scene, bulb, Vec3(0.0f, 2.0f, 0.0f));
+    PointLight bulbLight;
+    bulbLight.luminousPower = 1200.0f;
+    bulbLight.range = 4.0f;
+    scene.addComponent<PointLight>(bulb, bulbLight);
+
+    const Entity torch = scene.createEntity();
+    place(scene, torch, Vec3(0.0f, 0.0f, -3.0f));
+    SpotLight torchLight;
+    torchLight.range = 6.0f;
+    torchLight.innerConeAngle = 10.0f;
+    torchLight.outerConeAngle = 25.0f;
+    scene.addComponent<SpotLight>(torch, torchLight);
+
+    FramePacket packet;
+    bool warnedNoCamera = false;
+    TechEngine::FrameExtraction::extractFramePacket(scene, warnedNoCamera, packet);
+
+    REQUIRE(packet.directionalLights.size() == 1);
+    const PacketLight<DirectionalLight>* sunFound = findLight(packet.directionalLights, sun);
+    REQUIRE(sunFound != nullptr);
+    CHECK(sunFound->world == scene.getComponent<Transform>(sun).getWorldMatrix());
+    CHECK(sunFound->light.color == Vec3(1.0f, 0.9f, 0.8f));
+    CHECK(sunFound->light.illuminance == 100000.0f);
+
+    REQUIRE(packet.pointLights.size() == 1);
+    const PacketLight<PointLight>* bulbFound = findLight(packet.pointLights, bulb);
+    REQUIRE(bulbFound != nullptr);
+    CHECK(bulbFound->world == scene.getComponent<Transform>(bulb).getWorldMatrix());
+    CHECK(bulbFound->world[3].x == 10.0f);
+    CHECK(bulbFound->world[3].y == 2.0f);
+    CHECK(bulbFound->light.luminousPower == 1200.0f);
+    CHECK(bulbFound->light.range == 4.0f);
+
+    REQUIRE(packet.spotLights.size() == 1);
+    const PacketLight<SpotLight>* torchFound = findLight(packet.spotLights, torch);
+    REQUIRE(torchFound != nullptr);
+    CHECK(torchFound->world[3].z == -3.0f);
+    CHECK(torchFound->light.range == 6.0f);
+    CHECK(torchFound->light.innerConeAngle == 10.0f);
+    CHECK(torchFound->light.outerConeAngle == 25.0f);
+}
+
+TEST_CASE("an entity holding two light kinds appears once in each kind's list", "[client][extraction][light]") {
+    ComponentRegistry registry;
+    Scene scene(registerFrameComponents(registry));
+    const Entity both = scene.createEntity();
+    scene.addComponent<PointLight>(both, PointLight{});
+    scene.addComponent<SpotLight>(both, SpotLight{});
+
+    FramePacket packet;
+    bool warnedNoCamera = false;
+    TechEngine::FrameExtraction::extractFramePacket(scene, warnedNoCamera, packet);
+    CHECK(packet.directionalLights.empty());
+    REQUIRE(packet.pointLights.size() == 1);
+    CHECK(packet.pointLights.front().entity == both);
+    REQUIRE(packet.spotLights.size() == 1);
+    CHECK(packet.spotLights.front().entity == both);
+}
+
+TEST_CASE("a scene whose registry has no camera or light types gives empty lists", "[client][extraction][light][camera]") {
+    ComponentRegistry registry;
+    Scene scene(registerSceneComponents(registry));
+    scene.createEntity();
+
+    FramePacket packet;
+    bool warnedNoCamera = false;
+    TechEngine::FrameExtraction::extractFramePacket(scene, warnedNoCamera, packet);
+    CHECK(packet.cameras.empty());
+    CHECK_FALSE(packet.hasMainCamera);
+    CHECK(packet.directionalLights.empty());
+    CHECK(packet.pointLights.empty());
+    CHECK(packet.spotLights.empty());
+}
+
+TEST_CASE("extracting again drops the cameras and lights the scene no longer holds", "[client][extraction][light][camera]") {
+    ComponentRegistry registry;
+    Scene scene(registerFrameComponents(registry));
+    const Entity kept = scene.createEntity();
+    scene.addComponent<Camera>(kept, Camera{});
+    scene.addComponent<PointLight>(kept, PointLight{});
+    const Entity gone = scene.createEntity();
+    Camera off;
+    off.main = false;
+    scene.addComponent<Camera>(gone, off);
+    scene.addComponent<DirectionalLight>(gone, DirectionalLight{});
+    scene.addComponent<PointLight>(gone, PointLight{});
+    scene.addComponent<SpotLight>(gone, SpotLight{});
+
+    FramePacket packet;
+    bool warnedNoCamera = false;
+    TechEngine::FrameExtraction::extractFramePacket(scene, warnedNoCamera, packet);
+    REQUIRE(packet.cameras.size() == 2);
+    REQUIRE(packet.pointLights.size() == 2);
+
+    const bool destroyed = scene.destroyEntity(gone);
+    REQUIRE(destroyed);
+    TechEngine::FrameExtraction::extractFramePacket(scene, warnedNoCamera, packet);
+    REQUIRE(packet.cameras.size() == 1);
+    CHECK(packet.cameras.front().entity == kept);
+    REQUIRE(packet.hasMainCamera);
+    CHECK(packet.mainCamera == 0);
+    CHECK(packet.directionalLights.empty());
+    REQUIRE(packet.pointLights.size() == 1);
+    CHECK(packet.pointLights.front().entity == kept);
+    CHECK(packet.spotLights.empty());
 }

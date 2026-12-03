@@ -1,13 +1,26 @@
 #pragma once
 
+#include <vector>
+
 namespace TechEngine {
     class Scene;
     struct FramePacket;
 
+    template<typename Light>
+    struct PacketLight;
+
     class FrameExtraction {
     public:
-        // Writes the scene's half of the packet: its instances, their materials and its camera. The
-        // timing fields, the sequence and the input stay the caller's.
+        // Writes the scene's half of the packet: its instances, their materials, its cameras and its
+        // lights. The timing fields, the sequence and the input stay the caller's.
         static void extractFramePacket(const Scene& scene, bool& warnedNoCamera, FramePacket& out);
+
+    private:
+        static void extractCameras(const Scene& scene, bool& warnedNoCamera, FramePacket& out);
+
+        template<typename Light>
+        static void extractLights(const Scene& scene, std::vector<PacketLight<Light>>& out);
+
+        static void extractInstances(const Scene& scene, FramePacket& out);
     };
 }

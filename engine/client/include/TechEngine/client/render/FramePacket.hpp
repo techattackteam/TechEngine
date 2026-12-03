@@ -3,6 +3,9 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/base/time/Clock.hpp>
 #include <TechEngine/core/camera/Camera.hpp>
+#include <TechEngine/core/light/DirectionalLight.hpp>
+#include <TechEngine/core/light/PointLight.hpp>
+#include <TechEngine/core/light/SpotLight.hpp>
 #include <TechEngine/core/resources/ResourceHandle.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/platform/input/InputBuffer.hpp>
@@ -18,6 +21,18 @@ namespace TechEngine {
     struct PacketCamera {
         Mat4 world = Mat4(1.0f);
         Camera settings;
+    };
+
+    struct PacketSceneCamera {
+        Entity entity;
+        PacketCamera camera;
+    };
+
+    template<typename Light>
+    struct PacketLight {
+        Entity entity;
+        Mat4 world = Mat4(1.0f);
+        Light light;
     };
 
     struct PacketInstance {
@@ -36,8 +51,13 @@ namespace TechEngine {
         std::uint64_t timeline = 0;
         std::uint64_t sequence = 0;
         InputState input;
-        bool hasCamera = false;
-        PacketCamera camera;
+        bool hasMainCamera = false;
+        // An index into cameras, read only when hasMainCamera is set.
+        std::uint32_t mainCamera = 0;
+        std::vector<PacketSceneCamera> cameras;
+        std::vector<PacketLight<DirectionalLight>> directionalLights;
+        std::vector<PacketLight<PointLight>> pointLights;
+        std::vector<PacketLight<SpotLight>> spotLights;
         std::vector<PacketInstance> instances;
         std::vector<ResourceHandle<Material>> materials;
     };

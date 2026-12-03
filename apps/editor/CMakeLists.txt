@@ -168,6 +168,12 @@ target_compile_definitions(te_editor_objects PUBLIC
 target_compile_definitions(editor PRIVATE
   TE_EDITOR_ENGINE_ROOT="${PROJECT_SOURCE_DIR}/engine"
   TE_EDITOR_RUNTIME_FILE_NAME="$<TARGET_FILE_NAME:runtime>")
+# The same folder for the tests, which only read it: the dev project's renderer settings name an
+# engine shader, so exporting the dev project needs the engine's assets indexed.
+if (TE_BUILD_TESTS)
+  target_compile_definitions(TechEngineEditorTests PRIVATE
+    TE_EDITOR_TEST_ENGINE_ROOT="${PROJECT_SOURCE_DIR}/engine")
+endif ()
 
 # File -> Export copies the runtime from the editor's folder.
 add_dependencies(editor runtime)
