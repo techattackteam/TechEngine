@@ -401,7 +401,7 @@ namespace TechEngine {
             glDeleteFramebuffers(1, &framebuffer);
             return ClientError::IncompleteRenderTarget;
         }
-        out = m_renderTargets.create(GpuRenderTarget{framebuffer, colorTexture->extent, description.color, description.depth});
+        out = m_renderTargets.create(GpuRenderTarget{framebuffer, colorTexture->extent, description.depth});
         return {};
     }
 

@@ -12,7 +12,6 @@ namespace TechEngine {
     struct GpuRenderTarget {
         unsigned int framebuffer = 0;
         RenderExtent extent;
-        TextureHandle color;
         TextureHandle depth;
     };
 }
