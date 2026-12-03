@@ -117,6 +117,8 @@ namespace TechEngine {
 
         void dropCopy(GpuCopy& copy);
 
+        void destroyTexture(GpuCopy& copy);
+
         void uploadMesh(const ResourceUploadRecord& record, GpuCopy& copy);
 
         void uploadTexture(const ResourceUploadRecord& record, GpuCopy& copy);

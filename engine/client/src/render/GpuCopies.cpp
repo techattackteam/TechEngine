@@ -159,6 +159,10 @@ namespace TechEngine {
             m_materials.free(copy.materialRecord);
             copy.materialRecord = DEFAULT_MATERIAL_RECORD;
         }
+        destroyTexture(copy);
+    }
+
+    void GpuCopies::destroyTexture(GpuCopy& copy) {
         if (copy.texture.valid()) {
             m_device->destroyTexture(copy.texture);
             copy.texture = {};
@@ -197,16 +201,10 @@ namespace TechEngine {
 
     void GpuCopies::shutdown() {
         for (auto& [slot, copy]: m_copies) {
-            if (copy.texture.valid()) {
-                m_device->destroyTexture(copy.texture);
-                copy.texture = {};
-            }
+            destroyTexture(copy);
         }
         for (RetiredGpuCopy& retired: m_retired) {
-            if (retired.copy.texture.valid()) {
-                m_device->destroyTexture(retired.copy.texture);
-                retired.copy.texture = {};
-            }
+            destroyTexture(retired.copy);
         }
         m_materials.shutdown();
         m_geometry.shutdown();
