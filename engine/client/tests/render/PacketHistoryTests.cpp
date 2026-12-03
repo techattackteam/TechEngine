@@ -49,6 +49,15 @@ static Mat4 translationX(float x) {
     return world;
 }
 
+static void setMainCamera(FramePacket& packet, Entity entity, float x) {
+    TechEngine::PacketSceneCamera camera;
+    camera.entity = entity;
+    camera.camera.world = translationX(x);
+    packet.cameras.push_back(camera);
+    packet.hasMainCamera = true;
+    packet.mainCamera = static_cast<std::uint32_t>(packet.cameras.size() - 1);
+}
+
 static void addInstance(FramePacket& packet, Entity entity, float x) {
     PacketInstance instance;
     instance.entity = entity;
@@ -273,12 +282,10 @@ TEST_CASE("the camera's world is interpolated between the two packets", "[client
     FramePacketPool pool;
     PacketHistory history{pool};
     std::unique_ptr<FramePacket> previous = packetAt(pool, 1, 1000ms, 0.0F);
-    previous->hasCamera = true;
-    previous->camera.world = translationX(0.0f);
+    setMainCamera(*previous, Entity{1, 0}, 0.0f);
     history.acquire(std::move(previous));
     std::unique_ptr<FramePacket> current = packetAt(pool, 2, 1100ms, 0.0F);
-    current->hasCamera = true;
-    current->camera.world = translationX(10.0f);
+    setMainCamera(*current, Entity{1, 0}, 10.0f);
     history.acquire(std::move(current));
 
     const FrameView view = frameAt(history, 1150ms);
@@ -290,9 +297,25 @@ TEST_CASE("a packet with no camera gives a frame with no camera", "[client][hist
     FramePacketPool pool;
     PacketHistory history{pool};
     std::unique_ptr<FramePacket> previous = packetAt(pool, 1, 1000ms, 0.0F);
-    previous->hasCamera = true;
+    setMainCamera(*previous, Entity{1, 0}, 0.0f);
     history.acquire(std::move(previous));
     history.acquire(packetAt(pool, 2, 1100ms, 0.0F));
 
     CHECK_FALSE(frameAt(history, 1150ms).hasCamera);
+}
+
+TEST_CASE("the frame's camera is the packet's main one, not the first in its camera list", "[client][history][camera]") {
+    FramePacketPool pool;
+    PacketHistory history{pool};
+    std::unique_ptr<FramePacket> only = packetAt(pool, 1, 1000ms, 0.0F);
+    TechEngine::PacketSceneCamera side;
+    side.entity = Entity{2, 0};
+    side.camera.world = translationX(-4.0f);
+    only->cameras.push_back(side);
+    setMainCamera(*only, Entity{1, 0}, 6.0f);
+    history.acquire(std::move(only));
+
+    const FrameView view = frameAt(history, 1050ms);
+    REQUIRE(view.hasCamera);
+    CHECK(view.camera.world[3].x == 6.0f);
 }

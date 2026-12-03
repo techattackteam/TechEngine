@@ -735,10 +735,11 @@ TEST_CASE("the dev project exports into a folder the runtime opens beside itself
     MountTable mounts;
     FileAccess files{mounts};
     mounts.mount("project", TE_EDITOR_DEFAULT_PROJECT_ROOT);
+    mounts.mount("engine", TE_EDITOR_TEST_ENGINE_ROOT);
     Project project;
     REQUIRE(project.load(files, "project://project.toml") == std::error_code{});
     AssetIndex index;
-    REQUIRE(index.build(files, "project://assets") == std::error_code{});
+    REQUIRE(index.build(files, "project://assets", "engine://assets") == std::error_code{});
     ComponentRegistry registry;
     registerExportComponents(registry);
     TechEngine::JobSystem jobs;
