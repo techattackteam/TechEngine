@@ -15,7 +15,7 @@ namespace TechEngine {
         request.width = m_width;
         request.height = m_height;
         request.visible = visible;
-        describeCamera(request);
+        describeView(request);
         return request;
     }
 

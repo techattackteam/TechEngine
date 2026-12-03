@@ -33,11 +33,15 @@ using TechEngine::Writer;
 
 static constexpr ResourceId SETTINGS_ID{0x7265736500000001};
 static constexpr ResourceId FORWARD_SHADER_ID{0x7265736500000002};
+static constexpr ResourceId SHAPE_SHADER_ID{0x7265736500000003};
+static constexpr ResourceId GRID_SHADER_ID{0x7265736500000004};
 
 static RendererSettings makeSettings() {
     RendererSettings settings;
     settings.id = SETTINGS_ID;
     settings.forwardShader = AssetRef<Shader>{FORWARD_SHADER_ID, {}};
+    settings.shapeShader = AssetRef<Shader>{SHAPE_SHADER_ID, {}};
+    settings.gridShader = AssetRef<Shader>{GRID_SHADER_ID, {}};
     return settings;
 }
 
@@ -70,7 +74,7 @@ public:
     }
 };
 
-TEST_CASE("renderer settings naming a forward shader write and read back equal", "[core][renderer]") {
+TEST_CASE("renderer settings naming a forward, a shape and a grid shader write and read back equal", "[core][renderer]") {
     const RendererSettings written = makeSettings();
     RendererSettings loaded;
 
@@ -93,13 +97,13 @@ TEST_CASE("read rejects renderer settings bytes that break the container and lea
     std::vector<std::byte> bytes;
     std::error_code expected;
 
-    SECTION("bytes after the forward shader") {
+    SECTION("bytes after the grid shader") {
         bytes = writeSettings(makeSettings());
         bytes.push_back(std::byte{0});
         expected = ReadError::Malformed;
     }
 
-    SECTION("bytes cut inside the forward shader's id") {
+    SECTION("bytes cut inside the grid shader's id") {
         bytes = writeSettings(makeSettings());
         bytes.resize(bytes.size() - 1);
         expected = ReadError::Truncated;
@@ -112,6 +116,16 @@ TEST_CASE("read rejects renderer settings bytes that break the container and lea
         writer.write(SETTINGS_ID.value());
         bytes = std::move(cut);
         expected = ReadError::Truncated;
+    }
+
+    SECTION("a version 2 settings asset, which named only a forward shader") {
+        std::vector<std::byte> older;
+        Writer writer{older};
+        writer.writeHeader(TechEngine::BlobKind{TechEngine::RENDERER_SETTINGS_KIND.magic, 2});
+        writer.write(SETTINGS_ID.value());
+        writer.write(FORWARD_SHADER_ID.value());
+        bytes = std::move(older);
+        expected = ReadError::BadVersion;
     }
 
     SECTION("a version 1 settings asset, which named a vertex and a fragment shader") {
@@ -157,7 +171,7 @@ TEST_CASE("read rejects renderer settings bytes that break the container and lea
     CHECK(loaded == RendererSettings{});
 }
 
-TEST_CASE("the renderer settings loader names its forward shader as its only dependency", "[core][renderer][resources]") {
+TEST_CASE("the renderer settings loader names its forward, shape and grid shaders, in that order", "[core][renderer][resources]") {
     const RendererSettings written = makeSettings();
     RendererSettings payload;
     std::vector<ResourceId> dependencies{ResourceId{0x7265736500000099}};
@@ -165,12 +179,25 @@ TEST_CASE("the renderer settings loader names its forward shader as its only dep
     REQUIRE(RendererSettings::loadPayload(writeSettings(written), &payload, dependencies) == std::error_code{});
 
     CHECK(payload == written);
-    CHECK(dependencies == std::vector<ResourceId>{FORWARD_SHADER_ID});
+    CHECK(dependencies == std::vector<ResourceId>{FORWARD_SHADER_ID, SHAPE_SHADER_ID, GRID_SHADER_ID});
 }
 
-TEST_CASE("the renderer settings loader names no dependency when no forward shader is set", "[core][renderer][resources]") {
+TEST_CASE("the renderer settings loader leaves out a shader that is not set and keeps the others in order", "[core][renderer][resources]") {
     RendererSettings written = makeSettings();
     written.forwardShader = {};
+    RendererSettings payload;
+    std::vector<ResourceId> dependencies;
+
+    REQUIRE(RendererSettings::loadPayload(writeSettings(written), &payload, dependencies) == std::error_code{});
+
+    CHECK(dependencies == std::vector<ResourceId>{SHAPE_SHADER_ID, GRID_SHADER_ID});
+}
+
+TEST_CASE("the renderer settings loader names no dependency when no shader is set", "[core][renderer][resources]") {
+    RendererSettings written = makeSettings();
+    written.forwardShader = {};
+    written.shapeShader = {};
+    written.gridShader = {};
     RendererSettings payload;
     std::vector<ResourceId> dependencies{ResourceId{0x7265736500000099}};
 
@@ -190,11 +217,13 @@ TEST_CASE("the renderer settings loader names no dependencies when its bytes are
     CHECK(dependencies.empty());
 }
 
-TEST_CASE("a cache loads renderer settings together with the shader they name", "[core][renderer][resources]") {
+TEST_CASE("a cache loads renderer settings together with the shaders they name", "[core][renderer][resources]") {
     RendererSettingsLoadHarness harness;
     const RendererSettings written = makeSettings();
     harness.source.addAsset(SETTINGS_ID, writeSettings(written));
     harness.source.addAsset(FORWARD_SHADER_ID, writeShaderNamed(FORWARD_SHADER_ID));
+    harness.source.addAsset(SHAPE_SHADER_ID, writeShaderNamed(SHAPE_SHADER_ID));
+    harness.source.addAsset(GRID_SHADER_ID, writeShaderNamed(GRID_SHADER_ID));
     ResourceHandle<RendererSettings> handle;
 
     REQUIRE(harness.cache.request(SETTINGS_ID, handle) == std::error_code{});
@@ -207,6 +236,8 @@ TEST_CASE("a cache loads renderer settings together with the shader they name", 
     REQUIRE(settings != nullptr);
     CHECK(settings->id == SETTINGS_ID);
     CHECK(settings->forwardShader.id == FORWARD_SHADER_ID);
+    CHECK(settings->shapeShader.id == SHAPE_SHADER_ID);
+    CHECK(settings->gridShader.id == GRID_SHADER_ID);
 
     harness.cache.release(handle);
 }
@@ -217,6 +248,8 @@ TEST_CASE("a shader the renderer settings name that does not load fails the load
     std::vector<std::byte> broken = writeShaderNamed(FORWARD_SHADER_ID);
     broken.resize(broken.size() - 1);
     harness.source.addAsset(FORWARD_SHADER_ID, std::move(broken));
+    harness.source.addAsset(SHAPE_SHADER_ID, writeShaderNamed(SHAPE_SHADER_ID));
+    harness.source.addAsset(GRID_SHADER_ID, writeShaderNamed(GRID_SHADER_ID));
     ResourceHandle<RendererSettings> handle;
 
     REQUIRE(harness.cache.request(SETTINGS_ID, handle) == std::error_code{});

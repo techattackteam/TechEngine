@@ -103,9 +103,13 @@ static constexpr ResourceId KEPT_CUTOUT_ID{0x6004};
 
 static constexpr ResourceSlotId SETTINGS_SLOT{20, 0};
 static constexpr ResourceSlotId FORWARD_SHADER_SLOT{21, 0};
+static constexpr ResourceSlotId SHAPE_SHADER_SLOT{22, 0};
+static constexpr ResourceSlotId GRID_SHADER_SLOT{23, 0};
 static constexpr ResourceId SETTINGS_ID{0x6101};
 
 static constexpr const char* FORWARD_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Forward.teshader";
+static constexpr const char* SHAPE_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Shape.teshader";
+static constexpr const char* GRID_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Grid.teshader";
 
 static constexpr std::string_view BLUE_FRAGMENT_SOURCE = "out vec4 outColor;\nvoid main() {\n    outColor = vec4(0.0, 0.0, 1.0, 1.0);\n}\n";
 
@@ -192,24 +196,38 @@ static bool readEngineShader(const char* path, Shader& out) {
     return !readError;
 }
 
-struct ForwardShaders {
-    Shader shader;
+struct RendererShaders {
+    Shader forward;
+    Shader shape;
+    Shader grid;
     RendererSettings settings;
 };
 
-static bool readForwardShaders(ForwardShaders& out) {
-    const bool shaderRead = readEngineShader(FORWARD_SHADER_PATH, out.shader);
+static bool readRendererShaders(RendererShaders& out) {
+    const bool forwardRead = readEngineShader(FORWARD_SHADER_PATH, out.forward);
+    const bool shapeRead = readEngineShader(SHAPE_SHADER_PATH, out.shape);
+    const bool gridRead = readEngineShader(GRID_SHADER_PATH, out.grid);
     out.settings.id = SETTINGS_ID;
-    out.settings.forwardShader = TechEngine::AssetRef<Shader>{out.shader.id, {}};
-    return shaderRead;
+    out.settings.forwardShader = TechEngine::AssetRef<Shader>{out.forward.id, {}};
+    out.settings.shapeShader = TechEngine::AssetRef<Shader>{out.shape.id, {}};
+    out.settings.gridShader = TechEngine::AssetRef<Shader>{out.grid.id, {}};
+    return forwardRead && shapeRead && gridRead;
 }
 
-static ResourceUploadRecord settingsUpload(const ForwardShaders& shaders, const std::uint64_t token) {
-    return uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &shaders.settings, token, {FORWARD_SHADER_SLOT});
+static ResourceUploadRecord settingsUpload(const RendererShaders& shaders, const std::uint64_t token) {
+    return uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &shaders.settings, token, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT});
 }
 
 static ResourceUploadRecord shaderUpload(const Shader& shader, const std::uint64_t token) {
     return uploadOf(FORWARD_SHADER_SLOT, TechEngine::SHADER_TYPE_TAG, shader.id, &shader, token);
+}
+
+static ResourceUploadRecord shapeShaderUpload(const Shader& shader, const std::uint64_t token) {
+    return uploadOf(SHAPE_SHADER_SLOT, TechEngine::SHADER_TYPE_TAG, shader.id, &shader, token);
+}
+
+static ResourceUploadRecord gridShaderUpload(const Shader& shader, const std::uint64_t token) {
+    return uploadOf(GRID_SHADER_SLOT, TechEngine::SHADER_TYPE_TAG, shader.id, &shader, token);
 }
 
 static ResourceHandle<Material> materialHandle(const ResourceSlotId slot) {
@@ -272,9 +290,9 @@ template<typename Body>
 static ForwardRun runForward(const char* title, Body&& body, const bool uploadShaders = true) {
     TechEngine::Window window;
     ForwardRun run;
-    ForwardShaders shaders;
-    run.shadersRead = !uploadShaders || readForwardShaders(shaders);
-    INFO("The engine's forward shader is read from " << FORWARD_SHADER_PATH);
+    RendererShaders shaders;
+    run.shadersRead = !uploadShaders || readRendererShaders(shaders);
+    INFO("The engine's shaders are read from " << FORWARD_SHADER_PATH << ", " << SHAPE_SHADER_PATH << " and " << GRID_SHADER_PATH);
     REQUIRE(run.shadersRead);
     REQUIRE(window.open(320, 240, title) == std::error_code{});
     run.loaded = runOnContext(window, [&] {
@@ -295,7 +313,9 @@ static ForwardRun runForward(const char* title, Body&& body, const bool uploadSh
             if (uploadShaders) {
                 const std::vector<ResourceUploadRecord> records{
                     settingsUpload(shaders, FIRST_SHADER_TOKEN),
-                    shaderUpload(shaders.shader, FIRST_SHADER_TOKEN + 1),
+                    shaderUpload(shaders.forward, FIRST_SHADER_TOKEN + 1),
+                    shapeShaderUpload(shaders.shape, FIRST_SHADER_TOKEN + 2),
+                    gridShaderUpload(shaders.grid, FIRST_SHADER_TOKEN + 3),
                 };
                 std::vector<TechEngine::FinishedUpload> finished;
                 copies.apply(records, FIRST_FRAME, finished);
@@ -332,8 +352,8 @@ TEST_CASE("a forward shader that fails to compile or link builds no program and 
     std::size_t liveAfterShutdown = 0;
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
-    ForwardShaders shaders;
-    const bool shadersRead = readForwardShaders(shaders);
+    RendererShaders shaders;
+    const bool shadersRead = readRendererShaders(shaders);
     REQUIRE(shadersRead);
     const ForwardRun run = runForward(
         "Shader failure test",
@@ -342,7 +362,7 @@ TEST_CASE("a forward shader that fails to compile or link builds no program and 
                 uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
                 uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
                 settingsUpload(shaders, 3),
-                shaderUpload(shaders.shader, 4),
+                shaderUpload(shaders.forward, 4),
             };
             std::vector<TechEngine::FinishedUpload> finished;
             copies.apply(records, FIRST_FRAME, finished);
@@ -359,7 +379,7 @@ TEST_CASE("a forward shader that fails to compile or link builds no program and 
             device.readTexture(color, failed);
             liveAfterFailure = device.getLiveObjectCount();
 
-            copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(shaders.shader, 5)}, FIRST_FRAME + 1, finished);
+            copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(shaders.forward, 5)}, FIRST_FRAME + 1, finished);
             drawOnce(renderer, view, copies, target, full);
             device.readTexture(color, rebuilt);
 
@@ -384,18 +404,18 @@ TEST_CASE("the forward pass only clears until the renderer settings and their sh
 
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
-    ForwardShaders shaders;
-    const bool shadersRead = readForwardShaders(shaders);
+    RendererShaders shaders;
+    const bool shadersRead = readRendererShaders(shaders);
     REQUIRE(shadersRead);
     std::vector<std::vector<ResourceUploadRecord>> arrivals;
 
     SECTION("the settings first, then the shader") {
         arrivals.push_back({settingsUpload(shaders, 3)});
-        arrivals.push_back({shaderUpload(shaders.shader, 4)});
+        arrivals.push_back({shaderUpload(shaders.forward, 4)});
     }
 
     SECTION("the shader first, then the settings") {
-        arrivals.push_back({shaderUpload(shaders.shader, 3)});
+        arrivals.push_back({shaderUpload(shaders.forward, 3)});
         arrivals.push_back({settingsUpload(shaders, 4)});
     }
 
@@ -447,10 +467,10 @@ TEST_CASE("a new upload of a forward shader rebuilds the programs from its sourc
     std::size_t liveAfter = 0;
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
-    ForwardShaders shaders;
-    const bool shadersRead = readForwardShaders(shaders);
+    RendererShaders shaders;
+    const bool shadersRead = readRendererShaders(shaders);
     REQUIRE(shadersRead);
-    Shader blue = shaders.shader;
+    Shader blue = shaders.forward;
     for (TechEngine::ShaderStageSource& stage: blue.stages) {
         if (stage.stage == TechEngine::ShaderStage::Fragment) {
             stage.source = std::string(BLUE_FRAGMENT_SOURCE);
@@ -714,4 +734,138 @@ TEST_CASE("one prepared frame draws each view through its own camera and size, a
     CHECK(countPixels(second, 0, 255, 0, SMALL_WIDTH, SMALL_HEIGHT) == smallArea);
     CHECK(countPixels(clipped, 255, 0, 0) == total);
     CHECK(countPixels(cleared, 255, 0, 0) == total);
+}
+
+// The grid fades out over a fraction of the far plane, so a near one would fade it before the camera's height.
+static constexpr float GRID_TEST_FAR_PLANE = 100.0f;
+
+static Mat4 lookingDownFrom(const float height) {
+    return glm::translate(Mat4(1.0f), Vec3{0.0f, height, 0.0f}) * glm::rotate(Mat4(1.0f), glm::radians(-90.0f), Vec3{1.0f, 0.0f, 0.0f});
+}
+
+TEST_CASE("a view whose record asks for the grid draws it over the frame, and a view that does not only clears", "[client][render][window][gpu][grid]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    Image withGrid{};
+    Image withoutGrid{};
+    const ForwardRun run = runForward("Grid pass test", [&](TechEngine::RenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+        FramePacket packet;
+        FrameView view;
+        view.packet = &packet;
+        view.clearColor = RED_CLEAR;
+        view.hasCamera = true;
+        view.camera.world = lookingDownFrom(5.0f);
+        view.camera.settings.verticalFieldOfView = 90.0f;
+        view.camera.settings.nearPlane = 0.1f;
+        view.camera.settings.farPlane = GRID_TEST_FAR_PLANE;
+        const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
+
+        renderer.prepare(view, copies);
+        renderer.draw(view, copies, TechEngine::ViewDraw{target, full, &view.camera, false, true});
+        device.readTexture(color, withGrid);
+        renderer.draw(view, copies, TechEngine::ViewDraw{target, full, &view.camera, false, false});
+        device.readTexture(color, withoutGrid);
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
+    CHECK(countPixels(withGrid, 255, 0, 0) < total);
+    CHECK(countPixels(withoutGrid, 255, 0, 0) == total);
+}
+
+TEST_CASE("the grid is depth-tested, so a mesh between it and the camera hides it", "[client][render][window][gpu][grid]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    Image withGrid{};
+    Image withoutGrid{};
+    const Mesh cube = makeInwardCube(ResourceId{});
+    const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
+    const ForwardRun run = runForward("Grid depth test", [&](TechEngine::RenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+        const std::vector<ResourceUploadRecord> records{
+            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
+            uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
+        };
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(records, FIRST_FRAME, finished);
+
+        // Half a metre above the grid, a cube 3 metres wide whose inward faces show their floor and walls to a camera above it.
+        const Mat4 world = glm::translate(Mat4(1.0f), Vec3{0.0f, 2.0f, 0.0f}) * glm::scale(Mat4(1.0f), Vec3{0.5f});
+        FramePacket packet;
+        FrameView view;
+        fillFrame(packet, view, world, {materialHandle(GREEN_SLOT)}, true);
+        view.camera.world = lookingDownFrom(8.0f);
+        view.camera.settings.farPlane = GRID_TEST_FAR_PLANE;
+        const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
+
+        renderer.prepare(view, copies);
+        renderer.draw(view, copies, TechEngine::ViewDraw{target, full, &view.camera, false, true});
+        device.readTexture(color, withGrid);
+        renderer.draw(view, copies, TechEngine::ViewDraw{target, full, &view.camera, false, false});
+        device.readTexture(color, withoutGrid);
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    const std::size_t greenWithout = countPixels(withoutGrid, 0, 255, 0);
+    CHECK(greenWithout > 0);
+    CHECK(countPixels(withGrid, 0, 255, 0) == greenWithout);
+    CHECK(countPixels(withGrid, 255, 0, 0) < countPixels(withoutGrid, 255, 0, 0));
+}
+
+TEST_CASE("a grid shader that fails to compile builds no grid pass and leaks nothing, and the next shader upload builds it", "[client][render][window][gpu][grid]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    Image failed{};
+    Image rebuilt{};
+    std::size_t liveBeforeBuild = 0;
+    std::size_t liveAfterFailure = 0;
+    RendererShaders shaders;
+    const bool shadersRead = readRendererShaders(shaders);
+    REQUIRE(shadersRead);
+    const ForwardRun run = runForward(
+        "Grid failure test",
+        [&](TechEngine::RenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+            std::vector<TechEngine::FinishedUpload> finished;
+            copies.apply(std::vector<ResourceUploadRecord>{settingsUpload(shaders, 1), gridShaderUpload(shaders.grid, 2)}, FIRST_FRAME, finished);
+
+            FramePacket packet;
+            FrameView view;
+            view.packet = &packet;
+            view.clearColor = RED_CLEAR;
+            view.hasCamera = true;
+            view.camera.world = lookingDownFrom(5.0f);
+            view.camera.settings.verticalFieldOfView = 90.0f;
+            view.camera.settings.nearPlane = 0.1f;
+            view.camera.settings.farPlane = GRID_TEST_FAR_PLANE;
+            const TechEngine::ViewDraw gridView{target, TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, &view.camera, false, true};
+
+            liveBeforeBuild = device.getLiveObjectCount();
+            {
+                const FrameShaderFailureScope failureScope{FrameShaderFailure::FragmentCompile};
+                renderer.prepare(view, copies);
+            }
+            renderer.draw(view, copies, gridView);
+            device.readTexture(color, failed);
+            liveAfterFailure = device.getLiveObjectCount();
+
+            copies.apply(std::vector<ResourceUploadRecord>{gridShaderUpload(shaders.grid, 3)}, FIRST_FRAME + 1, finished);
+            renderer.prepare(view, copies);
+            renderer.draw(view, copies, gridView);
+            device.readTexture(color, rebuilt);
+        },
+        false);
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
+    CHECK(countPixels(failed, 255, 0, 0) == total);
+    CHECK(liveAfterFailure == liveBeforeBuild);
+    CHECK(countPixels(rebuilt, 255, 0, 0) < total);
 }

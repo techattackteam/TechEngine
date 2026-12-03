@@ -138,7 +138,7 @@ namespace TechEngine {
         void stopImGui();
 
         // Main thread, before the simulation starts: it writes the index.
-        void importMissingEngineShaders();
+        void importEngineAssets();
 
         void createStartupScene(Scene& scene);
 

@@ -614,6 +614,14 @@ namespace TechEngine {
         glMultiDrawElementsIndirect(mode, GL_UNSIGNED_INT, reinterpret_cast<const void*>(offset), static_cast<GLsizei>(drawCount), 0);
     }
 
+    void RenderDevice::draw(const std::uint32_t vertexCount, const std::uint32_t firstVertex) {
+        const GpuPipeline* gpuPipeline = getBoundPipeline("draw");
+        if (gpuPipeline == nullptr) {
+            return;
+        }
+        glDrawArrays(gpuPipeline->topology == PrimitiveTopology::Lines ? GL_LINES : GL_TRIANGLES, static_cast<GLint>(firstVertex), static_cast<GLsizei>(vertexCount));
+    }
+
     void RenderDevice::drawIndexed(const std::uint32_t indexCount, const std::uint32_t firstIndex, const std::int32_t baseVertex) {
         const GpuPipeline* gpuPipeline = getBoundPipeline("drawIndexed");
         if (gpuPipeline == nullptr) {

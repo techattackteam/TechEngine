@@ -18,5 +18,7 @@ namespace TechEngine {
         ViewCameraSource cameraSource = ViewCameraSource::MainCamera;
         // Read only when cameraSource is Pose.
         PacketCamera pose;
+        bool drawShapes = false;
+        bool drawGrid = false;
     };
 }

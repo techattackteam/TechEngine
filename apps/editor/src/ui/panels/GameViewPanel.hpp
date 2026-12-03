@@ -8,6 +8,6 @@ namespace TechEngine {
         GameViewPanel();
 
     protected:
-        void describeCamera(ViewRequest& request) const override;
+        void describeView(ViewRequest& request) const override;
     };
 }

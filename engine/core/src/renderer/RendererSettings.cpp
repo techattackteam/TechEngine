@@ -17,6 +17,8 @@ namespace TechEngine {
         writer.writeHeader(RENDERER_SETTINGS_KIND);
         writer.write(id.value());
         writer.write(forwardShader);
+        writer.write(shapeShader);
+        writer.write(gridShader);
     }
 
     std::error_code RendererSettings::read(const std::span<const std::byte> bytes) {
@@ -32,8 +34,12 @@ namespace TechEngine {
 
         std::uint64_t readId = 0;
         AssetRef<Shader> readForwardShader;
+        AssetRef<Shader> readShapeShader;
+        AssetRef<Shader> readGridShader;
         reader.read(readId);
         reader.read(readForwardShader);
+        reader.read(readShapeShader);
+        reader.read(readGridShader);
 
         if (!reader.ok()) {
             return reader.error();
@@ -45,6 +51,8 @@ namespace TechEngine {
 
         id = ResourceId(readId);
         forwardShader = readForwardShader;
+        shapeShader = readShapeShader;
+        gridShader = readGridShader;
         return {};
     }
 
@@ -58,6 +66,12 @@ namespace TechEngine {
 
         if (settings->forwardShader.id != ResourceId{}) {
             dependencies.push_back(settings->forwardShader.id);
+        }
+        if (settings->shapeShader.id != ResourceId{}) {
+            dependencies.push_back(settings->shapeShader.id);
+        }
+        if (settings->gridShader.id != ResourceId{}) {
+            dependencies.push_back(settings->gridShader.id);
         }
         return {};
     }

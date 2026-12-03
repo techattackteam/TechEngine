@@ -56,6 +56,8 @@ namespace TechEngine {
         std::string vertexShaderSource;
         std::string fragmentShaderSource;
         ResourceSlotId forwardShader;
+        ResourceSlotId shapeShader;
+        ResourceSlotId gridShader;
         bool released = false;
     };
 

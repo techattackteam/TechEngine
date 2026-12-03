@@ -60,10 +60,12 @@ namespace TechEngine {
         return m_looking || m_panning || m_camera.isMoving();
     }
 
-    void SceneViewPanel::describeCamera(ViewRequest& request) const {
+    void SceneViewPanel::describeView(ViewRequest& request) const {
         request.cameraSource = ViewCameraSource::Pose;
         request.pose.world = m_camera.getWorld();
         request.pose.settings = m_camera.getSettings();
+        request.drawShapes = true;
+        request.drawGrid = true;
     }
 
     void SceneViewPanel::acceptDrop(const EditorSnapshot& snapshot) {

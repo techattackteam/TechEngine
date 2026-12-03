@@ -106,6 +106,8 @@ namespace TechEngine {
 
         void bindUniformBuffer(std::uint32_t binding, BufferHandle buffer, std::size_t offset, std::size_t size);
 
+        void draw(std::uint32_t vertexCount, std::uint32_t firstVertex);
+
         void drawIndexed(std::uint32_t indexCount, std::uint32_t firstIndex, std::int32_t baseVertex);
 
         // Reads drawCount IndexedIndirectCommand records from commands, starting at offset bytes.
