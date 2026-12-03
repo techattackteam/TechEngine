@@ -127,6 +127,8 @@ namespace TechEngine {
 #pragma endregion
 
     private:
+        void bindBufferRange(unsigned int target, std::uint32_t binding, BufferHandle buffer, std::size_t offset, std::size_t size, const char* caller);
+
         const GpuPipeline* getBoundPipeline(const char* caller) const;
 
         unsigned int getGlTextureFormat(GpuTextureFormat format) const;

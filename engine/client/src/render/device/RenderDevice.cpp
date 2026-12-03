@@ -581,31 +581,11 @@ namespace TechEngine {
     }
 
     void RenderDevice::bindStorageBuffer(const std::uint32_t binding, const BufferHandle buffer, const std::size_t offset, const std::size_t size) {
-        const GpuBuffer* gpuBuffer = m_buffers.find(buffer);
-        TE_CHECK(gpuBuffer != nullptr, "RenderDevice::bindStorageBuffer called with a stale or invalid buffer handle");
-        if (gpuBuffer == nullptr) {
-            return;
-        }
-        const bool inBounds = offset <= gpuBuffer->size && size <= gpuBuffer->size - offset;
-        TE_CHECK(inBounds, "RenderDevice::bindStorageBuffer range {0}+{1} is past the buffer's {2} bytes", offset, size, gpuBuffer->size);
-        if (!inBounds) {
-            return;
-        }
-        glBindBufferRange(GL_SHADER_STORAGE_BUFFER, binding, gpuBuffer->id, static_cast<GLintptr>(offset), static_cast<GLsizeiptr>(size));
+        bindBufferRange(GL_SHADER_STORAGE_BUFFER, binding, buffer, offset, size, "bindStorageBuffer");
     }
 
     void RenderDevice::bindUniformBuffer(const std::uint32_t binding, const BufferHandle buffer, const std::size_t offset, const std::size_t size) {
-        const GpuBuffer* gpuBuffer = m_buffers.find(buffer);
-        TE_CHECK(gpuBuffer != nullptr, "RenderDevice::bindUniformBuffer called with a stale or invalid buffer handle");
-        if (gpuBuffer == nullptr) {
-            return;
-        }
-        const bool inBounds = offset <= gpuBuffer->size && size <= gpuBuffer->size - offset;
-        TE_CHECK(inBounds, "RenderDevice::bindUniformBuffer range {0}+{1} is past the buffer's {2} bytes", offset, size, gpuBuffer->size);
-        if (!inBounds) {
-            return;
-        }
-        glBindBufferRange(GL_UNIFORM_BUFFER, binding, gpuBuffer->id, static_cast<GLintptr>(offset), static_cast<GLsizeiptr>(size));
+        bindBufferRange(GL_UNIFORM_BUFFER, binding, buffer, offset, size, "bindUniformBuffer");
     }
 
     void RenderDevice::drawIndexedIndirect(const BufferHandle commands, const std::size_t offset, const std::uint32_t drawCount) {
@@ -647,6 +627,20 @@ namespace TechEngine {
         const unsigned int mode = gpuPipeline->topology == PrimitiveTopology::Lines ? GL_LINES : GL_TRIANGLES;
         const auto byteOffset = static_cast<std::uintptr_t>(firstIndex) * sizeof(std::uint32_t);
         glDrawElementsBaseVertex(mode, static_cast<int>(indexCount), GL_UNSIGNED_INT, reinterpret_cast<const void*>(byteOffset), baseVertex);
+    }
+
+    void RenderDevice::bindBufferRange(const unsigned int target, const std::uint32_t binding, const BufferHandle buffer, const std::size_t offset, const std::size_t size, const char* caller) {
+        const GpuBuffer* gpuBuffer = m_buffers.find(buffer);
+        TE_CHECK(gpuBuffer != nullptr, "RenderDevice::{0} called with a stale or invalid buffer handle", caller);
+        if (gpuBuffer == nullptr) {
+            return;
+        }
+        const bool inBounds = offset <= gpuBuffer->size && size <= gpuBuffer->size - offset;
+        TE_CHECK(inBounds, "RenderDevice::{0} range {1}+{2} is past the buffer's {3} bytes", caller, offset, size, gpuBuffer->size);
+        if (!inBounds) {
+            return;
+        }
+        glBindBufferRange(target, binding, gpuBuffer->id, static_cast<GLintptr>(offset), static_cast<GLsizeiptr>(size));
     }
 
     const GpuPipeline* RenderDevice::getBoundPipeline(const char* caller) const {
