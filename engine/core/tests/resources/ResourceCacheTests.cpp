@@ -16,7 +16,6 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -195,10 +194,7 @@ public:
 };
 
 static bool logNames(const TechEngineTests::LogCaptureGuard& logs, const ResourceId id) {
-    const std::string idText = std::format("{:#018x}", id.value());
-    return std::ranges::any_of(logs.getMessages(), [&idText](const std::string& message) {
-        return message.find(idText) != std::string::npos;
-    });
+    return logs.contains(std::format("{:#018x}", id.value()));
 }
 
 static std::vector<std::byte> makeResourceBytes(const BlobKind& kind, const ResourceId id, const std::string_view label, const std::initializer_list<ResourceId> dependencies) {

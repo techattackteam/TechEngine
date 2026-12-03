@@ -94,12 +94,7 @@ namespace TechEngine {
 
         template<ComponentValue T>
         T* component(const Entity entity) {
-            const EntityLocation* location = m_entities.location(entity);
-            const ComponentDenseId type = denseId<T>();
-            if (location == nullptr || !location->archetype->contains(type)) {
-                return nullptr;
-            }
-            return &location->archetype->getComponents<T>(type)[location->row];
+            return const_cast<T*>(std::as_const(*this).component<T>(entity));
         }
 
         template<ComponentValue T>

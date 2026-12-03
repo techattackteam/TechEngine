@@ -508,10 +508,7 @@ TEST_CASE("a scene whose bytes do not parse fails the load with its read error a
 static constexpr ResourceId SECOND_SCENE_ASSET_ID{0x5EC0FFEE87654321};
 
 static bool sceneLoadLogNames(const TechEngineTests::LogCaptureGuard& logs, const ResourceId id) {
-    const std::string idText = std::format("{:#018x}", id.value());
-    return std::ranges::any_of(logs.getMessages(), [&idText](const std::string& message) {
-        return message.find(idText) != std::string::npos;
-    });
+    return logs.contains(std::format("{:#018x}", id.value()));
 }
 
 TEST_CASE("a scene released but not yet drained loads again from its source", "[core][scene][resources]") {
