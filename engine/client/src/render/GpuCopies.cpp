@@ -279,13 +279,23 @@ namespace TechEngine {
     void GpuCopies::uploadRendererSettings(const ResourceUploadRecord& record, GpuCopy& copy) {
         const RendererSettings& settings = *static_cast<const RendererSettings*>(record.payload);
         copy.forwardShader = {};
-        if (settings.forwardShader.id != ResourceId{}) {
-            const bool dependencyAvailable = !record.dependencies.empty();
-            TE_CHECK(dependencyAvailable, "GpuCopies: renderer settings name a forward shader but the upload has no dependency slot");
-            if (dependencyAvailable) {
-                copy.forwardShader = record.dependencies[0];
+        copy.shapeShader = {};
+        copy.gridShader = {};
+        std::size_t dependency = 0;
+        const auto takeSlot = [&](const AssetRef<Shader>& shader, ResourceSlotId& out) {
+            if (shader.id == ResourceId{}) {
+                return;
             }
-        }
+            const bool dependencyAvailable = dependency < record.dependencies.size();
+            TE_CHECK(dependencyAvailable, "GpuCopies: renderer settings name more shaders than the upload has dependency slots");
+            if (dependencyAvailable) {
+                out = record.dependencies[dependency];
+            }
+            dependency++;
+        };
+        takeSlot(settings.forwardShader, copy.forwardShader);
+        takeSlot(settings.shapeShader, copy.shapeShader);
+        takeSlot(settings.gridShader, copy.gridShader);
         m_shaderGeneration++;
     }
 

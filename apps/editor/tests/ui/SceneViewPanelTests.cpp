@@ -5,6 +5,7 @@
 
 #include <edit/snapshot/EditorSnapshot.hpp>
 #include <ui/PanelAppProbe.hpp>
+#include <ui/panels/GameViewPanel.hpp>
 #include <ui/panels/SceneViewPanel.hpp>
 
 #include <catch2/catch_approx.hpp>
@@ -109,6 +110,18 @@ static void selectEntityAt(EditorSnapshot& snapshot, const Vec3& position) {
     snapshot.components = {transform};
     snapshot.world.position = position;
     snapshot.world.scale = Vec3(1.0f);
+}
+
+TEST_CASE("the scene view's record asks for the shape pass and the grid, and the game view's asks for neither", "[editor][ui]") {
+    const HeadlessImGui imgui;
+    const TechEngine::GameViewPanel gameView;
+
+    const ViewRequest scene = imgui.describe();
+    const ViewRequest game = gameView.describe(true);
+    CHECK(scene.drawShapes);
+    CHECK(scene.drawGrid);
+    CHECK_FALSE(game.drawShapes);
+    CHECK_FALSE(game.drawGrid);
 }
 
 TEST_CASE("dragging with the right mouse button turns the scene view's camera in place", "[editor][ui]") {

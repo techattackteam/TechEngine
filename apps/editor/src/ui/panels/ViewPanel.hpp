@@ -32,6 +32,6 @@ namespace TechEngine {
         // Runs while the image is the last item, and not at all on a frame with no image to drop on.
         virtual void acceptDrop(const EditorSnapshot& snapshot);
 
-        virtual void describeCamera(ViewRequest& request) const = 0;
+        virtual void describeView(ViewRequest& request) const = 0;
     };
 }

@@ -21,6 +21,8 @@
 namespace TechEngine {
     struct ForwardFrameUniforms {
         Mat4 viewProjection = Mat4(1.0f);
+        Vec3 cameraPosition = Vec3(0.0f);
+        float farPlane = 0.0f;
     };
 
     // The engine's forward shaders declare these bindings by number, in engine/assets/client/shaders/ForwardCommon.glsl.
@@ -43,6 +45,19 @@ namespace TechEngine {
         VertexBinding{ATTRIBUTE_BINDING, static_cast<std::uint32_t>(sizeof(GeometryAttributes))},
     };
 
+    static constexpr std::uint32_t SHAPE_VERTEX_BINDING = 0;
+
+    static constexpr std::array<VertexAttribute, 2> SHAPE_ATTRIBUTES{
+        VertexAttribute{0, SHAPE_VERTEX_BINDING, VertexFormat::Float3, static_cast<std::uint32_t>(offsetof(ShapeVertex, position))},
+        VertexAttribute{1, SHAPE_VERTEX_BINDING, VertexFormat::Float4, static_cast<std::uint32_t>(offsetof(ShapeVertex, color))},
+    };
+    static constexpr std::array<VertexBinding, 1> SHAPE_BINDINGS{
+        VertexBinding{SHAPE_VERTEX_BINDING, static_cast<std::uint32_t>(sizeof(ShapeVertex))},
+    };
+
+    // Two triangles, whose corners Grid.vert.glsl makes from gl_VertexID.
+    static constexpr std::uint32_t GRID_VERTEX_COUNT = 6;
+
     static constexpr const char* SHADER_PREAMBLE = "#version 460 core\n#extension GL_ARB_bindless_texture : require\n";
 
     static constexpr const char* CUTOUT_DEFINE = "#define TE_ALPHA_CUTOUT\n";
@@ -55,6 +70,7 @@ namespace TechEngine {
 
     void FrameRenderer::prepare(const FrameView& frame, const GpuCopies& copies) {
         m_prepared = false;
+        m_shapesPrepared = false;
         if (m_device == nullptr) {
             return;
         }
@@ -65,12 +81,22 @@ namespace TechEngine {
             if (settingsCopy == nullptr) {
                 return;
             }
+            const GpuCopy* shapeShader = copies.findCopy(settingsCopy->shapeShader);
+            if (shapeShader != nullptr) {
+                buildPassProgram(shapeShader->vertexShaderSource, shapeShader->fragmentShaderSource, describeShapePipeline(), "shape", m_shapeProgram, m_shapePipeline);
+            }
+            const GpuCopy* gridShader = copies.findCopy(settingsCopy->gridShader);
+            if (gridShader != nullptr) {
+                buildPassProgram(gridShader->vertexShaderSource, gridShader->fragmentShaderSource, describeGridPipeline(), "grid", m_gridProgram, m_gridPipeline);
+            }
             const GpuCopy* forwardShader = copies.findCopy(settingsCopy->forwardShader);
             if (forwardShader == nullptr) {
                 return;
             }
             buildPrograms(forwardShader->vertexShaderSource, forwardShader->fragmentShaderSource);
         }
+
+        prepareShapes(frame);
 
         if (!m_pipelines[0].valid()) {
             return;
@@ -95,29 +121,41 @@ namespace TechEngine {
 
         m_device->beginRenderPass(RenderPassDescription{view.target, view.extent, LoadAction::Clear, frame.clearColor, StoreAction::Store, LoadAction::Clear, 1.0F});
 
-        if (view.camera != nullptr && m_prepared) {
+        const bool drawsShapes = view.drawShapes && m_shapesPrepared;
+        const bool drawsGrid = view.drawGrid && m_gridPipeline.valid();
+        if (view.camera != nullptr && (m_prepared || drawsShapes || drawsGrid)) {
             ForwardFrameUniforms uniforms;
             uniforms.viewProjection = getViewProjection(*view.camera, view.extent);
+            uniforms.cameraPosition = Vec3(view.camera->world[3]);
+            uniforms.farPlane = view.camera->settings.farPlane;
             const std::error_code uniformsError = writeStream(m_frameUniforms, std::as_bytes(std::span{&uniforms, 1}));
             if (uniformsError) {
-                TE_LOGGER_ERROR("The forward pass skipped a view because its uniforms were not written: {0}", uniformsError.message());
+                TE_LOGGER_ERROR("A view was skipped because its uniforms were not written: {0}", uniformsError.message());
                 m_device->endRenderPass();
                 return;
             }
-
             m_device->bindUniformBuffer(FRAME_UNIFORM_BINDING, m_frameUniforms.buffer, 0, sizeof(ForwardFrameUniforms));
-            m_device->bindStorageBuffer(INSTANCE_WORLD_STORAGE_BINDING, m_instanceWorlds.buffer, 0, std::span{frame.instanceWorlds}.size_bytes());
-            m_device->bindStorageBuffer(DRAW_INSTANCE_STORAGE_BINDING, m_drawInstances.buffer, 0, std::span{m_drawList.getInstances()}.size_bytes());
-            m_device->bindStorageBuffer(MATERIAL_STORAGE_BINDING, copies.getMaterials().getBuffer(), 0, copies.getMaterials().getBufferSize());
 
-            const GeometryBuffers& geometry = copies.getGeometry();
-            for (const DrawBatch& batch: m_drawList.getBatches()) {
-                m_device->bindPipeline(m_pipelines[static_cast<std::size_t>(batch.bucket)]);
-                const GeometryBlock& block = geometry.getBlock(batch.block);
-                m_device->bindVertexBuffer(POSITION_BINDING, block.positionsBuffer, 0);
-                m_device->bindVertexBuffer(ATTRIBUTE_BINDING, block.attributesBuffer, 0);
-                m_device->bindIndexBuffer(block.indexBuffer);
-                m_device->drawIndexedIndirect(m_commands.buffer, batch.firstCommand * sizeof(IndexedIndirectCommand), batch.commandCount);
+            if (m_prepared) {
+                m_device->bindStorageBuffer(INSTANCE_WORLD_STORAGE_BINDING, m_instanceWorlds.buffer, 0, std::span{frame.instanceWorlds}.size_bytes());
+                m_device->bindStorageBuffer(DRAW_INSTANCE_STORAGE_BINDING, m_drawInstances.buffer, 0, std::span{m_drawList.getInstances()}.size_bytes());
+                m_device->bindStorageBuffer(MATERIAL_STORAGE_BINDING, copies.getMaterials().getBuffer(), 0, copies.getMaterials().getBufferSize());
+
+                const GeometryBuffers& geometry = copies.getGeometry();
+                for (const DrawBatch& batch: m_drawList.getBatches()) {
+                    m_device->bindPipeline(m_pipelines[static_cast<std::size_t>(batch.bucket)]);
+                    const GeometryBlock& block = geometry.getBlock(batch.block);
+                    m_device->bindVertexBuffer(POSITION_BINDING, block.positionsBuffer, 0);
+                    m_device->bindVertexBuffer(ATTRIBUTE_BINDING, block.attributesBuffer, 0);
+                    m_device->bindIndexBuffer(block.indexBuffer);
+                    m_device->drawIndexedIndirect(m_commands.buffer, batch.firstCommand * sizeof(IndexedIndirectCommand), batch.commandCount);
+                }
+            }
+            if (drawsGrid) {
+                drawGrid();
+            }
+            if (drawsShapes) {
+                drawShapes();
             }
         }
         m_device->endRenderPass();
@@ -127,13 +165,18 @@ namespace TechEngine {
         if (m_device == nullptr) {
             return;
         }
+        destroyStream(m_shapeStream);
         destroyStream(m_commands);
         destroyStream(m_drawInstances);
         destroyStream(m_instanceWorlds);
         destroyStream(m_frameUniforms);
+        destroyPassProgram(m_gridProgram, m_gridPipeline);
+        destroyPassProgram(m_shapeProgram, m_shapePipeline);
         destroyPrograms();
         m_drawList.clear();
+        m_shapeVertices.clear();
         m_prepared = false;
+        m_shapesPrepared = false;
         m_shaderGeneration = 0;
         m_device = nullptr;
     }
@@ -271,6 +314,72 @@ namespace TechEngine {
         destroyPrograms();
     }
 
+    void FrameRenderer::prepareShapes(const FrameView& frame) {
+        if (!m_shapePipeline.valid()) {
+            return;
+        }
+        collectShapes(frame);
+        if (m_shapeVertices.empty()) {
+            return;
+        }
+        const std::error_code writeError = writeStream(m_shapeStream, std::as_bytes(std::span{m_shapeVertices}));
+        if (writeError) {
+            TE_LOGGER_ERROR("The shape pass skipped a frame because its vertex buffer was not written: {0}", writeError.message());
+            return;
+        }
+        m_shapesPrepared = true;
+    }
+
+    void FrameRenderer::collectShapes(const FrameView& frame) {
+        m_shapeVertices.clear();
+        // TODO(S12-T7): every camera's and light's visualizer from frame.packet, the selected ones brighter.
+    }
+
+    void FrameRenderer::addLine(const Vec3& from, const Vec3& to, const Vec4& color) {
+        m_shapeVertices.push_back(ShapeVertex{from, color});
+        m_shapeVertices.push_back(ShapeVertex{to, color});
+    }
+
+    void FrameRenderer::drawShapes() {
+        m_device->bindPipeline(m_shapePipeline);
+        m_device->bindVertexBuffer(SHAPE_VERTEX_BINDING, m_shapeStream.buffer, 0);
+        m_device->draw(static_cast<std::uint32_t>(m_shapeVertices.size()), 0);
+    }
+
+    void FrameRenderer::drawGrid() {
+        m_device->bindPipeline(m_gridPipeline);
+        m_device->draw(GRID_VERTEX_COUNT, 0);
+    }
+
+    void FrameRenderer::buildPassProgram(const std::string_view vertexSource, const std::string_view fragmentSource, PipelineDescription description, const char* pass, ProgramHandle& program, PipelineHandle& pipeline) {
+        destroyPassProgram(program, pipeline);
+        const std::string vertex = std::string(SHADER_PREAMBLE) + std::string(vertexSource);
+        const std::string fragment = std::string(SHADER_PREAMBLE) + std::string(fragmentSource);
+        const std::error_code programError = m_device->createProgram(ProgramDescription{vertex, fragment}, program);
+        if (programError) {
+            TE_LOGGER_ERROR("Failed to create the {0} pass's program, so it draws nothing until a shader upload rebuilds it: {1}", pass, programError.message());
+            destroyPassProgram(program, pipeline);
+            return;
+        }
+        description.program = program;
+        const std::error_code pipelineError = m_device->createPipeline(description, pipeline);
+        if (pipelineError) {
+            TE_LOGGER_ERROR("Failed to create the {0} pass's pipeline, so it draws nothing until a shader upload rebuilds it: {1}", pass, pipelineError.message());
+            destroyPassProgram(program, pipeline);
+        }
+    }
+
+    void FrameRenderer::destroyPassProgram(ProgramHandle& program, PipelineHandle& pipeline) {
+        if (pipeline.valid()) {
+            m_device->destroyPipeline(pipeline);
+            pipeline = {};
+        }
+        if (program.valid()) {
+            m_device->destroyProgram(program);
+            program = {};
+        }
+    }
+
     PipelineDescription FrameRenderer::describePipeline(const DrawBucket bucket, const ProgramHandle forward, const ProgramHandle cutout, const ProgramHandle blended) {
         PipelineDescription description;
         description.vertexLayout = VertexLayout{GEOMETRY_ATTRIBUTES, GEOMETRY_BINDINGS};
@@ -283,6 +392,25 @@ namespace TechEngine {
         description.frontFace = isMirrored ? FrontFace::Clockwise : FrontFace::CounterClockwise;
         description.depth = DepthState{true, !isBlended, CompareOp::Less};
         description.blend = isBlended ? BlendMode::AlphaBlend : BlendMode::Opaque;
+        return description;
+    }
+
+    PipelineDescription FrameRenderer::describeShapePipeline() {
+        PipelineDescription description;
+        description.vertexLayout = VertexLayout{SHAPE_ATTRIBUTES, SHAPE_BINDINGS};
+        description.topology = PrimitiveTopology::Lines;
+        description.cull = CullMode::None;
+        description.depth = DepthState{true, false, CompareOp::Less};
+        description.blend = BlendMode::Opaque;
+        return description;
+    }
+
+    PipelineDescription FrameRenderer::describeGridPipeline() {
+        PipelineDescription description;
+        description.topology = PrimitiveTopology::Triangles;
+        description.cull = CullMode::None;
+        description.depth = DepthState{true, false, CompareOp::Less};
+        description.blend = BlendMode::AlphaBlend;
         return description;
     }
 

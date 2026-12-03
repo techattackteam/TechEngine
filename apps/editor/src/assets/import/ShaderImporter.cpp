@@ -1,5 +1,9 @@
 #include <TechEngine/base/diagnostics/Log.hpp>
 #include <TechEngine/base/diagnostics/Profile.hpp>
+#include <TechEngine/core/renderer/RendererSettings.hpp>
+#include <TechEngine/core/resources/AssetRef.hpp>
+#include <TechEngine/core/serialization/ReadError.hpp>
+#include <TechEngine/core/serialization/Reader.hpp>
 #include <TechEngine/core/shader/Shader.hpp>
 #include <TechEngine/platform/files/FileAccess.hpp>
 #include <TechEngine/platform/files/FileError.hpp>
@@ -10,6 +14,7 @@
 #include <project/ProjectError.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -25,6 +30,18 @@ namespace TechEngine {
     static constexpr std::string_view GLSL_EXTENSION = ".glsl";
     static constexpr std::string_view SHADER_EXTENSION = ".teshader";
     static constexpr std::string_view INCLUDE_DIRECTIVE = "include";
+
+    struct RendererShaderField {
+        std::string_view name;
+        AssetRef<Shader> RendererSettings::* field;
+    };
+
+    // A RendererSettings shader field with no row here is written null.
+    static constexpr std::array<RendererShaderField, 3> RENDERER_SHADER_FIELDS{{
+        {"Forward", &RendererSettings::forwardShader},
+        {"Shape", &RendererSettings::shapeShader},
+        {"Grid", &RendererSettings::gridShader},
+    }};
 
     ShaderImporter::ShaderImporter(FileAccess& files, std::function<ResourceId()> generateId) : m_files(&files), m_generateId(std::move(generateId)) {
     }
@@ -210,6 +227,69 @@ namespace TechEngine {
             }
             out.records.insert(out.records.end(), std::make_move_iterator(imported.records.begin()), std::make_move_iterator(imported.records.end()));
         }
+        return {};
+    }
+
+    std::error_code ShaderImporter::refreshRendererSettings(const std::string_view settingsPath, const std::string_view shadersFolder, const std::span<const AssetRecord> records, AssetRecord& out) const {
+        TE_PROFILER_FUNCTION();
+        VirtualPathParts parts;
+        const std::error_code splitError = splitVirtualPath(settingsPath, parts);
+        if (splitError) {
+            return splitError;
+        }
+        Side side = Side::Common;
+        if (!AssetPaths::sideOf(parts.relative, side)) {
+            return ProjectError::SourceNotInAssets;
+        }
+
+        std::vector<std::byte> bytes;
+        const std::error_code readError = m_files->read(settingsPath, bytes);
+        if (readError) {
+            return readError;
+        }
+
+        // Reader::readHeader refuses any version but the current one, so the header is read field by field here.
+        Reader reader{bytes};
+        std::uint32_t magic = 0;
+        reader.read(magic);
+        if (reader.ok() && magic != RENDERER_SETTINGS_KIND.magic) {
+            return ReadError::BadMagic;
+        }
+        std::uint16_t formatVersion = 0;
+        std::uint16_t flags = 0;
+        std::uint64_t id = 0;
+        reader.read(formatVersion);
+        reader.read(flags);
+        reader.read(id);
+        if (!reader.ok()) {
+            return reader.error();
+        }
+        if (id == 0) {
+            return ReadError::Malformed;
+        }
+
+        RendererSettings settings;
+        settings.id = ResourceId(id);
+        for (const RendererShaderField& row: RENDERER_SHADER_FIELDS) {
+            const std::string shaderPath = AssetPaths::join(shadersFolder, std::string(row.name) + std::string(SHADER_EXTENSION));
+            const auto record = std::ranges::find_if(records, [&shaderPath](const AssetRecord& candidate) {
+                return candidate.typeTag == SHADER_TYPE_TAG && candidate.path == shaderPath;
+            });
+            if (record != records.end()) {
+                settings.*row.field = AssetRef<Shader>{record->id, {}};
+            }
+        }
+
+        std::vector<std::byte> refreshed;
+        settings.write(refreshed);
+        if (refreshed != bytes) {
+            const std::error_code writeError = m_files->write(settingsPath, refreshed);
+            if (writeError) {
+                return writeError;
+            }
+        }
+
+        out = AssetRecord{settings.id, RENDERER_SETTINGS_TYPE_TAG, side, std::string(settingsPath)};
         return {};
     }
 

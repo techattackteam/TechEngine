@@ -8,7 +8,7 @@ namespace TechEngine {
     GameViewPanel::GameViewPanel() : ViewPanel("Game", GAME_VIEW_TOKEN) {
     }
 
-    void GameViewPanel::describeCamera(ViewRequest& request) const {
+    void GameViewPanel::describeView(ViewRequest& request) const {
         request.cameraSource = ViewCameraSource::MainCamera;
     }
 }

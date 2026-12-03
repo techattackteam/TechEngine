@@ -320,9 +320,13 @@ TEST_CASE("a slot that never had an upload has no copy", "[client][render][uploa
 
 static constexpr ResourceId SETTINGS_ID{0x5101};
 static constexpr ResourceId FORWARD_SHADER_ID{0x5102};
+static constexpr ResourceId SHAPE_SHADER_ID{0x5103};
+static constexpr ResourceId GRID_SHADER_ID{0x5104};
 
 static constexpr ResourceSlotId SETTINGS_SLOT{11, 0};
 static constexpr ResourceSlotId FORWARD_SHADER_SLOT{12, 0};
+static constexpr ResourceSlotId SHAPE_SHADER_SLOT{13, 0};
+static constexpr ResourceSlotId GRID_SHADER_SLOT{14, 0};
 
 static Shader shaderWithStages(const std::string& vertexSource, const std::string& fragmentSource) {
     Shader shader;
@@ -390,12 +394,14 @@ TEST_CASE("a shader reload replaces both stage sources its copy keeps", "[client
     CHECK(copy->fragmentShaderSource == "// second fragment");
 }
 
-TEST_CASE("a renderer settings copy finds its forward shader through the upload's slot", "[client][render][upload][shader]") {
+TEST_CASE("a renderer settings copy finds its forward, shape and grid shaders through the upload's slots, in that order", "[client][render][upload][shader]") {
     GpuCopies copies;
     RendererSettings settings;
     settings.id = SETTINGS_ID;
     settings.forwardShader = TechEngine::AssetRef<Shader>{FORWARD_SHADER_ID, {}};
-    const std::vector<ResourceUploadRecord> records{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &settings, 9, {FORWARD_SHADER_SLOT})};
+    settings.shapeShader = TechEngine::AssetRef<Shader>{SHAPE_SHADER_ID, {}};
+    settings.gridShader = TechEngine::AssetRef<Shader>{GRID_SHADER_ID, {}};
+    const std::vector<ResourceUploadRecord> records{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &settings, 9, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT})};
     std::vector<FinishedUpload> finished;
 
     copies.apply(records, FIRST_FRAME, finished);
@@ -405,9 +411,28 @@ TEST_CASE("a renderer settings copy finds its forward shader through the upload'
     REQUIRE(copy != nullptr);
     CHECK(copy->typeTag == TechEngine::RENDERER_SETTINGS_TYPE_TAG);
     CHECK(copy->forwardShader == FORWARD_SHADER_SLOT);
+    CHECK(copy->shapeShader == SHAPE_SHADER_SLOT);
+    CHECK(copy->gridShader == GRID_SHADER_SLOT);
 }
 
-TEST_CASE("renderer settings naming no forward shader upload with a null slot", "[client][render][upload][shader]") {
+TEST_CASE("renderer settings with no forward shader find the shaders they name in the upload's first slots", "[client][render][upload][shader]") {
+    GpuCopies copies;
+    RendererSettings settings;
+    settings.id = SETTINGS_ID;
+    settings.shapeShader = TechEngine::AssetRef<Shader>{SHAPE_SHADER_ID, {}};
+    settings.gridShader = TechEngine::AssetRef<Shader>{GRID_SHADER_ID, {}};
+    std::vector<FinishedUpload> finished;
+
+    copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &settings, 1, {SHAPE_SHADER_SLOT, GRID_SHADER_SLOT})}, FIRST_FRAME, finished);
+
+    const GpuCopy* copy = copies.findCopy(SETTINGS_SLOT);
+    REQUIRE(copy != nullptr);
+    CHECK(copy->forwardShader == ResourceSlotId{});
+    CHECK(copy->shapeShader == SHAPE_SHADER_SLOT);
+    CHECK(copy->gridShader == GRID_SHADER_SLOT);
+}
+
+TEST_CASE("renderer settings naming no shader upload with null slots", "[client][render][upload][shader]") {
     GpuCopies copies;
     RendererSettings settings;
     settings.id = SETTINGS_ID;
@@ -418,6 +443,8 @@ TEST_CASE("renderer settings naming no forward shader upload with a null slot", 
     const GpuCopy* copy = copies.findCopy(SETTINGS_SLOT);
     REQUIRE(copy != nullptr);
     CHECK(copy->forwardShader == ResourceSlotId{});
+    CHECK(copy->shapeShader == ResourceSlotId{});
+    CHECK(copy->gridShader == ResourceSlotId{});
 }
 
 TEST_CASE("every shader or renderer settings upload raises the shader generation, and a release does not", "[client][render][upload][shader]") {

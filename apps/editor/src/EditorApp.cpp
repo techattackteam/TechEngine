@@ -49,6 +49,8 @@ namespace TechEngine {
     static constexpr std::string_view PROJECT_ASSETS_ROOT = "project://assets";
     static constexpr std::string_view ENGINE_ASSETS_ROOT = "engine://assets";
     static constexpr std::string_view ENGINE_CLIENT_ASSETS = "engine://assets/client";
+    static constexpr std::string_view ENGINE_SHADERS_FOLDER = "engine://assets/client/shaders";
+    static constexpr std::string_view ENGINE_RENDERER_SETTINGS_PATH = "engine://assets/client/Renderer.terenderer";
     static constexpr std::string_view STARTUP_SCENE_PATH = "project://assets/common/Startup.tescene";
     static constexpr std::string_view TRIANGLE_MESH_PATH = "project://assets/client/Triangle.temesh";
     static constexpr std::string_view LAYOUT_FOLDER = "project://editorSettings";
@@ -92,7 +94,7 @@ namespace TechEngine {
         m_mounts.mount("assets", root / "assets" / "client", 100);
         const std::error_code indexError = m_assets.build(m_files, PROJECT_ASSETS_ROOT, ENGINE_ASSETS_ROOT);
         TE_CHECK(!indexError, "Failed to index the assets under {0}: {1}", root.string(), indexError.message());
-        importMissingEngineShaders();
+        importEngineAssets();
         TE_LOGGER_INFO("Indexed {0} assets with {1} duplicates", m_assets.getRecords().size(), m_assets.getDuplicates().size());
         TE_LOGGER_INFO("Opened project '{0}' at {1}", m_project.name(), root.string());
         m_exportedRuntimePath = m_exportFolder / m_project.name() / m_runtimePath.filename();
@@ -107,7 +109,7 @@ namespace TechEngine {
         detachInput();
     }
 
-    void EditorApp::importMissingEngineShaders() {
+    void EditorApp::importEngineAssets() {
         std::vector<std::string> shaderPaths;
         for (const AssetRecord& record: m_assets.getRecords()) {
             if (record.typeTag == SHADER_TYPE_TAG && m_assets.isEngineOwned(record.path)) {
@@ -126,6 +128,17 @@ namespace TechEngine {
         for (AssetRecord& record: result.records) {
             TE_LOGGER_INFO("Imported the engine shader {0}", record.path);
             m_assets.add(std::move(record));
+        }
+
+        AssetRecord settings;
+        const std::error_code refreshError = importer.refreshRendererSettings(ENGINE_RENDERER_SETTINGS_PATH, ENGINE_SHADERS_FOLDER, m_assets.getRecords(), settings);
+        if (refreshError) {
+            TE_LOGGER_ERROR("The engine's renderer settings at {0} were not refreshed: {1}", ENGINE_RENDERER_SETTINGS_PATH, refreshError.message());
+            return;
+        }
+        AssetRecord indexed;
+        if (!m_assets.find(settings.id, indexed)) {
+            m_assets.add(std::move(settings));
         }
     }
 
