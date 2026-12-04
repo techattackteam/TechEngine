@@ -34,8 +34,8 @@ namespace TechEngine {
         m_console.draw(snapshot);
         m_assetBrowser.draw(snapshot);
         views.clear();
-        views.push_back(m_sceneView.describe(m_sceneViewDrawn));
-        views.push_back(m_gameView.describe(gameViewVisible));
+        views.push_back(m_sceneView.describe(snapshot, m_sceneViewDrawn));
+        views.push_back(m_gameView.describe(snapshot, gameViewVisible));
     }
 
     bool PanelsManager::wantsCursorLocked() const {

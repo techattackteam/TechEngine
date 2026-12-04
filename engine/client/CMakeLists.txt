@@ -15,6 +15,7 @@ techengine_module(client
         src/render/UploadChannel.cpp
         src/render/ViewSlot.cpp
         src/render/ViewTargets.cpp
+        src/render/Visualizers.cpp
         src/render/device/RenderDevice.cpp
         src/render/device/material/Material.cpp
         src/render/device/texture/Texture.cpp
@@ -37,6 +38,7 @@ techengine_module(client
         src/render/UploadChannel.hpp
         src/render/ViewSlot.hpp
         src/render/ViewTargets.hpp
+        src/render/Visualizers.hpp
         src/render/device/RenderDevice.hpp
         src/render/device/RenderExtent.hpp
         src/render/device/RenderHandle.hpp
@@ -71,6 +73,7 @@ if (TE_BUILD_TESTS)
             tests/render/UploadChannelTests.cpp
             tests/render/ViewSlotTests.cpp
             tests/render/ViewTargetsTests.cpp
+            tests/render/VisualizersTests.cpp
             tests/render/device/RenderDeviceTests.cpp
             tests/render/device/RenderSlotsTests.cpp)
     target_link_libraries(TechEngineClientTests PRIVATE TechEngine::glad)

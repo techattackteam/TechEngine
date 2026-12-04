@@ -243,7 +243,7 @@ namespace TechEngine {
             }
             const PacketCamera* mainCamera = frame.hasCamera ? &frame.camera : nullptr;
             const PacketCamera* camera = request.cameraSource == ViewCameraSource::Pose ? &request.pose : mainCamera;
-            m_renderer.draw(frame, copies, ViewDraw{target->target, target->extent, camera, request.drawShapes, request.drawGrid});
+            m_renderer.draw(frame, copies, ViewDraw{target->target, target->extent, camera, request.drawShapes, request.drawGrid, request.selection});
         }
     }
 }

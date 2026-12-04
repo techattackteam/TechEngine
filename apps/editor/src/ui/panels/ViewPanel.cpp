@@ -9,13 +9,13 @@ namespace TechEngine {
         addStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     }
 
-    ViewRequest ViewPanel::describe(const bool visible) const {
+    ViewRequest ViewPanel::describe(const EditorSnapshot& snapshot, const bool visible) const {
         ViewRequest request;
         request.token = m_token;
         request.width = m_width;
         request.height = m_height;
         request.visible = visible;
-        describeView(request);
+        describeView(snapshot, request);
         return request;
     }
 

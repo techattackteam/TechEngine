@@ -1,8 +1,10 @@
 #pragma once
 
 #include <TechEngine/base/math/Math.hpp>
+#include <TechEngine/core/scene/Entity.hpp>
 
 #include <render/DrawList.hpp>
+#include <render/Visualizers.hpp>
 #include <render/device/RenderExtent.hpp>
 #include <render/device/RenderHandle.hpp>
 #include <render/device/pipeline/Pipeline.hpp>
@@ -26,12 +28,6 @@ namespace TechEngine {
         std::size_t capacity = 0;
     };
 
-    struct ShapeVertex {
-        Vec3 position = Vec3(0.0f);
-        // Linear RGB; the shape shader encodes it as the forward pass does.
-        Vec4 color = Vec4(1.0f);
-    };
-
     struct ViewDraw {
         RenderTargetHandle target;
         RenderExtent extent;
@@ -39,6 +35,7 @@ namespace TechEngine {
         const PacketCamera* camera = nullptr;
         bool drawShapes = false;
         bool drawGrid = false;
+        std::span<const Entity> selection;
     };
 
     class FrameRenderer {
@@ -55,12 +52,11 @@ namespace TechEngine {
         FrameStreamBuffer m_commands;
         ProgramHandle m_shapeProgram;
         PipelineHandle m_shapePipeline;
-        std::vector<ShapeVertex> m_shapeVertices;
+        Visualizers m_visualizers;
         FrameStreamBuffer m_shapeStream;
         ProgramHandle m_gridProgram;
         PipelineHandle m_gridPipeline;
         bool m_prepared = false;
-        bool m_shapesPrepared = false;
         std::uint64_t m_shaderGeneration = 0;
 
     public:
@@ -98,13 +94,7 @@ namespace TechEngine {
 
         void abandonPrograms(const char* step, const std::error_code& error);
 
-        void prepareShapes(const FrameView& frame);
-
-        void collectShapes(const FrameView& frame);
-
-        void addLine(const Vec3& from, const Vec3& to, const Vec4& color);
-
-        void drawShapes();
+        void drawShapes(const FrameView& frame, std::span<const Entity> selection);
 
         void drawGrid();
 

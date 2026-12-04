@@ -70,7 +70,6 @@ namespace TechEngine {
 
     void FrameRenderer::prepare(const FrameView& frame, const GpuCopies& copies) {
         m_prepared = false;
-        m_shapesPrepared = false;
         if (m_device == nullptr) {
             return;
         }
@@ -96,8 +95,6 @@ namespace TechEngine {
             buildPrograms(forwardShader->vertexShaderSource, forwardShader->fragmentShaderSource);
         }
 
-        prepareShapes(frame);
-
         if (!m_pipelines[0].valid()) {
             return;
         }
@@ -121,7 +118,7 @@ namespace TechEngine {
 
         m_device->beginRenderPass(RenderPassDescription{view.target, view.extent, LoadAction::Clear, frame.clearColor, StoreAction::Store, LoadAction::Clear, 1.0F});
 
-        const bool drawsShapes = view.drawShapes && m_shapesPrepared;
+        const bool drawsShapes = view.drawShapes && m_shapePipeline.valid() && frame.packet != nullptr;
         const bool drawsGrid = view.drawGrid && m_gridPipeline.valid();
         if (view.camera != nullptr && (m_prepared || drawsShapes || drawsGrid)) {
             ForwardFrameUniforms uniforms;
@@ -155,7 +152,7 @@ namespace TechEngine {
                 drawGrid();
             }
             if (drawsShapes) {
-                drawShapes();
+                drawShapes(frame, view.selection);
             }
         }
         m_device->endRenderPass();
@@ -174,9 +171,8 @@ namespace TechEngine {
         destroyPassProgram(m_shapeProgram, m_shapePipeline);
         destroyPrograms();
         m_drawList.clear();
-        m_shapeVertices.clear();
+        m_visualizers.clear();
         m_prepared = false;
-        m_shapesPrepared = false;
         m_shaderGeneration = 0;
         m_device = nullptr;
     }
@@ -314,36 +310,20 @@ namespace TechEngine {
         destroyPrograms();
     }
 
-    void FrameRenderer::prepareShapes(const FrameView& frame) {
-        if (!m_shapePipeline.valid()) {
+    void FrameRenderer::drawShapes(const FrameView& frame, const std::span<const Entity> selection) {
+        m_visualizers.build(*frame.packet, selection);
+        const std::vector<ShapeVertex>& vertices = m_visualizers.getVertices();
+        if (vertices.empty()) {
             return;
         }
-        collectShapes(frame);
-        if (m_shapeVertices.empty()) {
-            return;
-        }
-        const std::error_code writeError = writeStream(m_shapeStream, std::as_bytes(std::span{m_shapeVertices}));
+        const std::error_code writeError = writeStream(m_shapeStream, std::as_bytes(std::span{vertices}));
         if (writeError) {
-            TE_LOGGER_ERROR("The shape pass skipped a frame because its vertex buffer was not written: {0}", writeError.message());
+            TE_LOGGER_ERROR("The shape pass skipped a view because its vertex buffer was not written: {0}", writeError.message());
             return;
         }
-        m_shapesPrepared = true;
-    }
-
-    void FrameRenderer::collectShapes(const FrameView& frame) {
-        m_shapeVertices.clear();
-        // TODO(S12-T7): every camera's and light's visualizer from frame.packet, the selected ones brighter.
-    }
-
-    void FrameRenderer::addLine(const Vec3& from, const Vec3& to, const Vec4& color) {
-        m_shapeVertices.push_back(ShapeVertex{from, color});
-        m_shapeVertices.push_back(ShapeVertex{to, color});
-    }
-
-    void FrameRenderer::drawShapes() {
         m_device->bindPipeline(m_shapePipeline);
         m_device->bindVertexBuffer(SHAPE_VERTEX_BINDING, m_shapeStream.buffer, 0);
-        m_device->draw(static_cast<std::uint32_t>(m_shapeVertices.size()), 0);
+        m_device->draw(static_cast<std::uint32_t>(vertices.size()), 0);
     }
 
     void FrameRenderer::drawGrid() {

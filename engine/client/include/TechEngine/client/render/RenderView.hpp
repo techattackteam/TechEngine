@@ -3,6 +3,7 @@
 #include <TechEngine/client/render/FramePacket.hpp>
 
 #include <cstdint>
+#include <vector>
 
 namespace TechEngine {
     inline constexpr std::uint64_t VIEW_TEXTURE_TOKEN_BIT = std::uint64_t{1} << 63;
@@ -20,5 +21,7 @@ namespace TechEngine {
         PacketCamera pose;
         bool drawShapes = false;
         bool drawGrid = false;
+        // Whose visualizers the shape pass draws brighter.
+        std::vector<Entity> selection;
     };
 }
