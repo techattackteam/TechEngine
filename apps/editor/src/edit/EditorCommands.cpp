@@ -12,6 +12,7 @@
 #include <edit/assets/ImportSkyCommand.hpp>
 #include <edit/assets/PreviewDeleteCommand.hpp>
 #include <edit/assets/RefreshAssetsCommand.hpp>
+#include <edit/assets/ReloadShadersCommand.hpp>
 #include <edit/project/SaveSceneCommand.hpp>
 #include <edit/scene/HierarchyCommands.hpp>
 #include <edit/scene/InspectorCommands.hpp>
@@ -76,6 +77,10 @@ namespace TechEngine {
 
     void EditorCommands::refreshAssets() {
         submit(std::make_unique<RefreshAssetsCommand>(*m_files, *m_assets));
+    }
+
+    void EditorCommands::reloadShaders() {
+        submit(std::make_unique<ReloadShadersCommand>(*m_session, *m_files, *m_assets, *m_resources));
     }
 
     void EditorCommands::createModel(ModelImportRequest request) {

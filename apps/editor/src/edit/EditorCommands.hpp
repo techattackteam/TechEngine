@@ -77,6 +77,8 @@ namespace TechEngine {
 
         void refreshAssets();
 
+        void reloadShaders();
+
         void createModel(ModelImportRequest request);
 
         void createSky(SkyImportRequest request);

@@ -95,7 +95,7 @@ namespace TechEngine {
             buildPrograms(forwardShader->vertexShaderSource, forwardShader->fragmentShaderSource);
         }
 
-        if (!m_pipelines[0].valid()) {
+        if (!m_forwardPrograms.pipelines[0].valid()) {
             return;
         }
         collectDraws(frame, copies);
@@ -140,7 +140,7 @@ namespace TechEngine {
 
                 const GeometryBuffers& geometry = copies.getGeometry();
                 for (const DrawBatch& batch: m_drawList.getBatches()) {
-                    m_device->bindPipeline(m_pipelines[static_cast<std::size_t>(batch.bucket)]);
+                    m_device->bindPipeline(m_forwardPrograms.pipelines[static_cast<std::size_t>(batch.bucket)]);
                     const GeometryBlock& block = geometry.getBlock(batch.block);
                     m_device->bindVertexBuffer(POSITION_BINDING, block.positionsBuffer, 0);
                     m_device->bindVertexBuffer(ATTRIBUTE_BINDING, block.attributesBuffer, 0);
@@ -169,7 +169,7 @@ namespace TechEngine {
         destroyStream(m_frameUniforms);
         destroyPassProgram(m_gridProgram, m_gridPipeline);
         destroyPassProgram(m_shapeProgram, m_shapePipeline);
-        destroyPrograms();
+        destroyPrograms(m_forwardPrograms);
         m_drawList.clear();
         m_visualizers.clear();
         m_prepared = false;
@@ -178,54 +178,56 @@ namespace TechEngine {
     }
 
     void FrameRenderer::buildPrograms(const std::string_view vertexSource, const std::string_view fragmentSource) {
-        destroyPrograms();
         const std::string vertex = std::string(SHADER_PREAMBLE) + std::string(vertexSource);
         const std::string fragment = std::string(SHADER_PREAMBLE) + std::string(fragmentSource);
         const std::string cutoutFragment = std::string(SHADER_PREAMBLE) + CUTOUT_DEFINE + std::string(fragmentSource);
         const std::string blendedFragment = std::string(SHADER_PREAMBLE) + BLENDED_DEFINE + std::string(fragmentSource);
-        const std::error_code forwardError = m_device->createProgram(ProgramDescription{vertex, fragment}, m_forwardProgram);
+        ForwardPrograms built;
+        const std::error_code forwardError = m_device->createProgram(ProgramDescription{vertex, fragment}, built.forward);
         if (forwardError) {
-            abandonPrograms("forward program", forwardError);
+            abandonPrograms("forward program", forwardError, built);
             return;
         }
-        const std::error_code cutoutError = m_device->createProgram(ProgramDescription{vertex, cutoutFragment}, m_cutoutProgram);
+        const std::error_code cutoutError = m_device->createProgram(ProgramDescription{vertex, cutoutFragment}, built.cutout);
         if (cutoutError) {
-            abandonPrograms("cut-out program", cutoutError);
+            abandonPrograms("cut-out program", cutoutError, built);
             return;
         }
-        const std::error_code blendedError = m_device->createProgram(ProgramDescription{vertex, blendedFragment}, m_blendedProgram);
+        const std::error_code blendedError = m_device->createProgram(ProgramDescription{vertex, blendedFragment}, built.blended);
         if (blendedError) {
-            abandonPrograms("blended program", blendedError);
+            abandonPrograms("blended program", blendedError, built);
             return;
         }
         for (std::size_t bucket = 0; bucket < DRAW_BUCKET_COUNT; bucket++) {
-            const PipelineDescription pipeline = describePipeline(static_cast<DrawBucket>(bucket), m_forwardProgram, m_cutoutProgram, m_blendedProgram);
-            const std::error_code pipelineError = m_device->createPipeline(pipeline, m_pipelines[bucket]);
+            const PipelineDescription pipeline = describePipeline(static_cast<DrawBucket>(bucket), built.forward, built.cutout, built.blended);
+            const std::error_code pipelineError = m_device->createPipeline(pipeline, built.pipelines[bucket]);
             if (pipelineError) {
-                abandonPrograms("pipeline", pipelineError);
+                abandonPrograms("pipeline", pipelineError, built);
                 return;
             }
         }
+        destroyPrograms(m_forwardPrograms);
+        m_forwardPrograms = built;
     }
 
-    void FrameRenderer::destroyPrograms() {
-        for (PipelineHandle& pipeline: m_pipelines) {
+    void FrameRenderer::destroyPrograms(ForwardPrograms& programs) {
+        for (PipelineHandle& pipeline: programs.pipelines) {
             if (pipeline.valid()) {
                 m_device->destroyPipeline(pipeline);
                 pipeline = {};
             }
         }
-        if (m_blendedProgram.valid()) {
-            m_device->destroyProgram(m_blendedProgram);
-            m_blendedProgram = {};
+        if (programs.blended.valid()) {
+            m_device->destroyProgram(programs.blended);
+            programs.blended = {};
         }
-        if (m_cutoutProgram.valid()) {
-            m_device->destroyProgram(m_cutoutProgram);
-            m_cutoutProgram = {};
+        if (programs.cutout.valid()) {
+            m_device->destroyProgram(programs.cutout);
+            programs.cutout = {};
         }
-        if (m_forwardProgram.valid()) {
-            m_device->destroyProgram(m_forwardProgram);
-            m_forwardProgram = {};
+        if (programs.forward.valid()) {
+            m_device->destroyProgram(programs.forward);
+            programs.forward = {};
         }
     }
 
@@ -305,9 +307,10 @@ namespace TechEngine {
         stream.capacity = 0;
     }
 
-    void FrameRenderer::abandonPrograms(const char* step, const std::error_code& error) {
-        TE_LOGGER_ERROR("Failed to create the forward pass's {0}, so it draws nothing until a shader upload rebuilds it: {1}", step, error.message());
-        destroyPrograms();
+    void FrameRenderer::abandonPrograms(const char* step, const std::error_code& error, ForwardPrograms& built) {
+        const char* outcome = m_forwardPrograms.pipelines[0].valid() ? "keeps its previous programs" : "draws nothing until a shader upload rebuilds it";
+        TE_LOGGER_ERROR("Failed to create the forward pass's {0}, so it {1}: {2}", step, outcome, error.message());
+        destroyPrograms(built);
     }
 
     void FrameRenderer::drawShapes(const FrameView& frame, const std::span<const Entity> selection) {
@@ -332,21 +335,27 @@ namespace TechEngine {
     }
 
     void FrameRenderer::buildPassProgram(const std::string_view vertexSource, const std::string_view fragmentSource, PipelineDescription description, const char* pass, ProgramHandle& program, PipelineHandle& pipeline) {
-        destroyPassProgram(program, pipeline);
         const std::string vertex = std::string(SHADER_PREAMBLE) + std::string(vertexSource);
         const std::string fragment = std::string(SHADER_PREAMBLE) + std::string(fragmentSource);
-        const std::error_code programError = m_device->createProgram(ProgramDescription{vertex, fragment}, program);
+        ProgramHandle builtProgram;
+        PipelineHandle builtPipeline;
+        const char* outcome = pipeline.valid() ? "keeps its previous program" : "draws nothing until a shader upload rebuilds it";
+        const std::error_code programError = m_device->createProgram(ProgramDescription{vertex, fragment}, builtProgram);
         if (programError) {
-            TE_LOGGER_ERROR("Failed to create the {0} pass's program, so it draws nothing until a shader upload rebuilds it: {1}", pass, programError.message());
-            destroyPassProgram(program, pipeline);
+            TE_LOGGER_ERROR("Failed to create the {0} pass's program, so it {1}: {2}", pass, outcome, programError.message());
+            destroyPassProgram(builtProgram, builtPipeline);
             return;
         }
-        description.program = program;
-        const std::error_code pipelineError = m_device->createPipeline(description, pipeline);
+        description.program = builtProgram;
+        const std::error_code pipelineError = m_device->createPipeline(description, builtPipeline);
         if (pipelineError) {
-            TE_LOGGER_ERROR("Failed to create the {0} pass's pipeline, so it draws nothing until a shader upload rebuilds it: {1}", pass, pipelineError.message());
-            destroyPassProgram(program, pipeline);
+            TE_LOGGER_ERROR("Failed to create the {0} pass's pipeline, so it {1}: {2}", pass, outcome, pipelineError.message());
+            destroyPassProgram(builtProgram, builtPipeline);
+            return;
         }
+        destroyPassProgram(program, pipeline);
+        program = builtProgram;
+        pipeline = builtPipeline;
     }
 
     void FrameRenderer::destroyPassProgram(ProgramHandle& program, PipelineHandle& pipeline) {

@@ -63,6 +63,12 @@ namespace TechEngine {
             }
             ImGui::EndMenu();
         }
+        if (ImGui::BeginMenu("Tools")) {
+            if (ImGui::MenuItem("Reload shaders")) {
+                m_commands->reloadShaders();
+            }
+            ImGui::EndMenu();
+        }
         ImGui::EndMainMenuBar();
     }
 

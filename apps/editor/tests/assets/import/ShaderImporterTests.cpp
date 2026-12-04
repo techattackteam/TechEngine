@@ -473,6 +473,25 @@ TEST_CASE("a re-import keeps the id and rewrites the shader in place with the so
     CHECK(result.records[0].path == FORWARD_SHADER);
 }
 
+TEST_CASE("a re-import of a shader whose sources and includes did not change writes nothing and returns no record", "[editor][assets][shader][os]") {
+    ShaderImportFixture fixture{"shaderReimportUnchanged"};
+    fixture.scratch.writeFile("project/assets/client/Shaders/Common.glsl", "// common\n");
+    fixture.writeForward("#include \"Common.glsl\"\n// vertex\n", "#include \"Common.glsl\"\n// fragment\n");
+    ShaderImportResult imported;
+    REQUIRE(fixture.importFile(FORWARD_SOURCE, imported) == std::error_code{});
+    const std::vector<std::byte> before = fixture.readBytes(FORWARD_SHADER);
+    const std::filesystem::path file = fixture.scratch.root() / "project/assets/client/Shaders/Forward.teshader";
+    const std::filesystem::file_time_type past = std::filesystem::last_write_time(file) - std::chrono::hours(24);
+    std::filesystem::last_write_time(file, past);
+    ShaderImportResult result;
+
+    REQUIRE(fixture.reimport(FORWARD_SHADER, result) == std::error_code{});
+
+    CHECK(result.records.empty());
+    CHECK(std::filesystem::last_write_time(file) == past);
+    CHECK(fixture.readBytes(FORWARD_SHADER) == before);
+}
+
 TEST_CASE("a re-import picks up an include the source gained and drops one it lost", "[editor][assets][shader][os]") {
     ShaderImportFixture fixture{"shaderReimportIncludes"};
     fixture.scratch.writeFile("project/assets/client/Shaders/Old.glsl", "// old\n");
@@ -504,6 +523,7 @@ TEST_CASE("a re-import reads an included file's new text even when the source is
     REQUIRE(fixture.reimport(FORWARD_SHADER, result) == std::error_code{});
 
     CHECK(stageIn(fixture.readShader(FORWARD_SHADER), ShaderStage::Vertex).source == "// second\n");
+    CHECK(result.records.size() == 1);
 }
 
 TEST_CASE("a re-import of an engine shader reads its source from the engine root", "[editor][assets][shader][engine][os]") {

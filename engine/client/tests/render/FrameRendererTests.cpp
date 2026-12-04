@@ -509,6 +509,79 @@ TEST_CASE("a new upload of a forward shader rebuilds the programs from its sourc
     CHECK(liveAfter == liveBefore);
 }
 
+TEST_CASE("a forward shader reload that fails to compile or link keeps the previous programs, so the pass draws as before and leaks nothing", "[client][render][window][gpu]") {
+    FrameShaderFailure failure = FrameShaderFailure::VertexCompile;
+    SECTION("Vertex compilation fails") {
+        failure = FrameShaderFailure::VertexCompile;
+    }
+    SECTION("Fragment compilation fails") {
+        failure = FrameShaderFailure::FragmentCompile;
+    }
+    SECTION("Shader interfaces fail to link") {
+        failure = FrameShaderFailure::Link;
+    }
+
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    Image before{};
+    Image kept{};
+    Image rebuilt{};
+    std::size_t liveBefore = 0;
+    std::size_t liveAfterFailure = 0;
+    std::size_t liveAfterRebuild = 0;
+    const Mesh cube = makeInwardCube(ResourceId{});
+    const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
+    RendererShaders shaders;
+    const bool shadersRead = readRendererShaders(shaders);
+    REQUIRE(shadersRead);
+    Shader blue = shaders.forward;
+    for (TechEngine::ShaderStageSource& stage: blue.stages) {
+        if (stage.stage == TechEngine::ShaderStage::Fragment) {
+            stage.source = std::string(BLUE_FRAGMENT_SOURCE);
+        }
+    }
+    const ForwardRun run = runForward("Shader reload failure test", [&](TechEngine::RenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+        const std::vector<ResourceUploadRecord> records{
+            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
+            uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
+        };
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(records, FIRST_FRAME, finished);
+
+        const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
+        FramePacket packet;
+        FrameView view;
+        fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
+        drawOnce(renderer, view, copies, target, full);
+        device.readTexture(color, before);
+        liveBefore = device.getLiveObjectCount();
+
+        copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(blue, 3)}, FIRST_FRAME + 1, finished);
+        {
+            const FrameShaderFailureScope failureScope{failure};
+            drawOnce(renderer, view, copies, target, full);
+        }
+        device.readTexture(color, kept);
+        liveAfterFailure = device.getLiveObjectCount();
+
+        copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(blue, 4)}, FIRST_FRAME + 2, finished);
+        drawOnce(renderer, view, copies, target, full);
+        device.readTexture(color, rebuilt);
+        liveAfterRebuild = device.getLiveObjectCount();
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
+    CHECK(countPixels(before, 0, 255, 0) == total);
+    CHECK(countPixels(kept, 0, 255, 0) == total);
+    CHECK(liveAfterFailure == liveBefore);
+    CHECK(countPixels(rebuilt, 0, 0, 255) == total);
+    CHECK(liveAfterRebuild == liveBefore);
+}
+
 TEST_CASE("the forward pass draws base color times its factor through the main camera, and only clears without one", "[client][render][window][gpu]") {
     const TechEngineTests::WindowTerminateGuard scope;
     REQUIRE(TechEngine::Window::initialize() == std::error_code{});
@@ -870,6 +943,59 @@ TEST_CASE("a grid shader that fails to compile builds no grid pass and leaks not
     CHECK(countPixels(failed, 255, 0, 0) == total);
     CHECK(liveAfterFailure == liveBeforeBuild);
     CHECK(countPixels(rebuilt, 255, 0, 0) < total);
+}
+
+TEST_CASE("a grid shader reload that fails to compile keeps the previous grid pass, so the view draws it as before", "[client][render][window][gpu][grid]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    Image before{};
+    Image kept{};
+    std::size_t liveBefore = 0;
+    std::size_t liveAfterFailure = 0;
+    RendererShaders shaders;
+    const bool shadersRead = readRendererShaders(shaders);
+    REQUIRE(shadersRead);
+    const ForwardRun run = runForward(
+        "Grid reload failure test",
+        [&](TechEngine::RenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+            std::vector<TechEngine::FinishedUpload> finished;
+            copies.apply(std::vector<ResourceUploadRecord>{settingsUpload(shaders, 1), gridShaderUpload(shaders.grid, 2)}, FIRST_FRAME, finished);
+
+            FramePacket packet;
+            FrameView view;
+            view.packet = &packet;
+            view.clearColor = RED_CLEAR;
+            view.hasCamera = true;
+            view.camera.world = lookingDownFrom(5.0f);
+            view.camera.settings.verticalFieldOfView = 90.0f;
+            view.camera.settings.nearPlane = 0.1f;
+            view.camera.settings.farPlane = GRID_TEST_FAR_PLANE;
+            const TechEngine::ViewDraw gridView{target, TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, &view.camera, false, true};
+
+            renderer.prepare(view, copies);
+            renderer.draw(view, copies, gridView);
+            device.readTexture(color, before);
+            liveBefore = device.getLiveObjectCount();
+
+            copies.apply(std::vector<ResourceUploadRecord>{gridShaderUpload(shaders.grid, 3)}, FIRST_FRAME + 1, finished);
+            {
+                const FrameShaderFailureScope failureScope{FrameShaderFailure::FragmentCompile};
+                renderer.prepare(view, copies);
+            }
+            renderer.draw(view, copies, gridView);
+            device.readTexture(color, kept);
+            liveAfterFailure = device.getLiveObjectCount();
+        },
+        false);
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
+    CHECK(countPixels(before, 255, 0, 0) < total);
+    CHECK(kept == before);
+    CHECK(liveAfterFailure == liveBefore);
 }
 
 TEST_CASE("a view whose record asks for shapes draws the packet's visualizers, the selected ones brighter, and a view that does not only clears", "[client][render][window][gpu][visualizers]") {
