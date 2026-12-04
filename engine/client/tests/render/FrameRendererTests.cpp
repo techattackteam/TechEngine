@@ -1,5 +1,6 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/client/render/FramePacket.hpp>
+#include <TechEngine/core/light/PointLight.hpp>
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
 #include <TechEngine/core/renderer/RendererSettings.hpp>
@@ -7,6 +8,7 @@
 #include <TechEngine/core/resources/ResourceHandle.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/resources/ResourceUploadRecord.hpp>
+#include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/core/shader/Shader.hpp>
 #include <TechEngine/platform/window/Window.hpp>
 #include <TechEngine/testing/WindowTerminateGuard.hpp>
@@ -868,4 +870,50 @@ TEST_CASE("a grid shader that fails to compile builds no grid pass and leaks not
     CHECK(countPixels(failed, 255, 0, 0) == total);
     CHECK(liveAfterFailure == liveBeforeBuild);
     CHECK(countPixels(rebuilt, 255, 0, 0) < total);
+}
+
+TEST_CASE("a view whose record asks for shapes draws the packet's visualizers, the selected ones brighter, and a view that does not only clears", "[client][render][window][gpu][visualizers]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    Image withShapes{};
+    Image withSelection{};
+    Image withoutShapes{};
+    const TechEngine::Entity light{3, 0};
+    const ForwardRun run = runForward("Visualizer test", [&](TechEngine::RenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+        FramePacket packet;
+        TechEngine::PacketLight<TechEngine::PointLight> point;
+        point.entity = light;
+        point.world = glm::translate(Mat4(1.0f), Vec3{0.0f, 0.0f, -5.0f});
+        point.light.range = 2.0f;
+        packet.pointLights.push_back(point);
+        FrameView view;
+        view.packet = &packet;
+        view.clearColor = RED_CLEAR;
+        view.hasCamera = true;
+        view.camera.settings.verticalFieldOfView = 90.0f;
+        view.camera.settings.nearPlane = 0.1f;
+        view.camera.settings.farPlane = 10.0f;
+        const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
+        const std::vector<TechEngine::Entity> selection{light};
+
+        renderer.prepare(view, copies);
+        renderer.draw(view, copies, TechEngine::ViewDraw{target, full, &view.camera, true, false});
+        device.readTexture(color, withShapes);
+        renderer.draw(view, copies, TechEngine::ViewDraw{target, full, &view.camera, true, false, selection});
+        device.readTexture(color, withSelection);
+        renderer.draw(view, copies, TechEngine::ViewDraw{target, full, &view.camera, false, false, selection});
+        device.readTexture(color, withoutShapes);
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
+    const std::size_t plainLines = total - countPixels(withShapes, 255, 0, 0);
+    CHECK(plainLines > 0);
+    CHECK(total - countPixels(withSelection, 255, 0, 0) == plainLines);
+    const bool selectionChangedColour = withSelection != withShapes;
+    CHECK(selectionChangedColour);
+    CHECK(countPixels(withoutShapes, 255, 0, 0) == total);
 }

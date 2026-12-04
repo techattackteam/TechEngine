@@ -20,7 +20,7 @@ namespace TechEngine {
     public:
         ViewPanel(std::string name, std::uint64_t token);
 
-        ViewRequest describe(bool visible) const;
+        ViewRequest describe(const EditorSnapshot& snapshot, bool visible) const;
 
     protected:
         void onDraw(const EditorSnapshot& snapshot) override;
@@ -32,6 +32,6 @@ namespace TechEngine {
         // Runs while the image is the last item, and not at all on a frame with no image to drop on.
         virtual void acceptDrop(const EditorSnapshot& snapshot);
 
-        virtual void describeView(ViewRequest& request) const = 0;
+        virtual void describeView(const EditorSnapshot& snapshot, ViewRequest& request) const = 0;
     };
 }

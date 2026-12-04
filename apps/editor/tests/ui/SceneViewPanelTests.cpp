@@ -90,7 +90,7 @@ struct HeadlessImGui {
     }
 
     ViewRequest describe() const {
-        return panel.describe(true);
+        return panel.describe(snapshot, true);
     }
 };
 
@@ -117,11 +117,27 @@ TEST_CASE("the scene view's record asks for the shape pass and the grid, and the
     const TechEngine::GameViewPanel gameView;
 
     const ViewRequest scene = imgui.describe();
-    const ViewRequest game = gameView.describe(true);
+    const ViewRequest game = gameView.describe(imgui.snapshot, true);
     CHECK(scene.drawShapes);
     CHECK(scene.drawGrid);
     CHECK_FALSE(game.drawShapes);
     CHECK_FALSE(game.drawGrid);
+}
+
+TEST_CASE("the scene view's record carries the whole selection for its visualizers, and the game view's carries none", "[editor][ui]") {
+    HeadlessImGui imgui;
+    const TechEngine::GameViewPanel gameView;
+    CHECK(imgui.describe().selection.empty());
+
+    imgui.snapshot.active = Entity{4, 1};
+    imgui.snapshot.selection = {Entity{2, 0}, Entity{4, 1}, Entity{9, 3}};
+    const ViewRequest scene = imgui.describe();
+    const ViewRequest game = gameView.describe(imgui.snapshot, true);
+    CHECK(scene.selection == imgui.snapshot.selection);
+    CHECK(game.selection.empty());
+
+    imgui.snapshot.selection.clear();
+    CHECK(imgui.describe().selection.empty());
 }
 
 TEST_CASE("dragging with the right mouse button turns the scene view's camera in place", "[editor][ui]") {

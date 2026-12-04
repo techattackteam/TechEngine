@@ -8,6 +8,6 @@ namespace TechEngine {
         GameViewPanel();
 
     protected:
-        void describeView(ViewRequest& request) const override;
+        void describeView(const EditorSnapshot& snapshot, ViewRequest& request) const override;
     };
 }

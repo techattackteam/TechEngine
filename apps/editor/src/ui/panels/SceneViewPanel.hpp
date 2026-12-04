@@ -31,7 +31,7 @@ namespace TechEngine {
     protected:
         void updateCamera(const EditorSnapshot& snapshot, const ImVec2& imageSize, bool imageHovered) override;
 
-        void describeView(ViewRequest& request) const override;
+        void describeView(const EditorSnapshot& snapshot, ViewRequest& request) const override;
 
         void acceptDrop(const EditorSnapshot& snapshot) override;
 
