@@ -23,6 +23,7 @@ techengine_app(editor
           src/edit/assets/ImportSkyCommand.cpp
           src/edit/assets/PreviewDeleteCommand.cpp
           src/edit/assets/RefreshAssetsCommand.cpp
+          src/edit/assets/ReloadShadersCommand.cpp
           src/edit/camera/FlyCamera.cpp
           src/edit/console/ConsoleHistory.cpp
           src/edit/console/ConsoleLog.cpp
@@ -79,6 +80,7 @@ techengine_app(editor
           src/edit/assets/ImportSkyCommand.hpp
           src/edit/assets/PreviewDeleteCommand.hpp
           src/edit/assets/RefreshAssetsCommand.hpp
+          src/edit/assets/ReloadShadersCommand.hpp
           src/edit/camera/FlyCamera.hpp
           src/edit/console/ConsoleHistory.hpp
           src/edit/console/ConsoleLog.hpp
@@ -140,6 +142,7 @@ techengine_app(editor
           tests/edit/assets/ImportSkyCommandTests.cpp
           tests/edit/assets/PreviewDeleteCommandTests.cpp
           tests/edit/assets/RefreshAssetsCommandTests.cpp
+          tests/edit/assets/ReloadShadersCommandTests.cpp
           tests/edit/camera/FlyCameraTests.cpp
           tests/edit/console/ConsoleHistoryTests.cpp
           tests/edit/console/ConsoleLogTests.cpp

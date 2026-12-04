@@ -28,6 +28,13 @@ namespace TechEngine {
         std::size_t capacity = 0;
     };
 
+    struct ForwardPrograms {
+        ProgramHandle forward;
+        ProgramHandle cutout;
+        ProgramHandle blended;
+        std::array<PipelineHandle, DRAW_BUCKET_COUNT> pipelines{};
+    };
+
     struct ViewDraw {
         RenderTargetHandle target;
         RenderExtent extent;
@@ -41,10 +48,7 @@ namespace TechEngine {
     class FrameRenderer {
     private:
         RenderDevice* m_device = nullptr;
-        ProgramHandle m_forwardProgram;
-        ProgramHandle m_cutoutProgram;
-        ProgramHandle m_blendedProgram;
-        std::array<PipelineHandle, DRAW_BUCKET_COUNT> m_pipelines{};
+        ForwardPrograms m_forwardPrograms;
         DrawList m_drawList;
         FrameStreamBuffer m_frameUniforms;
         FrameStreamBuffer m_instanceWorlds;
@@ -88,18 +92,19 @@ namespace TechEngine {
 
         void destroyStream(FrameStreamBuffer& stream);
 
+        // A failure logs and keeps the previous programs, or leaves none when there were none.
         void buildPrograms(std::string_view vertexSource, std::string_view fragmentSource);
 
-        void destroyPrograms();
+        void destroyPrograms(ForwardPrograms& programs);
 
-        void abandonPrograms(const char* step, const std::error_code& error);
+        void abandonPrograms(const char* step, const std::error_code& error, ForwardPrograms& built);
 
         void drawShapes(const FrameView& frame, std::span<const Entity> selection);
 
         void drawGrid();
 
-        // For a pass with one program and one pipeline. A failure logs and leaves neither, so the pass draws nothing until
-        // the next shader upload, and the other passes keep theirs.
+        // For a pass with one program and one pipeline. A failure logs and keeps the pass's previous program and pipeline, or
+        // leaves neither when there were none, and the other passes keep theirs.
         void buildPassProgram(std::string_view vertexSource, std::string_view fragmentSource, PipelineDescription description, const char* pass, ProgramHandle& program, PipelineHandle& pipeline);
 
         void destroyPassProgram(ProgramHandle& program, PipelineHandle& pipeline);

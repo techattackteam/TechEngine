@@ -40,6 +40,8 @@ namespace TechEngine {
 
         std::error_code importFile(const ShaderImportRequest& request, ShaderImportResult& out) const;
 
+        // Writes the shader only when a stage's flattened text or includes changed, so an include's edit counts. `out` holds
+        // the shader's record only when it was rewritten.
         std::error_code reimport(std::string_view assetPath, ShaderImportResult& out) const;
 
         // Creates a shader for each set of stage sources under `folder` that no shader in `shaderPaths` names. A .glsl with no

@@ -145,6 +145,9 @@ namespace TechEngine {
 
         shader.id = original.id;
         shader.importBlock = original.importBlock;
+        if (shader == original) {
+            return {};
+        }
         bytes.clear();
         shader.write(bytes);
 
