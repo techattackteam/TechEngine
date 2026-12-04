@@ -5,6 +5,7 @@
 #include <TechEngine/core/resources/ResourceUploadRecord.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
+#include <TechEngine/core/scene/SceneAsset.hpp>
 #include <TechEngine/core/shader/Shader.hpp>
 #include <TechEngine/platform/files/FileAccess.hpp>
 #include <TechEngine/platform/files/MountTable.hpp>
@@ -12,6 +13,7 @@
 
 #include <assets/import/ShaderImporter.hpp>
 #include <assets/index/AssetIndex.hpp>
+#include <assets/index/AssetTestFiles.hpp>
 #include <assets/index/LooseSource.hpp>
 #include <edit/assets/ReloadShadersCommand.hpp>
 #include <edit/session/EditSession.hpp>
@@ -36,6 +38,7 @@ using TechEngine::ShaderStage;
 using TechEngineTests::ScratchDirectory;
 
 static constexpr std::uint64_t FIRST_RELOAD_TEST_ID = 0x5A00;
+static constexpr ResourceId RELOAD_SCENE_ID{0x5C00};
 static constexpr std::string_view RELOAD_ASSETS_ROOT = "project://assets";
 static constexpr std::string_view RELOAD_SHADERS_FOLDER = "assets/client/shaders";
 
@@ -174,6 +177,8 @@ TEST_CASE("reload shaders reloads only the shaders whose sources or includes cha
     env.scratch.writeFile(std::string(RELOAD_SHADERS_FOLDER) + "/Common.glsl", "// common, first\n");
     const ResourceId forward = env.importShader("Forward", "#include \"Common.glsl\"\n// vertex\n", "// fragment\n");
     const ResourceId grid = env.importShader("Grid", "// grid vertex\n", "// grid fragment\n");
+    const std::vector<std::byte> sceneBytes = TechEngineTests::assetBytes(TechEngine::SCENE_KIND, RELOAD_SCENE_ID, "scene");
+    TechEngineTests::writeBytes(env.scratch, "assets/common/Reload.tescene", sceneBytes);
     env.buildIndex();
     const ResourceHandle<Shader> forwardHandle = env.load(forward);
     const ResourceHandle<Shader> gridHandle = env.load(grid);
@@ -187,10 +192,40 @@ TEST_CASE("reload shaders reloads only the shaders whose sources or includes cha
     CHECK(env.loadedStage(forwardHandle, ShaderStage::Vertex) == "// common, second\n// vertex\n");
     CHECK(env.loadedStage(gridHandle, ShaderStage::Vertex) == "// grid vertex\n");
     CHECK(std::filesystem::last_write_time(env.shaderFile("Grid")) == gridWritten);
+    std::vector<std::byte> sceneAfter;
+    REQUIRE(env.files.read("project://assets/common/Reload.tescene", sceneAfter) == std::error_code{});
+    CHECK(sceneAfter == sceneBytes);
 
     const std::vector<ResourceUploadRecord> uploads = env.takeAndFinishUploads();
     REQUIRE(uploads.size() == 1);
     CHECK(uploads[0].slot == forwardHandle.slot());
+}
+
+TEST_CASE("a shader whose re-import fails keeps its previous version, and the other shaders still reload", "[editor][edit][shader][reload][os]") {
+    ReloadShadersScratch env{"reloadShadersReimportFails"};
+    env.scratch.writeFile(std::string(RELOAD_SHADERS_FOLDER) + "/Common.glsl", "// common\n");
+    const ResourceId forward = env.importShader("Forward", "#include \"Common.glsl\"\n// vertex\n", "// fragment\n");
+    const ResourceId grid = env.importShader("Grid", "// grid vertex\n", "// grid fragment, first\n");
+    env.buildIndex();
+    const ResourceHandle<Shader> forwardHandle = env.load(forward);
+    const ResourceHandle<Shader> gridHandle = env.load(grid);
+    env.takeAndFinishUploads();
+    std::vector<std::byte> forwardBefore;
+    REQUIRE(env.files.read("project://" + std::string(RELOAD_SHADERS_FOLDER) + "/Forward.teshader", forwardBefore) == std::error_code{});
+
+    std::filesystem::remove(env.scratch.root() / RELOAD_SHADERS_FOLDER / "Common.glsl");
+    env.writeStages("Grid", "// grid vertex\n", "// grid fragment, second\n");
+    env.apply();
+
+    std::vector<std::byte> forwardAfter;
+    REQUIRE(env.files.read("project://" + std::string(RELOAD_SHADERS_FOLDER) + "/Forward.teshader", forwardAfter) == std::error_code{});
+    CHECK(forwardAfter == forwardBefore);
+    CHECK(env.loadedStage(forwardHandle, ShaderStage::Vertex) == "// common\n// vertex\n");
+    CHECK(env.loadedStage(gridHandle, ShaderStage::Fragment) == "// grid fragment, second\n");
+
+    const std::vector<ResourceUploadRecord> uploads = env.takeAndFinishUploads();
+    REQUIRE(uploads.size() == 1);
+    CHECK(uploads[0].slot == gridHandle.slot());
 }
 
 TEST_CASE("reload shaders with no source changed writes no shader and sends no upload", "[editor][edit][shader][reload][os]") {
