@@ -4,6 +4,7 @@
 #include <TechEngine/core/scene/ComponentTypeId.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 
+#include <ui/TransformSpace.hpp>
 #include <ui/panels/Panel.hpp>
 #include <ui/widgets/TextEditField.hpp>
 
@@ -25,6 +26,7 @@ namespace TechEngine {
     class InspectorPanel final : public Panel {
     private:
         EditorCommands* m_commands = nullptr;
+        const TransformSpace* m_transformSpace = nullptr;
         float m_labelWidth = 0.0f;
         TextEditField m_nameField;
         std::vector<Entity> m_nameEntities;
@@ -33,14 +35,14 @@ namespace TechEngine {
         // Euler angles are kept across frames, because decomposing the quaternion each frame can flip
         // them while a drag moves through them.
         Entity m_eulerEntity;
+        TransformSpace m_eulerSpace = TransformSpace::Local;
         Vec3 m_euler = Vec3(0.0f);
         Quat m_eulerRotation = Quat(1.0f, 0.0f, 0.0f, 0.0f);
         bool m_rotationPending = false;
-        bool m_worldMode = false;
         std::vector<std::size_t> m_assetChoices;
 
     public:
-        explicit InspectorPanel(EditorCommands& commands);
+        InspectorPanel(EditorCommands& commands, const TransformSpace& transformSpace);
 
     protected:
         void onDraw(const EditorSnapshot& snapshot) override;
@@ -55,8 +57,6 @@ namespace TechEngine {
         void drawComponentMenu(const EditorSnapshot& snapshot, const ComponentRow& component, float rightX);
 
         void drawTransform(const EditorSnapshot& snapshot, const ComponentRow& component);
-
-        void drawModeToggle();
 
         void drawMeshRenderer(const EditorSnapshot& snapshot, const ComponentRow& component);
 
@@ -74,7 +74,7 @@ namespace TechEngine {
 
         void drawAddMenu(const EditorSnapshot& snapshot);
 
-        void syncEuler(Entity entity, const Quat& rotation);
+        void syncEuler(Entity entity, TransformSpace space, const Quat& rotation);
 
         bool isSentRotation(const Quat& rotation) const;
 

@@ -35,7 +35,8 @@ struct HeadlessImGui {
     ImGuiContext* previous = nullptr;
     ImGuiContext* context = nullptr;
     PanelAppProbe app;
-    SceneViewPanel panel{app.commands};
+    TechEngine::TransformSpace transformSpace = TechEngine::TransformSpace::Local;
+    SceneViewPanel panel{app.commands, transformSpace};
     EditorSnapshot snapshot;
     bool otherWindowFocused = false;
 

@@ -69,6 +69,8 @@ namespace TechEngine {
 
         bool setWorld(const TransformValues& values);
 
+        bool setWorld(const Mat4& world);
+
         static Quat fromEulerDegrees(const Vec3& angles);
 
         static Vec3 toEulerDegrees(const Quat& rotation);

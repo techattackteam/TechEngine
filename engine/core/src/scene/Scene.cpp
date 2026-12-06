@@ -240,6 +240,10 @@ namespace TechEngine {
     }
 
     bool Scene::fromWorldToLocal(const Entity entity, const TransformValues& world, TransformValues& local) const {
+        return fromWorldToLocal(entity, transformMatrix(world), local);
+    }
+
+    bool Scene::fromWorldToLocal(const Entity entity, const Mat4& world, TransformValues& local) const {
         if (!hasComponent<Transform>(entity)) {
             return false;
         }
@@ -252,7 +256,7 @@ namespace TechEngine {
         if (!std::isfinite(determinant) || determinant == 0.0f) {
             return false;
         }
-        return decomposeLocalMatrix(glm::inverse(parentWorld) * transformMatrix(world), local);
+        return decomposeLocalMatrix(glm::inverse(parentWorld) * world, local);
     }
 
     void Scene::propagateTransforms() {

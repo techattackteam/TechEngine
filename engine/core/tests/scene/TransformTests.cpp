@@ -10,6 +10,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <cmath>
 #include <numbers>
@@ -314,6 +315,38 @@ TEST_CASE("world edits after an ancestor write use current transforms and update
     REQUIRE(scene.getComponent<TechEngine::Transform>(child).setWorld(values(TechEngine::Vec3(24.0f, 0.0f, 0.0f))));
     requireVectorNear(scene.getComponent<TechEngine::Transform>(child).getLocal().position, TechEngine::Vec3(4.0f, 0.0f, 0.0f));
     requireVectorNear(scene.getComponent<TechEngine::Transform>(leaf).getWorld().position, TechEngine::Vec3(27.0f, 0.0f, 0.0f));
+}
+
+TEST_CASE("a world matrix write under a turned and scaled parent sets the local values that put the entity there", "[core][scene][transform]") {
+    TechEngine::ComponentRegistry registry;
+    TechEngineTests::registerBuiltInSceneComponents(registry);
+    TechEngine::Scene scene(registry);
+    const TechEngine::Entity parent = scene.createEntity();
+    const TechEngine::Entity child = scene.createEntity();
+    REQUIRE(scene.setParent(child, parent));
+    REQUIRE(scene.getComponent<TechEngine::Transform>(parent).setLocal(values(TechEngine::Vec3(10.0f, 0.0f, 0.0f), rotationAroundZ(90.0f), TechEngine::Vec3(2.0f))));
+    const TechEngine::Mat4 world = scene.getComponent<TechEngine::Transform>(parent).getWorldMatrix() * glm::translate(TechEngine::Mat4(1.0f), TechEngine::Vec3(3.0f, 0.0f, 0.0f));
+
+    REQUIRE(scene.getComponent<TechEngine::Transform>(child).setWorld(world));
+
+    const TechEngine::Transform& transform = scene.getComponent<TechEngine::Transform>(child);
+    requireVectorNear(transform.getLocal().position, TechEngine::Vec3(3.0f, 0.0f, 0.0f));
+    requireVectorNear(transform.getLocal().scale, TechEngine::Vec3(1.0f));
+    requireMatrixNear(transform.getWorldMatrix(), world);
+}
+
+TEST_CASE("a world matrix write with a zero-length axis is refused and keeps the local transform", "[core][scene][transform]") {
+    TechEngine::ComponentRegistry registry;
+    TechEngineTests::registerBuiltInSceneComponents(registry);
+    TechEngine::Scene scene(registry);
+    const TechEngine::Entity entity = scene.createEntity();
+    REQUIRE(scene.getComponent<TechEngine::Transform>(entity).setLocal(values(TechEngine::Vec3(1.0f, 2.0f, 3.0f))));
+    const TechEngine::Mat4 flat = glm::scale(TechEngine::Mat4(1.0f), TechEngine::Vec3(0.0f, 1.0f, 1.0f));
+
+    REQUIRE_FALSE(scene.getComponent<TechEngine::Transform>(entity).setWorld(flat));
+
+    requireVectorNear(scene.getComponent<TechEngine::Transform>(entity).getLocal().position, TechEngine::Vec3(1.0f, 2.0f, 3.0f));
+    requireVectorNear(scene.getComponent<TechEngine::Transform>(entity).getLocal().scale, TechEngine::Vec3(1.0f));
 }
 
 TEST_CASE("propagation composes parent rotation and scale", "[core][scene][transform]") {

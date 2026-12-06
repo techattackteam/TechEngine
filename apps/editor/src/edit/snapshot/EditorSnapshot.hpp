@@ -51,6 +51,8 @@ namespace TechEngine {
         Vec3 position = Vec3(0.0f);
         Quat rotation = Quat(1.0f, 0.0f, 0.0f, 0.0f);
         Vec3 scale = Vec3(1.0f);
+        // The values above drop a world transform's shear, and this keeps it.
+        Mat4 matrix = Mat4(1.0f);
         std::array<bool, 3> positionMixed{};
         std::array<bool, 3> rotationAxesMixed{};
         std::array<bool, 3> scaleMixed{};

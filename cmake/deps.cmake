@@ -38,8 +38,9 @@ FetchContent_Declare(glfw
   GIT_SHALLOW    TRUE)
 
 # --- editor UI --------------------------------------------------------------
-# Neither repo is a CMake project, so the library is built here, and only the editor links it.
-# imgui_club has no tags, so it pins a full commit, and a commit pin cannot be a shallow clone.
+# None of these repos is a CMake project, so the libraries are built here, and only the editor links them.
+# imgui_club has no tags, so it pins a full commit, and a commit pin cannot be a shallow clone. ImGuizmo's
+# newest tag, 1.83, is from 2021 and predates this ImGui, so it pins a master commit too.
 FetchContent_Declare(imgui
   GIT_REPOSITORY https://github.com/ocornut/imgui.git
   GIT_TAG        v1.93.0-docking
@@ -47,6 +48,10 @@ FetchContent_Declare(imgui
 FetchContent_Declare(imgui_club
   GIT_REPOSITORY https://github.com/ocornut/imgui_club.git
   GIT_TAG        b083116866e05e0d4bccb2c7f28d94a76ee4965e)
+FetchContent_Declare(imguizmo
+  GIT_REPOSITORY https://github.com/CedricGuillemet/ImGuizmo.git
+  GIT_TAG        5b473bc30438dc128520b90b688745bca85c4a91
+  SOURCE_SUBDIR  no-cmake-project)
 
 # --- config serialization (header-only) -------------------------------------
 FetchContent_Declare(tomlplusplus
@@ -81,7 +86,7 @@ FetchContent_Declare(Jolt
   GIT_SHALLOW    TRUE
   SOURCE_SUBDIR  Build)
 
-FetchContent_MakeAvailable(glm spdlog glfw imgui imgui_club tomlplusplus Jolt)
+FetchContent_MakeAvailable(glm spdlog glfw imgui imgui_club imguizmo tomlplusplus Jolt)
 
 # Jolt precompiles Jolt.h for all 138 of its TUs, and ccache refuses every PCH build and use
 # under its default sloppiness, so Jolt recompiled in full on every CI run. Without the PCH
@@ -112,6 +117,11 @@ target_include_directories(TechEngineImGui SYSTEM PUBLIC
   ${imgui_SOURCE_DIR}/backends
   ${imgui_club_SOURCE_DIR}/imgui_threaded_rendering)
 target_link_libraries(TechEngineImGui PRIVATE glfw ${CMAKE_DL_LIBS})
+
+add_library(TechEngineImGuizmo STATIC ${imguizmo_SOURCE_DIR}/src/ImGuizmo.cpp)
+add_library(TechEngine::imguizmo ALIAS TechEngineImGuizmo)
+target_include_directories(TechEngineImGuizmo SYSTEM PUBLIC ${imguizmo_SOURCE_DIR}/src)
+target_link_libraries(TechEngineImGuizmo PUBLIC TechEngine::imgui)
 
 # --- model import (editor only) ---------------------------------------------
 # Three assimp defaults reach past its own targets, so they are off: a GLOBAL ccache launcher

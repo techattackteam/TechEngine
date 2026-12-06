@@ -14,6 +14,7 @@
 #include <edit/assets/RefreshAssetsCommand.hpp>
 #include <edit/assets/ReloadShadersCommand.hpp>
 #include <edit/project/SaveSceneCommand.hpp>
+#include <edit/scene/GizmoEditCommand.hpp>
 #include <edit/scene/HierarchyCommands.hpp>
 #include <edit/scene/InspectorCommands.hpp>
 #include <edit/scene/PlaceModelCommand.hpp>
@@ -61,6 +62,10 @@ namespace TechEngine {
 
     void EditorCommands::setWorldAxis(std::vector<Entity> entities, const Entity active, const Quat activeRotation, const TransformPart part, const std::uint32_t axis, const float value) {
         submit(std::make_unique<SetWorldAxisCommand>(*m_session, std::move(entities), active, activeRotation, part, axis, value));
+    }
+
+    void EditorCommands::gizmoEdit(std::vector<Entity> entities, const Entity active, const Mat4& world, const std::uint64_t gesture) {
+        submit(std::make_unique<GizmoEditCommand>(*m_session, std::move(entities), active, world, gesture));
     }
 
     void EditorCommands::addComponent(std::vector<Entity> entities, const ComponentTypeId component) {

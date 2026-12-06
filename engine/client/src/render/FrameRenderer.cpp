@@ -405,7 +405,6 @@ namespace TechEngine {
 
     Mat4 FrameRenderer::getViewProjection(const PacketCamera& camera, const RenderExtent& extent) {
         const float aspect = static_cast<float>(extent.width) / static_cast<float>(extent.height);
-        const Mat4 projection = glm::perspective(glm::radians(camera.settings.verticalFieldOfView), aspect, camera.settings.nearPlane, camera.settings.farPlane);
-        return projection * glm::inverse(camera.world);
+        return camera.settings.getProjection(aspect) * glm::inverse(camera.world);
     }
 }

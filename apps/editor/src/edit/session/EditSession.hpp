@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace TechEngine {
@@ -38,6 +39,9 @@ namespace TechEngine {
         // Set only while the live scene is the one in this file, so a save never overwrites a file the editor did not load.
         SceneFile m_sceneFile;
         std::vector<EditRecord> m_records;
+        // The gesture of the last record kept with one, and the entities it holds a record for.
+        std::uint64_t m_gesture = 0;
+        std::unordered_set<Entity> m_gestureEntities;
         std::uint64_t m_editRevision = 0;
         std::uint64_t m_savedRevision = 0;
         DeletePreview m_deletePreview;
@@ -70,7 +74,9 @@ namespace TechEngine {
 
         bool getSceneFile(SceneFile& out) const;
 
-        void record(EditRecord record);
+        // A gesture of 0 keeps every record. Otherwise only an entity's first record in the gesture is kept, so a drag of
+        // many frames leaves each entity one record: its value from before the drag.
+        void record(EditRecord record, std::uint64_t gesture = 0);
 
         std::span<const EditRecord> getRecords() const;
 
