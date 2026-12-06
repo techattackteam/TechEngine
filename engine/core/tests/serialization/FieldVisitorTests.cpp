@@ -253,13 +253,13 @@ TEST_CASE("the read-only kinds hand over the value they hold", "[core][serializa
 }
 
 TEST_CASE("the read-only kinds are passed by value, so no field visitor can change them", "[core][serialization]") {
-    STATIC_REQUIRE(std::same_as<decltype(&FieldVisitor::visitStringId), void (FieldVisitor::*)(std::string_view, StringId)>);
-    STATIC_REQUIRE(std::same_as<decltype(&FieldVisitor::visitEntity), void (FieldVisitor::*)(std::string_view, Entity)>);
-    STATIC_REQUIRE(std::same_as<decltype(&FieldVisitor::visitBulk), void (FieldVisitor::*)(std::string_view, std::size_t)>);
+    STATIC_REQUIRE(std::same_as<decltype(&FieldVisitor::visitStringId), void (FieldVisitor::*)(std::string_view, StringId, const FieldLabels&)>);
+    STATIC_REQUIRE(std::same_as<decltype(&FieldVisitor::visitEntity), void (FieldVisitor::*)(std::string_view, Entity, const FieldLabels&)>);
+    STATIC_REQUIRE(std::same_as<decltype(&FieldVisitor::visitBulk), void (FieldVisitor::*)(std::string_view, std::size_t, const FieldLabels&)>);
 }
 
 TEST_CASE("an asset field is passed by reference with its type tag, so a field visitor can set it", "[core][serialization]") {
-    STATIC_REQUIRE(std::same_as<decltype(&FieldVisitor::visitAsset), void (FieldVisitor::*)(std::string_view, StringId, ResourceId&, ResourceSlotId&)>);
+    STATIC_REQUIRE(std::same_as<decltype(&FieldVisitor::visitAsset), void (FieldVisitor::*)(std::string_view, StringId, ResourceId&, ResourceSlotId&, const FieldLabels&)>);
 }
 
 TEST_CASE("an asset field hands over its id and the tag its type was registered under", "[core][serialization]") {
