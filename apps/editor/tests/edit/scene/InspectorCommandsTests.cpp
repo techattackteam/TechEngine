@@ -86,6 +86,7 @@ using TechEngineTests::SAMPLE_INT8_FIELD;
 using TechEngineTests::SAMPLE_LABEL_FIELD;
 using TechEngineTests::SAMPLE_LAYER_FIELD;
 using TechEngineTests::SAMPLE_TARGET_FIELD;
+using TechEngineTests::SAMPLE_TINT_FIELD;
 using TechEngineTests::SAMPLE_UINT16_FIELD;
 using TechEngineTests::SAMPLE_UINT32_FIELD;
 using TechEngineTests::SAMPLE_UINT64_FIELD;
@@ -199,6 +200,7 @@ TEST_CASE("set field writes every editable kind, including the fields after the 
         {SAMPLE_UINT32_FIELD, FieldValue{std::numeric_limits<std::uint32_t>::max()}, FieldValue{std::uint32_t{32}}},
         {SAMPLE_INT64_FIELD, FieldValue{std::numeric_limits<std::int64_t>::min()}, FieldValue{std::int64_t{-64}}},
         {SAMPLE_UINT64_FIELD, FieldValue{std::numeric_limits<std::uint64_t>::max()}, FieldValue{std::uint64_t{64}}},
+        {SAMPLE_TINT_FIELD, FieldValue{Vec3(0.1f, 0.2f, 0.3f)}, FieldValue{Vec3(1.0f, 0.5f, 0.25f)}},
     };
 
     for (const FieldEdit& fieldEdit: edits) {
@@ -218,6 +220,7 @@ TEST_CASE("set field writes every editable kind, including the fields after the 
     CHECK(sample.uint32Field == std::numeric_limits<std::uint32_t>::max());
     CHECK(sample.int64Field == std::numeric_limits<std::int64_t>::min());
     CHECK(sample.uint64Field == std::numeric_limits<std::uint64_t>::max());
+    CHECK(sample.tint == Vec3(0.1f, 0.2f, 0.3f));
 
     const std::span<const EditRecord> records = edit.session.getRecords();
     REQUIRE(records.size() == edits.size());

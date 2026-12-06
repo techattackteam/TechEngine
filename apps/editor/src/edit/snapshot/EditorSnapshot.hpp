@@ -5,6 +5,7 @@
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/ComponentTypeId.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
+#include <TechEngine/core/serialization/FieldLabels.hpp>
 
 #include <assets/index/AssetIndex.hpp>
 #include <edit/assets/DeletePreview.hpp>
@@ -30,8 +31,14 @@ namespace TechEngine {
     struct FieldRow {
         std::uint32_t index = 0;
         std::string name;
+        std::string label;
+        // Empty when the field has none.
+        std::string tooltip;
         FieldKind kind = FieldKind::Bool;
         FieldValue value;
+        // displayName and tooltip are always empty here: they point into the visit, so the collector copies them into
+        // label and tooltip.
+        FieldLabels labels;
         // Set only on an Asset row.
         StringId assetType;
         bool mixed = false;

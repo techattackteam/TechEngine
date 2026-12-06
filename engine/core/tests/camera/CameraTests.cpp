@@ -4,9 +4,11 @@
 #include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 #include <TechEngine/core/scene/SceneAsset.hpp>
+#include <TechEngine/core/serialization/FieldLabels.hpp>
 #include <TechEngine/testing/LogCapture.hpp>
 
 #include <scene/SceneTestRegistry.hpp>
+#include <serialization/FieldRecorder.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -19,9 +21,12 @@
 using TechEngine::Camera;
 using TechEngine::ComponentRegistry;
 using TechEngine::Entity;
+using TechEngine::FieldLabels;
 using TechEngine::ResourceId;
 using TechEngine::Scene;
 using TechEngine::SceneAsset;
+using TechEngineTests::FieldRecorder;
+using TechEngineTests::RecordedField;
 
 static constexpr ResourceId CAMERA_SCENE_ID{0x5EC0FFEE0000CA01};
 static constexpr const char* NO_CAMERA_WARNING = "No entity has a Camera with main set";
@@ -332,4 +337,42 @@ TEST_CASE("a camera's projection puts its near plane at depth -1 and its field o
     CHECK(nearTopRight.z / nearTopRight.w == Catch::Approx(-1.0f));
     const TechEngine::Vec4 farCentre = projection * TechEngine::Vec4(0.0f, 0.0f, -100.0f, 1.0f);
     CHECK(farCentre.z / farCentre.w == Catch::Approx(1.0f));
+}
+
+TEST_CASE("a camera's labels keep its field of view inside a half turn and its near plane above zero", "[core][camera][labels]") {
+    Camera camera;
+    FieldRecorder recorder;
+
+    visit(recorder, camera);
+
+    REQUIRE(recorder.fields.size() == 5);
+    REQUIRE(recorder.recordedLabels.size() == 5);
+    CHECK(recorder.fields[0] == RecordedField{"verticalFieldOfView", "float"});
+    const FieldLabels& fieldOfView = recorder.recordedLabels[0];
+    CHECK(fieldOfView.min > 0.0f);
+    CHECK(fieldOfView.max < 180.0f);
+    CHECK(fieldOfView.min < fieldOfView.max);
+
+    CHECK(recorder.fields[1] == RecordedField{"nearPlane", "float"});
+    const FieldLabels& nearPlane = recorder.recordedLabels[1];
+    CHECK(nearPlane.min > 0.0f);
+    CHECK(nearPlane.min < nearPlane.max);
+
+    CHECK(recorder.fields[2] == RecordedField{"farPlane", "float"});
+    const FieldLabels& farPlane = recorder.recordedLabels[2];
+    CHECK(farPlane.min > 0.0f);
+    CHECK(farPlane.max > nearPlane.max);
+
+    CHECK(recorder.fields[3] == RecordedField{"exposure", "float"});
+    CHECK(recorder.recordedLabels[3].min < recorder.recordedLabels[3].max);
+
+    for (std::size_t i = 0; i < recorder.fields.size(); i++) {
+        INFO(recorder.fields[i].name);
+        CHECK_FALSE(recorder.recordedLabels[i].tooltip.empty());
+    }
+
+    CHECK(camera.verticalFieldOfView >= fieldOfView.min);
+    CHECK(camera.verticalFieldOfView <= fieldOfView.max);
+    CHECK(camera.nearPlane >= nearPlane.min);
+    CHECK(camera.farPlane <= farPlane.max);
 }

@@ -89,6 +89,7 @@ techengine_module(core
           include/TechEngine/core/scene/components/Name.hpp
           include/TechEngine/core/scene/components/Transform.hpp
           include/TechEngine/core/serialization/BlobHeader.hpp
+          include/TechEngine/core/serialization/FieldLabels.hpp
           include/TechEngine/core/serialization/FieldVisitor.hpp
           include/TechEngine/core/serialization/ReadError.hpp
           include/TechEngine/core/serialization/Reader.hpp

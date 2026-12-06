@@ -10,7 +10,7 @@
 namespace TechEngine {
     struct HeldDrag {
         ImGuiID id = 0;
-        std::array<std::byte, 8> value{};
+        std::array<std::byte, std::max(sizeof(double), sizeof(Vec3))> value{};
     };
 
     static HeldDrag g_heldDrag;
@@ -26,20 +26,35 @@ namespace TechEngine {
         ImVec4(0.15f, 0.35f, 0.85f, 1.0f),
     };
 
-    bool dragScalar(const char* label, const ImGuiDataType type, void* value, const float speed, const char* format) {
-        const std::size_t size = ImGui::DataTypeGetInfo(type)->Size;
-        const ImGuiID id = ImGui::GetID(label);
+    static void takeHeldValue(const ImGuiID id, void* value, const std::size_t size) {
         if (g_heldDrag.id == id) {
             std::memcpy(value, g_heldDrag.value.data(), size);
         }
+    }
 
-        const bool changed = ImGui::DragScalar(label, type, value, speed, nullptr, nullptr, format);
+    static void holdActiveValue(const ImGuiID id, const void* value, const std::size_t size) {
         if (ImGui::IsItemActive()) {
             g_heldDrag.id = id;
             std::memcpy(g_heldDrag.value.data(), value, size);
         } else if (g_heldDrag.id == id) {
             g_heldDrag.id = 0;
         }
+    }
+
+    bool dragScalar(const char* label, const ImGuiDataType type, void* value, const float speed, const void* min, const void* max, const char* format) {
+        const std::size_t size = ImGui::DataTypeGetInfo(type)->Size;
+        const ImGuiID id = ImGui::GetID(label);
+        takeHeldValue(id, value, size);
+        const bool changed = ImGui::DragScalar(label, type, value, speed, min, max, format, ImGuiSliderFlags_ClampOnInput);
+        holdActiveValue(id, value, size);
+        return changed;
+    }
+
+    bool colorEdit3(const char* label, Vec3& value) {
+        const ImGuiID id = ImGui::GetID(label);
+        takeHeldValue(id, &value, sizeof(Vec3));
+        const bool changed = ImGui::ColorEdit3(label, &value.x, ImGuiColorEditFlags_Float);
+        holdActiveValue(id, &value, sizeof(Vec3));
         return changed;
     }
 
@@ -71,7 +86,7 @@ namespace TechEngine {
             ImGui::SameLine(0.0f, 0.0f);
             ImGui::SetNextItemWidth(dragWidth);
             ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, mixedAxes[axis]);
-            const bool dragged = dragScalar("##drag", ImGuiDataType_Float, &values[component], VEC3_DRAG_SPEED, VEC3_FORMAT);
+            const bool dragged = dragScalar("##drag", ImGuiDataType_Float, &values[component], VEC3_DRAG_SPEED, nullptr, nullptr, VEC3_FORMAT);
             ImGui::PopItemFlag();
             changedAxes[axis] = changedAxes[axis] || dragged;
             changed = changed || changedAxes[axis];

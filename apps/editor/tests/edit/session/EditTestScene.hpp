@@ -1,5 +1,6 @@
 #pragma once
 
+#include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/base/stringid/StringId.hpp>
 #include <TechEngine/core/resources/AssetRef.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
@@ -49,13 +50,14 @@ namespace TechEngineTests {
         std::uint32_t uint32Field = 32;
         std::int64_t int64Field = -64;
         std::uint64_t uint64Field = 64;
+        TechEngine::Vec3 tint = TechEngine::Vec3(1.0f, 0.5f, 0.25f);
 
         template<typename Archive>
         friend void visit(Archive& archive, InspectedSample& value) {
             archive.field("enabled", value.enabled);
-            archive.field("count", value.count);
+            archive.field("count", value.count, {.min = 0.0f, .max = 10.0f, .speed = 0.5f});
             archive.field("layer", value.layer);
-            archive.field("weight", value.weight);
+            archive.field("weight", value.weight, {.displayName = "Mass (kg)", .tooltip = "Kilograms."});
             archive.field("label", value.label);
             archive.field("group", value.group);
             archive.field("target", value.target);
@@ -68,6 +70,7 @@ namespace TechEngineTests {
             archive.field("uint32Field", value.uint32Field);
             archive.field("int64Field", value.int64Field);
             archive.field("uint64Field", value.uint64Field);
+            archive.field("tint", value.tint, {.color = true});
         }
     };
 
@@ -87,7 +90,8 @@ namespace TechEngineTests {
     inline constexpr std::uint32_t SAMPLE_UINT32_FIELD = 13;
     inline constexpr std::uint32_t SAMPLE_INT64_FIELD = 14;
     inline constexpr std::uint32_t SAMPLE_UINT64_FIELD = 15;
-    inline constexpr std::uint32_t SAMPLE_FIELD_COUNT = 16;
+    inline constexpr std::uint32_t SAMPLE_TINT_FIELD = 16;
+    inline constexpr std::uint32_t SAMPLE_FIELD_COUNT = 17;
 
     inline constexpr std::uint32_t TRANSFORM_POSITION_X_FIELD = 0;
     inline constexpr std::uint32_t TRANSFORM_POSITION_Y_FIELD = 1;

@@ -56,6 +56,7 @@ using TechEngineTests::SAMPLE_INT8_FIELD;
 using TechEngineTests::SAMPLE_LABEL_FIELD;
 using TechEngineTests::SAMPLE_LAYER_FIELD;
 using TechEngineTests::SAMPLE_TARGET_FIELD;
+using TechEngineTests::SAMPLE_TINT_FIELD;
 using TechEngineTests::SAMPLE_UINT16_FIELD;
 using TechEngineTests::SAMPLE_UINT32_FIELD;
 using TechEngineTests::SAMPLE_UINT64_FIELD;
@@ -463,6 +464,7 @@ TEST_CASE("each field row holds its kind and the value the inspector shows", "[e
     checkField(row, SAMPLE_UINT32_FIELD, "uint32Field", FieldKind::UInt32, FieldValue{std::uint32_t{32}});
     checkField(row, SAMPLE_INT64_FIELD, "int64Field", FieldKind::Int64, FieldValue{std::int64_t{-64}});
     checkField(row, SAMPLE_UINT64_FIELD, "uint64Field", FieldKind::UInt64, FieldValue{std::uint64_t{64}});
+    checkField(row, SAMPLE_TINT_FIELD, "tint", FieldKind::Vec3, FieldValue{Vec3(1.0f, 0.5f, 0.25f)});
 }
 
 TEST_CASE("a selected Camera is published as five editable fields in visit order", "[editor][edit]") {
@@ -491,7 +493,7 @@ TEST_CASE("a selected Camera is published as five editable fields in visit order
     checkField(row, 4, "main", FieldKind::Bool, FieldValue{true});
 }
 
-TEST_CASE("a selected SpotLight is published as seven editable fields in visit order", "[editor][edit]") {
+TEST_CASE("a selected SpotLight is published as five editable fields in visit order, its colour as one", "[editor][edit]") {
     TechEngine::ComponentRegistry registry;
     registry.registerComponent<TechEngine::Hierarchy>(TechEngine::Hierarchy::tag);
     registry.registerComponent<Transform>(Transform::tag);
@@ -509,14 +511,55 @@ TEST_CASE("a selected SpotLight is published as seven editable fields in visit o
     const ComponentRow& row = componentRowFor(snapshot, TechEngine::componentTypeId<TechEngine::SpotLight>());
     CHECK(row.tag == TechEngine::SpotLight::tag);
     CHECK(row.removable);
-    REQUIRE(row.fields.size() == 7);
-    checkField(row, 0, "color.r", FieldKind::Float, FieldValue{1.0f});
-    checkField(row, 1, "color.g", FieldKind::Float, FieldValue{1.0f});
-    checkField(row, 2, "color.b", FieldKind::Float, FieldValue{1.0f});
-    checkField(row, 3, "luminousPower", FieldKind::Float, FieldValue{800.0f});
-    checkField(row, 4, "range", FieldKind::Float, FieldValue{10.0f});
-    checkField(row, 5, "innerConeAngle", FieldKind::Float, FieldValue{0.0f});
-    checkField(row, 6, "outerConeAngle", FieldKind::Float, FieldValue{45.0f});
+    REQUIRE(row.fields.size() == 5);
+    checkField(row, 0, "color", FieldKind::Vec3, FieldValue{Vec3(1.0f)});
+    checkField(row, 1, "luminousPower", FieldKind::Float, FieldValue{800.0f});
+    checkField(row, 2, "range", FieldKind::Float, FieldValue{10.0f});
+    checkField(row, 3, "innerConeAngle", FieldKind::Float, FieldValue{0.0f});
+    checkField(row, 4, "outerConeAngle", FieldKind::Float, FieldValue{45.0f});
+    CHECK(row.fields[0].labels.color);
+}
+
+TEST_CASE("a field row is labelled by its display name, or else by its name in words", "[editor][edit][labels]") {
+    EditTestScene edit;
+    const Entity entity = edit.createNamed("Holder");
+    edit.scene.addComponent<InspectedSample>(entity);
+    edit.selectOnly(entity);
+
+    const EditorSnapshot snapshot = edit.snapshot();
+
+    const ComponentRow& sample = componentRowFor(snapshot, TechEngine::componentTypeId<InspectedSample>());
+    REQUIRE(sample.fields.size() == SAMPLE_FIELD_COUNT);
+    CHECK(sample.fields[SAMPLE_WEIGHT_FIELD].label == "Mass (kg)");
+    CHECK(sample.fields[SAMPLE_WEIGHT_FIELD].name == "weight");
+    CHECK(sample.fields[SAMPLE_ENABLED_FIELD].label == "Enabled");
+    CHECK(sample.fields[SAMPLE_FLOAT_FIELD].label == "Float Field");
+    CHECK(sample.fields[SAMPLE_UINT64_FIELD].label == "Uint64 Field");
+
+    const ComponentRow& transform = componentRowFor(snapshot, TechEngine::componentTypeId<Transform>());
+    CHECK(transform.fields[0].name == "position.x");
+    CHECK(transform.fields[0].label == "Position X");
+}
+
+TEST_CASE("a field row carries its field's labels, but never a pointer into the visit", "[editor][edit][labels]") {
+    EditTestScene edit;
+    const Entity entity = edit.createNamed("Holder");
+    edit.scene.addComponent<InspectedSample>(entity);
+    edit.selectOnly(entity);
+
+    const EditorSnapshot snapshot = edit.snapshot();
+
+    const ComponentRow& row = componentRowFor(snapshot, TechEngine::componentTypeId<InspectedSample>());
+    const FieldRow& count = row.fields[SAMPLE_COUNT_FIELD];
+    CHECK(count.labels.min == 0.0f);
+    CHECK(count.labels.max == 10.0f);
+    CHECK(count.labels.speed == 0.5f);
+    CHECK_FALSE(count.labels.color);
+    CHECK(row.fields[SAMPLE_TINT_FIELD].labels.color);
+    for (const FieldRow& field: row.fields) {
+        CHECK(field.labels.displayName.empty());
+        CHECK(field.labels.tooltip.empty());
+    }
 }
 
 TEST_CASE("an Entity field with no live target is published with an empty name", "[editor][edit]") {
@@ -731,5 +774,21 @@ TEST_CASE("the snapshot publishes the active entity's world values and marks a w
         edit.select({}, Entity());
 
         CHECK(edit.snapshot().world.position == Vec3(0.0f));
+    }
+}
+
+TEST_CASE("a field row carries its tooltip as its own copy, and a field without one has an empty tooltip", "[editor][edit][labels]") {
+    EditTestScene edit;
+    const Entity entity = edit.createNamed("Holder");
+    edit.scene.addComponent<InspectedSample>(entity);
+    edit.selectOnly(entity);
+
+    const EditorSnapshot snapshot = edit.snapshot();
+
+    const ComponentRow& row = componentRowFor(snapshot, TechEngine::componentTypeId<InspectedSample>());
+    REQUIRE(row.fields.size() == SAMPLE_FIELD_COUNT);
+    for (const FieldRow& field: row.fields) {
+        INFO(field.name);
+        CHECK(field.tooltip == (field.index == SAMPLE_WEIGHT_FIELD ? "Kilograms." : ""));
     }
 }

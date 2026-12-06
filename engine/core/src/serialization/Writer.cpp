@@ -56,6 +56,12 @@ namespace TechEngine {
         appendRaw(&value, sizeof(value));
     }
 
+    static_assert(sizeof(Vec3) == 3 * sizeof(float), "A Vec3 is stored as three floats; a padded glm layout would change the scene format");
+
+    void Writer::write(const Vec3& value) {
+        appendRaw(&value, sizeof(value));
+    }
+
     void Writer::write(const std::string_view value) {
         if (!TE_ENSURE(value.size() <= BLOB_MAX_COUNT, "String of {0} bytes exceeds the u32 length prefix; writing an empty string", value.size())) {
             write(static_cast<std::uint32_t>(0));

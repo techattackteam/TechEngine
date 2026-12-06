@@ -1,3 +1,6 @@
+#include <TechEngine/core/light/DirectionalLight.hpp>
+#include <TechEngine/core/light/PointLight.hpp>
+#include <TechEngine/core/light/SpotLight.hpp>
 #include <TechEngine/core/mesh/MeshRenderer.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/components/Transform.hpp>
@@ -22,6 +25,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -47,6 +51,19 @@ namespace TechEngine {
     static constexpr std::size_t MESH_RENDERER_MESH_FIELD = 0;
     static constexpr std::size_t MESH_RENDERER_FIRST_SLOT_FIELD = 1;
     static constexpr std::size_t MESH_RENDERER_SLOT_FIELD_COUNT = 2;
+
+    // A float outside T's range would make the conversion undefined, so the bound saturates at T's limits first.
+    template<typename T>
+    static T toRangeBound(const float bound) {
+        const double widened = bound;
+        if (widened <= static_cast<double>(std::numeric_limits<T>::lowest())) {
+            return std::numeric_limits<T>::lowest();
+        }
+        if (widened >= static_cast<double>(std::numeric_limits<T>::max())) {
+            return std::numeric_limits<T>::max();
+        }
+        return static_cast<T>(widened);
+    }
 
     template<typename T>
     static ImGuiDataType toImGuiDataType() {
@@ -75,6 +92,13 @@ namespace TechEngine {
     }
 
     InspectorPanel::InspectorPanel(EditorCommands& commands, const TransformSpace& transformSpace) : Panel("Inspector"), m_commands(&commands), m_transformSpace(&transformSpace) {
+        m_drawers = {
+            {Transform::tag, "Transform", &InspectorPanel::drawTransform},
+            {MeshRenderer::tag, "Mesh/Mesh Renderer", &InspectorPanel::drawMeshRenderer},
+            {DirectionalLight::tag, "Light/Directional Light", &InspectorPanel::drawFields},
+            {PointLight::tag, "Light/Point Light", &InspectorPanel::drawFields},
+            {SpotLight::tag, "Light/Spot Light", &InspectorPanel::drawFields},
+        };
     }
 
     void InspectorPanel::onDraw(const EditorSnapshot& snapshot) {
@@ -101,7 +125,7 @@ namespace TechEngine {
         }
         for (const ComponentRow& component: snapshot.components) {
             for (const FieldRow& field: component.fields) {
-                width = std::max(width, ImGui::CalcTextSize(field.name.c_str()).x);
+                width = std::max(width, ImGui::CalcTextSize(field.label.c_str()).x);
             }
         }
         // The table already pads every cell, so the column needs only the text.
@@ -130,6 +154,11 @@ namespace TechEngine {
         ImGui::Separator();
     }
 
+    const InspectorPanel::ComponentDrawer* InspectorPanel::findDrawer(const std::string_view tag) const {
+        const auto drawer = std::ranges::find(m_drawers, tag, &ComponentDrawer::tag);
+        return drawer != m_drawers.end() ? &*drawer : nullptr;
+    }
+
     void InspectorPanel::drawComponent(const EditorSnapshot& snapshot, const ComponentRow& component) {
         ImGui::PushID(component.tag.c_str());
         const float rightX = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
@@ -143,10 +172,9 @@ namespace TechEngine {
 
         if (open) {
             if (beginPropertyTable("##properties", m_labelWidth)) {
-                if (component.type == componentTypeId<Transform>()) {
-                    drawTransform(snapshot, component);
-                } else if (component.type == componentTypeId<MeshRenderer>()) {
-                    drawMeshRenderer(snapshot, component);
+                const ComponentDrawer* drawer = findDrawer(component.tag);
+                if (drawer != nullptr) {
+                    (this->*drawer->draw)(snapshot, component);
                 } else {
                     drawFields(snapshot, component);
                 }
@@ -280,7 +308,7 @@ namespace TechEngine {
 
     void InspectorPanel::drawField(const EditorSnapshot& snapshot, const ComponentTypeId component, const FieldRow& field) {
         ImGui::PushID(static_cast<int>(field.index));
-        propertyRow(field.name.c_str());
+        propertyRow(field.label.c_str(), field.tooltip.c_str());
         ImGui::SetNextItemWidth(-FLT_MIN);
         ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, field.mixed);
 
@@ -308,8 +336,12 @@ namespace TechEngine {
                     [&](auto value) {
                         using T = decltype(value);
                         if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
-                            const float speed = std::is_floating_point_v<T> ? FLOAT_DRAG_SPEED : INTEGER_DRAG_SPEED;
-                            if (dragScalar("##value", toImGuiDataType<T>(), &value, speed)) {
+                            const float defaultSpeed = std::is_floating_point_v<T> ? FLOAT_DRAG_SPEED : INTEGER_DRAG_SPEED;
+                            const float speed = field.labels.speed > 0.0f ? field.labels.speed : defaultSpeed;
+                            const bool ranged = field.labels.min < field.labels.max;
+                            const T rangeMin = toRangeBound<T>(field.labels.min);
+                            const T rangeMax = toRangeBound<T>(field.labels.max);
+                            if (dragScalar("##value", toImGuiDataType<T>(), &value, speed, ranged ? &rangeMin : nullptr, ranged ? &rangeMax : nullptr)) {
                                 m_commands->setField(snapshot.selection, component, field.index, FieldValue{value});
                             }
                         }
@@ -317,6 +349,9 @@ namespace TechEngine {
                     field.value);
                 break;
             }
+            case FieldKind::Vec3:
+                drawVec3Field(snapshot, component, field);
+                break;
             case FieldKind::String: {
                 const std::string* text = std::get_if<std::string>(&field.value);
                 if (text == nullptr) {
@@ -341,6 +376,23 @@ namespace TechEngine {
         }
         ImGui::PopItemFlag();
         ImGui::PopID();
+    }
+
+    void InspectorPanel::drawVec3Field(const EditorSnapshot& snapshot, const ComponentTypeId component, const FieldRow& field) {
+        const Vec3* shown = std::get_if<Vec3>(&field.value);
+        Vec3 value = shown != nullptr ? *shown : Vec3(0.0f);
+        bool changed = false;
+        if (field.labels.color) {
+            changed = colorEdit3("##value", value);
+        } else {
+            const std::array<bool, 3> mixedAxes = {field.mixed, field.mixed, field.mixed};
+            std::array<bool, 3> changedAxes{};
+            changed = drawVec3Control("##value", value, 0.0f, mixedAxes, changedAxes);
+        }
+        // The row has one mixed flag, not one per axis, so an edit sends all three axes to every selected entity.
+        if (changed) {
+            m_commands->setField(snapshot.selection, component, field.index, FieldValue{value});
+        }
     }
 
     void InspectorPanel::drawAssetPicker(const EditorSnapshot& snapshot, const ComponentTypeId component, const FieldRow& field) {
@@ -433,19 +485,72 @@ namespace TechEngine {
             ImGui::OpenPopup(ADD_COMPONENT_MENU);
         }
         ImGui::EndDisabled();
+        const bool rightClickedBelow = !snapshot.addable.empty() && ImGui::IsWindowHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && ImGui::GetMousePos().y > ImGui::GetItemRectMax().y;
+        if (rightClickedBelow) {
+            ImGui::OpenPopup(ADD_COMPONENT_MENU);
+        }
 
         if (!ImGui::BeginPopup(ADD_COMPONENT_MENU)) {
             return;
         }
-        for (const ComponentChoice& choice: snapshot.addable) {
-            ImGui::PushID(choice.tag.c_str());
-            const std::string name(getDisplayName(choice.tag));
-            if (ImGui::MenuItem(name.c_str())) {
-                m_commands->addComponent(snapshot.selection, choice.type);
+        for (std::size_t i = 0; i < snapshot.addable.size(); i++) {
+            const ComponentChoice& choice = snapshot.addable[i];
+            const std::string_view menuPath = getMenuPath(choice);
+            const std::string_view group = getMenuGroup(menuPath);
+            if (group.empty()) {
+                drawAddMenuItem(snapshot, choice, menuPath);
+                continue;
             }
-            ImGui::PopID();
+            if (hasEarlierMenuGroup(snapshot, i, group)) {
+                continue;
+            }
+
+            const std::string groupName(group);
+            if (!ImGui::BeginMenu(groupName.c_str())) {
+                continue;
+            }
+            for (std::size_t j = i; j < snapshot.addable.size(); j++) {
+                const std::string_view memberPath = getMenuPath(snapshot.addable[j]);
+                if (getMenuGroup(memberPath) == group) {
+                    drawAddMenuItem(snapshot, snapshot.addable[j], getMenuItemName(memberPath));
+                }
+            }
+            ImGui::EndMenu();
         }
         ImGui::EndPopup();
+    }
+
+    void InspectorPanel::drawAddMenuItem(const EditorSnapshot& snapshot, const ComponentChoice& choice, const std::string_view itemName) {
+        ImGui::PushID(choice.tag.c_str());
+        const std::string name(itemName);
+        if (ImGui::MenuItem(name.c_str())) {
+            m_commands->addComponent(snapshot.selection, choice.type);
+        }
+        ImGui::PopID();
+    }
+
+    bool InspectorPanel::hasEarlierMenuGroup(const EditorSnapshot& snapshot, const std::size_t index, const std::string_view group) const {
+        for (std::size_t i = 0; i < index; i++) {
+            if (getMenuGroup(getMenuPath(snapshot.addable[i])) == group) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    std::string_view InspectorPanel::getMenuPath(const ComponentChoice& choice) const {
+        const ComponentDrawer* drawer = findDrawer(choice.tag);
+        return drawer != nullptr ? drawer->menuPath : getDisplayName(choice.tag);
+    }
+
+    std::string_view InspectorPanel::getMenuGroup(const std::string_view menuPath) {
+        const std::size_t separator = menuPath.find('/');
+        return separator != std::string_view::npos ? menuPath.substr(0, separator) : std::string_view();
+    }
+
+    std::string_view InspectorPanel::getMenuItemName(const std::string_view menuPath) {
+        const std::size_t separator = menuPath.find('/');
+        return separator != std::string_view::npos ? menuPath.substr(separator + 1) : menuPath;
     }
 
     void InspectorPanel::syncEuler(const Entity entity, const TransformSpace space, const Quat& rotation) {
