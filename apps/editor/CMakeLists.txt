@@ -32,6 +32,7 @@ techengine_app(editor
           src/edit/fields/FieldValue.cpp
           src/edit/project/ExportCommand.cpp
           src/edit/project/SaveSceneCommand.cpp
+          src/edit/scene/GizmoEditCommand.cpp
           src/edit/scene/HierarchyCommands.cpp
           src/edit/scene/InspectorCommands.cpp
           src/edit/scene/MaterialSlotRebuild.cpp
@@ -89,6 +90,7 @@ techengine_app(editor
           src/edit/fields/FieldValue.hpp
           src/edit/project/ExportCommand.hpp
           src/edit/project/SaveSceneCommand.hpp
+          src/edit/scene/GizmoEditCommand.hpp
           src/edit/scene/HierarchyCommands.hpp
           src/edit/scene/InspectorCommands.hpp
           src/edit/scene/MaterialSlotRebuild.hpp
@@ -103,6 +105,7 @@ techengine_app(editor
           src/ui/EditorTheme.hpp
           src/ui/ImGuiBridge.hpp
           src/ui/PanelsManager.hpp
+          src/ui/TransformSpace.hpp
           src/ui/ViewTextureSwap.hpp
           src/ui/creators/AssetCreator.hpp
           src/ui/creators/AssetCreators.hpp
@@ -119,7 +122,7 @@ techengine_app(editor
           src/ui/widgets/PropertyTable.hpp
           src/ui/widgets/TextEditField.hpp
   DEPS    clientapp app core
-  LIBS    TechEngine::imgui assimp::assimp TechEngine::mikktspace meshoptimizer TechEngine::stb TechEngine::bcdec TechEngine::bc7enc
+  LIBS    TechEngine::imgui TechEngine::imguizmo assimp::assimp TechEngine::mikktspace meshoptimizer TechEngine::stb TechEngine::bcdec TechEngine::bc7enc
   LIBS_PRIVATE TechEngine::tomlplusplus
   TESTS   tests/EditorAppTests.cpp
           tests/assets/import/AssimpTests.cpp
@@ -148,6 +151,7 @@ techengine_app(editor
           tests/edit/console/ConsoleLogTests.cpp
           tests/edit/fields/FieldValueTests.cpp
           tests/edit/project/SaveSceneCommandTests.cpp
+          tests/edit/scene/GizmoEditCommandTests.cpp
           tests/edit/scene/HierarchyCommandsTests.cpp
           tests/edit/scene/InspectorCommandsTests.cpp
           tests/edit/scene/MainCameraCommandsTests.cpp

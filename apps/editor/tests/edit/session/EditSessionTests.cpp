@@ -375,6 +375,19 @@ TEST_CASE("the selected entity's Transform is published as its ten local values 
     }
 }
 
+TEST_CASE("the snapshot carries the active entity's world matrix, shear included, for the gizmo", "[editor][edit][gizmo]") {
+    EditTestScene edit;
+    const Entity parent = edit.createNamed("Parent");
+    const Entity child = edit.createNamed("Child", parent);
+    REQUIRE(edit.scene.getComponent<Transform>(parent).setLocal({Vec3(0.0f), Quat(1.0f, 0.0f, 0.0f, 0.0f), Vec3(1.0f, 2.0f, 1.0f)}));
+    REQUIRE(edit.scene.getComponent<Transform>(child).setLocal({Vec3(1.0f, 0.0f, 0.0f), Transform::fromEulerDegrees(Vec3(0.0f, 0.0f, 45.0f)), Vec3(1.0f)}));
+    edit.selectOnly(child);
+
+    const EditorSnapshot snapshot = edit.snapshot();
+
+    CHECK(snapshot.world.matrix == edit.scene.getComponent<Transform>(child).getWorldMatrix());
+}
+
 TEST_CASE("Name and Hierarchy never appear among the selected entity's components", "[editor][edit]") {
     EditTestScene edit;
     const Entity parent = edit.createNamed("Parent");

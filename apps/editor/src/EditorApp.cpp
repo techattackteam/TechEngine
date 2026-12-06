@@ -25,6 +25,7 @@
 #include <edit/scene/MaterialSlotRebuild.hpp>
 #include <ui/EditorTheme.hpp>
 
+#include <ImGuizmo.h>
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_internal.h>
@@ -323,6 +324,9 @@ namespace TechEngine {
         ImGuiIO& io = ImGui::GetIO();
         io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
         io.IniFilename = nullptr;
+        // Otherwise a gizmo drag on a floating scene view also drags the window, because the view's image is not an item
+        // that claims the click.
+        io.ConfigWindowsMoveFromTitleBarOnly = true;
     }
 
     void EditorApp::initImGuiPlatform() {
@@ -385,6 +389,7 @@ namespace TechEngine {
         const bool hadInput = !context.InputEventsQueue.empty();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
+        ImGuizmo::BeginFrame();
         m_panels.draw(m_snapshot, canRun(), m_viewRequests);
         setCursorLocked(m_panels.wantsCursorLocked());
         setViews(m_viewRequests);

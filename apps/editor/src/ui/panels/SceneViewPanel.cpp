@@ -8,18 +8,28 @@
 #include <ui/panels/SceneViewPanel.hpp>
 #include <ui/widgets/AssetDragDrop.hpp>
 
+#include <ImGuizmo.h>
+#include <glm/gtc/type_ptr.hpp>
+#include <glm/matrix.hpp>
 #include <imgui.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace TechEngine {
     static constexpr std::uint64_t SCENE_VIEW_TOKEN = VIEW_TEXTURE_TOKEN_BIT | 1;
+    static constexpr float SNAP_MOVE_METRES = 1.0f;
+    static constexpr float SNAP_ROTATE_DEGREES = 15.0f;
+    static constexpr float SNAP_SCALE_STEP = 0.1f;
+    static constexpr float SNAP_SHIFT_MULTIPLIER = 2.0f;
+    static constexpr float SNAP_CTRL_MULTIPLIER = 0.5f;
 
-    SceneViewPanel::SceneViewPanel(EditorCommands& commands) : ViewPanel("Scene", SCENE_VIEW_TOKEN), m_commands(&commands) {
+    SceneViewPanel::SceneViewPanel(EditorCommands& commands, TransformSpace& transformSpace) : ViewPanel("Scene", SCENE_VIEW_TOKEN), m_commands(&commands), m_transformSpace(&transformSpace) {
     }
 
     void SceneViewPanel::updateCamera(const EditorSnapshot& snapshot, const ImVec2& imageSize, const bool imageHovered) {
@@ -90,14 +100,21 @@ namespace TechEngine {
         ImGui::EndDragDropTarget();
     }
 
+    void SceneViewPanel::drawOverImage(const EditorSnapshot& snapshot, const ImVec2& imageMin, const ImVec2& imageSize) {
+        readGizmoKeys();
+        drawGizmo(snapshot, imageMin, imageSize);
+        drawToolbar(imageMin);
+    }
+
     void SceneViewPanel::trackDrags(const bool imageHovered) {
-        if (!m_looking && imageHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+        const bool canStart = imageHovered && !ImGuizmo::IsUsing();
+        if (!m_looking && canStart && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
             m_looking = true;
         }
         if (m_looking && !ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
             m_looking = false;
         }
-        if (!m_panning && imageHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) {
+        if (!m_panning && canStart && ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) {
             m_panning = true;
         }
         if (m_panning && !ImGui::IsMouseDown(ImGuiMouseButton_Middle)) {
@@ -105,15 +122,137 @@ namespace TechEngine {
         }
     }
 
-    bool SceneViewPanel::findSelected(const EditorSnapshot& snapshot, Vec3& position, float& radius) {
+    void SceneViewPanel::readGizmoKeys() {
+        const ImGuiIO& io = ImGui::GetIO();
+        // As with F, any panel may have focus. A switch during a drag would hand ImGuizmo another operation than the one
+        // the drag started with.
+        if (io.WantTextInput || io.KeyCtrl || io.KeyAlt || ImGuizmo::IsUsing()) {
+            return;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_W, false)) {
+            m_gizmoOperation = ImGuizmo::TRANSLATE;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_E, false)) {
+            m_gizmoOperation = ImGuizmo::ROTATE;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_R, false)) {
+            m_gizmoOperation = ImGuizmo::SCALE;
+        }
+    }
+
+    void SceneViewPanel::drawToolbar(const ImVec2& imageMin) {
+        const ImVec2 inset = ImGui::GetStyle().ItemSpacing;
+        ImGui::SetCursorScreenPos(ImVec2(imageMin.x + inset.x, imageMin.y + inset.y));
+        if (drawToolbarButton("Move", m_gizmoOperation == ImGuizmo::TRANSLATE)) {
+            m_gizmoOperation = ImGuizmo::TRANSLATE;
+        }
+        ImGui::SameLine();
+        if (drawToolbarButton("Rotate", m_gizmoOperation == ImGuizmo::ROTATE)) {
+            m_gizmoOperation = ImGuizmo::ROTATE;
+        }
+        ImGui::SameLine();
+        if (drawToolbarButton("Scale", m_gizmoOperation == ImGuizmo::SCALE)) {
+            m_gizmoOperation = ImGuizmo::SCALE;
+        }
+        ImGui::SameLine();
+        // ImGuizmo always scales in local space, whatever this shows.
+        const bool world = *m_transformSpace == TransformSpace::World;
+        if (ImGui::Button(world ? "World" : "Local")) {
+            *m_transformSpace = world ? TransformSpace::Local : TransformSpace::World;
+        }
+        ImGui::SameLine();
+        if (drawToolbarButton("Snap", m_snapping)) {
+            m_snapping = !m_snapping;
+        }
+        ImGui::SetItemTooltip("Snaps a move to 1 m, a turn to 15 degrees and a scale to 0.1.\nHold Shift to double the step, or Ctrl to halve it.");
+    }
+
+    bool SceneViewPanel::drawToolbarButton(const char* label, const bool selected) {
+        if (selected) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+        }
+        const bool clicked = ImGui::Button(label);
+        if (selected) {
+            ImGui::PopStyleColor();
+        }
+        return clicked;
+    }
+
+    void SceneViewPanel::drawGizmo(const EditorSnapshot& snapshot, const ImVec2& imageMin, const ImVec2& imageSize) {
+        if (!hasSelectedTransform(snapshot)) {
+            return;
+        }
+
+        ImGuizmo::Enable(!m_looking && !m_panning);
+        ImGuizmo::SetOrthographic(false);
+        ImGuizmo::AllowAxisFlip(false);
+        ImGuizmo::SetDrawlist();
+        ImGuizmo::SetRect(imageMin.x, imageMin.y, imageSize.x, imageSize.y);
+
+        const Mat4 view = glm::inverse(m_camera.getWorld());
+        const Mat4 projection = m_camera.getSettings().getProjection(imageSize.x / imageSize.y);
+        prepareGizmoMatrix(snapshot);
+        const ImGuizmo::MODE mode = *m_transformSpace == TransformSpace::World ? ImGuizmo::WORLD : ImGuizmo::LOCAL;
+        const float step = getSnapStep();
+        const std::array<float, 3> snap = {step, step, step};
+        const float* snapOrNone = m_snapping ? snap.data() : nullptr;
+        const bool modified = ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(projection), m_gizmoOperation, mode, glm::value_ptr(m_gizmoMatrix), nullptr, snapOrNone);
+        trackGizmoDrag();
+        if (!modified) {
+            return;
+        }
+
+        std::vector<Entity> topmost;
+        snapshot.collectTopmost(snapshot.selection, topmost);
+        m_commands->gizmoEdit(std::move(topmost), snapshot.active, m_gizmoMatrix, m_gizmoGesture);
+    }
+
+    float SceneViewPanel::getSnapStep() const {
+        float step = SNAP_MOVE_METRES;
+        if (m_gizmoOperation == ImGuizmo::ROTATE) {
+            step = SNAP_ROTATE_DEGREES;
+        } else if (m_gizmoOperation == ImGuizmo::SCALE) {
+            step = SNAP_SCALE_STEP;
+        }
+        const ImGuiIO& io = ImGui::GetIO();
+        if (io.KeyShift) {
+            step *= SNAP_SHIFT_MULTIPLIER;
+        } else if (io.KeyCtrl) {
+            step *= SNAP_CTRL_MULTIPLIER;
+        }
+        return step;
+    }
+
+    void SceneViewPanel::prepareGizmoMatrix(const EditorSnapshot& snapshot) {
+        if (m_gizmoDragging) {
+            return;
+        }
+        m_gizmoMatrix = snapshot.world.matrix;
+    }
+
+    void SceneViewPanel::trackGizmoDrag() {
+        if (ImGuizmo::IsUsing()) {
+            if (!m_gizmoDragging) {
+                m_gizmoGesture++;
+                m_gizmoDragging = true;
+            }
+        } else {
+            m_gizmoDragging = false;
+        }
+    }
+
+    bool SceneViewPanel::hasSelectedTransform(const EditorSnapshot& snapshot) {
         if (!snapshot.active.valid()) {
             return false;
         }
         // The snapshot fills world only while the active entity's components list Transform.
-        const bool hasTransform = std::any_of(snapshot.components.begin(), snapshot.components.end(), [](const ComponentRow& component) {
+        return std::any_of(snapshot.components.begin(), snapshot.components.end(), [](const ComponentRow& component) {
             return component.type == componentTypeId<Transform>();
         });
-        if (!hasTransform) {
+    }
+
+    bool SceneViewPanel::findSelected(const EditorSnapshot& snapshot, Vec3& position, float& radius) {
+        if (!hasSelectedTransform(snapshot)) {
             return false;
         }
         position = snapshot.world.position;

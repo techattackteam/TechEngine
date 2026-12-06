@@ -1,5 +1,6 @@
 #pragma once
 
+#include <ui/TransformSpace.hpp>
 #include <ui/panels/AssetBrowserPanel.hpp>
 #include <ui/panels/ConsolePanel.hpp>
 #include <ui/panels/GameViewPanel.hpp>
@@ -22,6 +23,7 @@ namespace TechEngine {
         EditorCommands* m_commands = nullptr;
         std::function<void()> m_exportProject;
         std::function<void()> m_runProject;
+        TransformSpace m_transformSpace = TransformSpace::Local;
         HierarchyPanel m_hierarchy;
         InspectorPanel m_inspector;
         SceneViewPanel m_sceneView;

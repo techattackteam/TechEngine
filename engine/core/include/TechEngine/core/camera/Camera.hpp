@@ -1,5 +1,6 @@
 #pragma once
 
+#include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 
 #include <cstddef>
@@ -28,6 +29,8 @@ namespace TechEngine {
             archive.field("exposure", value.exposure);
             archive.field("main", value.main);
         }
+
+        Mat4 getProjection(float aspect) const;
 
         // Warns only while warnedNone is false, and clears it when a main camera is found, so the
         // caller keeps one flag per view and a scene that loses its camera again warns again.

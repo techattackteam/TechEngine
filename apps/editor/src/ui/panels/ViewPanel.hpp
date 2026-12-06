@@ -32,6 +32,10 @@ namespace TechEngine {
         // Runs while the image is the last item, and not at all on a frame with no image to drop on.
         virtual void acceptDrop(const EditorSnapshot& snapshot);
 
+        // Runs after updateCamera, so it sees the camera this frame's request carries, and not at all on a frame with no
+        // image. imageMin is the image's top-left corner in ImGui's screen pixels.
+        virtual void drawOverImage(const EditorSnapshot& snapshot, const ImVec2& imageMin, const ImVec2& imageSize);
+
         virtual void describeView(const EditorSnapshot& snapshot, ViewRequest& request) const = 0;
     };
 }

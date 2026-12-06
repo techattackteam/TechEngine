@@ -177,6 +177,8 @@ namespace TechEngine {
 
         bool fromWorldToLocal(Entity entity, const TransformValues& world, TransformValues& local) const;
 
+        bool fromWorldToLocal(Entity entity, const Mat4& world, TransformValues& local) const;
+
         void propagateTransforms();
 
         Entity getParent(Entity entity) const;

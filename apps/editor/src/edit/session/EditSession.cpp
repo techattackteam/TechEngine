@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <functional>
 #include <utility>
+#include <variant>
 
 namespace TechEngine {
     // Must match the inspector's EULER_DISPLAY_EPSILON: half of the 0.01 that "%.2f" shows, so angles that print the same are never mixed.
@@ -81,7 +82,22 @@ namespace TechEngine {
         return true;
     }
 
-    void EditSession::record(EditRecord record) {
+    void EditSession::record(EditRecord record, const std::uint64_t gesture) {
+        if (gesture != 0) {
+            if (gesture != m_gesture) {
+                m_gesture = gesture;
+                m_gestureEntities.clear();
+            }
+            const Entity entity = std::visit(
+                [](const auto& typed) {
+                    return typed.entity;
+                },
+                record);
+            const bool firstInGesture = m_gestureEntities.insert(entity).second;
+            if (!firstInGesture) {
+                return;
+            }
+        }
         m_records.push_back(std::move(record));
     }
 
@@ -197,6 +213,7 @@ namespace TechEngine {
         out.world.position = active.position;
         out.world.rotation = active.rotation;
         out.world.scale = active.scale;
+        out.world.matrix = scene.getComponent<Transform>(m_active).getWorldMatrix();
         for (const Entity entity: m_selection) {
             if (entity == m_active || !scene.contains(entity)) {
                 continue;

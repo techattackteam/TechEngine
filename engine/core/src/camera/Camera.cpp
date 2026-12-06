@@ -2,10 +2,16 @@
 #include <TechEngine/core/camera/Camera.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 
+#include <glm/gtc/matrix_transform.hpp>
+
 #include <cstddef>
 #include <vector>
 
 namespace TechEngine {
+    Mat4 Camera::getProjection(const float aspect) const {
+        return glm::perspective(glm::radians(verticalFieldOfView), aspect, nearPlane, farPlane);
+    }
+
     bool Camera::findMainCameraBelow(const Scene& scene, const Entity entity, Entity& camera) {
         if (scene.hasComponent<Camera>(entity) && scene.getComponent<Camera>(entity).main) {
             camera = entity;

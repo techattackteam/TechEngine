@@ -31,7 +31,7 @@
 namespace TechEngine {
     static constexpr const char* COMPONENT_MENU = "InspectorComponentMenu";
     static constexpr const char* ADD_COMPONENT_MENU = "InspectorAddComponentMenu";
-    static constexpr std::array<const char*, 6> FIXED_LABELS = {"Mode", "Translation", "Rotation", "Scale", "Mesh", "Materials"};
+    static constexpr std::array<const char*, 5> FIXED_LABELS = {"Translation", "Rotation", "Scale", "Mesh", "Materials"};
     // Half of the 0.01 that "%.2f" shows: anything closer to zero would print as -0.00.
     static constexpr float EULER_DISPLAY_EPSILON = 0.005f;
     // A world rotation comes back as parent times a decomposed local one, so it never matches the one sent exactly.
@@ -74,7 +74,7 @@ namespace TechEngine {
         }
     }
 
-    InspectorPanel::InspectorPanel(EditorCommands& commands) : Panel("Inspector"), m_commands(&commands) {
+    InspectorPanel::InspectorPanel(EditorCommands& commands, const TransformSpace& transformSpace) : Panel("Inspector"), m_commands(&commands), m_transformSpace(&transformSpace) {
     }
 
     void InspectorPanel::onDraw(const EditorSnapshot& snapshot) {
@@ -186,11 +186,9 @@ namespace TechEngine {
             values[i] = *value;
         }
 
-        propertyRow("Mode");
-        drawModeToggle();
-
+        const TransformSpace space = *m_transformSpace;
         TransformRow shown = snapshot.world;
-        if (!m_worldMode) {
+        if (space == TransformSpace::Local) {
             shown.position = Vec3(values[TRANSFORM_POSITION_FIELD], values[TRANSFORM_POSITION_FIELD + 1], values[TRANSFORM_POSITION_FIELD + 2]);
             shown.rotation = Quat(values[TRANSFORM_ROTATION_FIELD], values[TRANSFORM_ROTATION_FIELD + 1], values[TRANSFORM_ROTATION_FIELD + 2], values[TRANSFORM_ROTATION_FIELD + 3]);
             shown.scale = Vec3(values[TRANSFORM_SCALE_FIELD], values[TRANSFORM_SCALE_FIELD + 1], values[TRANSFORM_SCALE_FIELD + 2]);
@@ -206,7 +204,7 @@ namespace TechEngine {
             sendAxes(snapshot, TransformPart::Position, position, changedAxes);
         }
 
-        syncEuler(snapshot.active, shown.rotation);
+        syncEuler(snapshot.active, space, shown.rotation);
         Vec3 euler = m_euler;
         propertyRow("Rotation");
         if (drawVec3Control("##rotation", euler, 0.0f, shown.rotationAxesMixed, changedAxes)) {
@@ -220,22 +218,6 @@ namespace TechEngine {
         propertyRow("Scale");
         if (drawVec3Control("##scale", scale, 1.0f, shown.scaleMixed, changedAxes)) {
             sendAxes(snapshot, TransformPart::Scale, scale, changedAxes);
-        }
-    }
-
-    void InspectorPanel::drawModeToggle() {
-        bool worldMode = m_worldMode;
-        if (ImGui::RadioButton("Local", !worldMode)) {
-            worldMode = false;
-        }
-        ImGui::SameLine();
-        if (ImGui::RadioButton("World", worldMode)) {
-            worldMode = true;
-        }
-        if (worldMode != m_worldMode) {
-            m_worldMode = worldMode;
-            // The Euler cache holds the other mode's angles, so the next sync takes this mode's rotation afresh.
-            m_eulerEntity = Entity();
         }
     }
 
@@ -466,9 +448,11 @@ namespace TechEngine {
         ImGui::EndPopup();
     }
 
-    void InspectorPanel::syncEuler(const Entity entity, const Quat& rotation) {
-        if (entity != m_eulerEntity) {
+    void InspectorPanel::syncEuler(const Entity entity, const TransformSpace space, const Quat& rotation) {
+        // The cache holds one space's angles, so a switch of space takes the other space's rotation afresh.
+        if (entity != m_eulerEntity || space != m_eulerSpace) {
             m_eulerEntity = entity;
+            m_eulerSpace = space;
             m_eulerRotation = rotation;
             m_euler = roundNearZero(Transform::toEulerDegrees(rotation));
             m_rotationPending = false;
@@ -489,7 +473,7 @@ namespace TechEngine {
     }
 
     bool InspectorPanel::isSentRotation(const Quat& rotation) const {
-        if (!m_worldMode) {
+        if (m_eulerSpace == TransformSpace::Local) {
             return rotation == m_eulerRotation;
         }
         // q and -q are the same rotation.
@@ -508,7 +492,7 @@ namespace TechEngine {
                 continue;
             }
             const float value = values[static_cast<int>(axis)];
-            if (m_worldMode) {
+            if (*m_transformSpace == TransformSpace::World) {
                 m_commands->setWorldAxis(snapshot.selection, snapshot.active, m_eulerRotation, part, axis, value);
                 continue;
             }

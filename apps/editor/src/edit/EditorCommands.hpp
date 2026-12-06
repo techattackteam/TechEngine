@@ -69,6 +69,8 @@ namespace TechEngine {
 
         void setWorldAxis(std::vector<Entity> entities, Entity active, Quat activeRotation, TransformPart part, std::uint32_t axis, float value);
 
+        void gizmoEdit(std::vector<Entity> entities, Entity active, const Mat4& world, std::uint64_t gesture);
+
         void addComponent(std::vector<Entity> entities, ComponentTypeId component);
 
         void removeComponent(std::vector<Entity> entities, ComponentTypeId component);

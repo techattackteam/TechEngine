@@ -62,6 +62,15 @@ namespace TechEngine {
         return m_scene->fromWorldToLocal(m_entity, values, local) && setLocal(local);
     }
 
+    bool Transform::setWorld(const Mat4& world) {
+        if (m_scene == nullptr || !m_scene->ownsTransform(m_entity, this)) {
+            return false;
+        }
+
+        TransformValues local;
+        return m_scene->fromWorldToLocal(m_entity, world, local) && setLocal(local);
+    }
+
     void Transform::updateWorld(const Mat4& parentWorldMatrix, const TransformValues& parentWorld) {
         const Mat4 localMatrix = glm::translate(Mat4(1.0f), m_local.position) * glm::mat4_cast(m_local.rotation) * glm::scale(Mat4(1.0f), m_local.scale);
         m_worldMatrix = parentWorldMatrix * localMatrix;

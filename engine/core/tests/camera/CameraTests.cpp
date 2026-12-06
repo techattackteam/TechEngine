@@ -8,6 +8,7 @@
 
 #include <scene/SceneTestRegistry.hpp>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
@@ -315,4 +316,20 @@ TEST_CASE("a loaded scene with one main camera does not warn", "[core][camera][s
     const std::error_code readError = asset.read(bytes, loaded);
     REQUIRE(!readError);
     CHECK(logs.getMessages().empty());
+}
+
+TEST_CASE("a camera's projection puts its near plane at depth -1 and its field of view's top edge at the top of the view", "[core][camera]") {
+    Camera camera;
+    camera.verticalFieldOfView = 90.0f;
+    camera.nearPlane = 0.5f;
+    camera.farPlane = 100.0f;
+
+    const TechEngine::Mat4 projection = camera.getProjection(2.0f);
+
+    const TechEngine::Vec4 nearTopRight = projection * TechEngine::Vec4(1.0f, 0.5f, -0.5f, 1.0f);
+    CHECK(nearTopRight.x / nearTopRight.w == Catch::Approx(1.0f));
+    CHECK(nearTopRight.y / nearTopRight.w == Catch::Approx(1.0f));
+    CHECK(nearTopRight.z / nearTopRight.w == Catch::Approx(-1.0f));
+    const TechEngine::Vec4 farCentre = projection * TechEngine::Vec4(0.0f, 0.0f, -100.0f, 1.0f);
+    CHECK(farCentre.z / farCentre.w == Catch::Approx(1.0f));
 }
