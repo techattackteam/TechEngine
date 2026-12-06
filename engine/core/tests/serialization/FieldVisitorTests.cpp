@@ -1,3 +1,4 @@
+#include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/base/stringid/StringId.hpp>
 #include <TechEngine/core/jobs/JobSystem.hpp>
 #include <TechEngine/core/resources/AssetRef.hpp>
@@ -6,6 +7,7 @@
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/core/serialization/BlobHeader.hpp>
+#include <TechEngine/core/serialization/FieldLabels.hpp>
 #include <TechEngine/core/serialization/FieldVisitor.hpp>
 #include <TechEngine/core/serialization/Visit.hpp>
 
@@ -24,11 +26,13 @@
 
 using TechEngine::AssetRef;
 using TechEngine::Entity;
+using TechEngine::FieldLabels;
 using TechEngine::FieldVisitor;
 using TechEngine::ResourceHandle;
 using TechEngine::ResourceId;
 using TechEngine::ResourceSlotId;
 using TechEngine::StringId;
+using TechEngine::Vec3;
 using TechEngineTests::FieldRecorder;
 using TechEngineTests::RecordedField;
 
@@ -384,4 +388,88 @@ TEST_CASE("a write through a walked vector's field reaches the elements themselv
     }
     CHECK(list.elements[0].label == "Body");
     CHECK(list.elements[1].label == "Glass");
+}
+
+struct FieldVisitorLabelled {
+    float power = 800.0f;
+    std::uint32_t count = 3;
+    Vec3 tint = Vec3(1.0f, 0.5f, 0.25f);
+    Vec3 offset = Vec3(0.0f);
+    bool plain = false;
+
+    template<typename Archive>
+    friend void visit(Archive& archive, FieldVisitorLabelled& value) {
+        archive.field("power", value.power, {.displayName = "Power (lm)", .tooltip = "Lumens.", .min = 0.0f, .max = 1000.0f, .speed = 5.0f});
+        archive.field("count", value.count, {.min = 1.0f, .max = 8.0f});
+        archive.field("tint", value.tint, {.color = true});
+        archive.field("offset", value.offset);
+        archive.field("plain", value.plain);
+    }
+};
+
+static void checkNoLabels(const FieldLabels& labels) {
+    CHECK(labels.displayName.empty());
+    CHECK(labels.tooltip.empty());
+    CHECK(labels.min == 0.0f);
+    CHECK(labels.max == 0.0f);
+    CHECK(labels.speed == 0.0f);
+    CHECK_FALSE(labels.color);
+}
+
+TEST_CASE("a field's labels reach the field visitor with that field and no other", "[core][serialization][labels]") {
+    FieldVisitorLabelled labelled;
+    FieldRecorder recorder;
+
+    visit(recorder, labelled);
+
+    REQUIRE(recorder.recordedLabels.size() == 5);
+    const FieldLabels& power = recorder.recordedLabels[0];
+    CHECK(power.displayName == "Power (lm)");
+    CHECK(power.tooltip == "Lumens.");
+    CHECK(power.min == 0.0f);
+    CHECK(power.max == 1000.0f);
+    CHECK(power.speed == 5.0f);
+    CHECK_FALSE(power.color);
+
+    const FieldLabels& count = recorder.recordedLabels[1];
+    CHECK(count.displayName.empty());
+    CHECK(count.tooltip.empty());
+    CHECK(count.min == 1.0f);
+    CHECK(count.max == 8.0f);
+    CHECK(count.speed == 0.0f);
+
+    CHECK(recorder.recordedLabels[2].color);
+    checkNoLabels(recorder.recordedLabels[3]);
+    checkNoLabels(recorder.recordedLabels[4]);
+}
+
+TEST_CASE("a visit written before labels hands every field the empty labels", "[core][serialization][labels]") {
+    FieldVisitorSample sample;
+    FieldRecorder recorder;
+
+    visit(recorder, sample);
+
+    REQUIRE(recorder.recordedLabels.size() == recorder.fields.size());
+    for (const FieldLabels& labels: recorder.recordedLabels) {
+        checkNoLabels(labels);
+    }
+}
+
+TEST_CASE("a Vec3 is one field of its own kind, with or without the colour label", "[core][serialization][labels]") {
+    FieldVisitorLabelled labelled;
+    FieldRecorder recorder;
+
+    visit(recorder, labelled);
+
+    const std::vector<RecordedField> expected{
+        {"power", "float"},
+        {"count", "uint32"},
+        {"tint", "vec3"},
+        {"offset", "vec3"},
+        {"plain", "bool"},
+    };
+    CHECK(recorder.fields == expected);
+    REQUIRE(recorder.vec3s.size() == 2);
+    CHECK(recorder.vec3s[0] == Vec3(1.0f, 0.5f, 0.25f));
+    CHECK(recorder.vec3s[1] == Vec3(0.0f));
 }

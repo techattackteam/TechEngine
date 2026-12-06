@@ -1,10 +1,12 @@
 #pragma once
 
 #include <TechEngine/base/diagnostics/Assert.hpp>
+#include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/base/stringid/StringId.hpp>
 #include <TechEngine/core/resources/AssetRef.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/core/serialization/BlobHeader.hpp>
+#include <TechEngine/core/serialization/FieldLabels.hpp>
 #include <TechEngine/core/serialization/ReferenceVisitor.hpp>
 #include <TechEngine/core/serialization/Visit.hpp>
 
@@ -50,6 +52,8 @@ namespace TechEngine {
         void write(float value);
 
         void write(double value);
+
+        void write(const Vec3& value);
 
         void write(std::string_view value);
 
@@ -109,7 +113,7 @@ namespace TechEngine {
         }
 
         template<typename T>
-        void field(std::string_view, T& value) {
+        void field(std::string_view, T& value, const FieldLabels& = {}) {
             field(value);
         }
 

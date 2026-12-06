@@ -2,6 +2,7 @@
 
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
+#include <TechEngine/core/serialization/FieldLabels.hpp>
 
 #include <cstddef>
 #include <string_view>
@@ -23,11 +24,13 @@ namespace TechEngine {
 
         template<typename Archive>
         friend void visit(Archive& archive, Camera& value) {
-            archive.field("verticalFieldOfView", value.verticalFieldOfView);
-            archive.field("nearPlane", value.nearPlane);
-            archive.field("farPlane", value.farPlane);
-            archive.field("exposure", value.exposure);
-            archive.field("main", value.main);
+            archive.field("verticalFieldOfView", value.verticalFieldOfView, {.tooltip = "Vertical, in degrees.", .min = 1.0f, .max = 179.0f, .speed = 0.5f});
+            // A projection needs a near plane above zero and a far plane beyond it. The labels keep the first; nothing
+            // keeps the second yet.
+            archive.field("nearPlane", value.nearPlane, {.tooltip = "Metres. Nothing closer than this is drawn.", .min = 0.01f, .max = 1000.0f, .speed = 0.01f});
+            archive.field("farPlane", value.farPlane, {.tooltip = "Metres. Nothing beyond this is drawn. Keep it beyond the near plane.", .min = 0.01f, .max = 100000.0f, .speed = 10.0f});
+            archive.field("exposure", value.exposure, {.tooltip = "EV100. A higher value darkens the image; about 15 suits direct sunlight.", .min = -10.0f, .max = 20.0f, .speed = 0.1f});
+            archive.field("main", value.main, {.tooltip = "The camera the game view and the runtime look through. Turning it on turns it off on every other camera."});
         }
 
         Mat4 getProjection(float aspect) const;

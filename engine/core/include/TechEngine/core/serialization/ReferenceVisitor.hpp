@@ -4,6 +4,7 @@
 #include <TechEngine/core/resources/ResourceHandle.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
+#include <TechEngine/core/serialization/FieldLabels.hpp>
 #include <TechEngine/core/serialization/Visit.hpp>
 
 #include <concepts>
@@ -30,7 +31,7 @@ namespace TechEngine {
         }
 
         template<typename T>
-        void field(std::string_view, T& value) {
+        void field(std::string_view, T& value, const FieldLabels& = {}) {
             field(value);
         }
 

@@ -1,3 +1,4 @@
+#include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 
 #include <edit/fields/FieldValue.hpp>
@@ -32,4 +33,8 @@ TEST_CASE("bools and the widest integers are described in full", "[editor][edit]
 TEST_CASE("an asset id is described as the logs print one, in 16 hex digits", "[editor][edit]") {
     CHECK(describeFieldValue(FieldValue{TechEngine::ResourceId{0xA55E7}}) == "0x00000000000a55e7");
     CHECK(describeFieldValue(FieldValue{TechEngine::ResourceId{}}) == "0x0000000000000000");
+}
+
+TEST_CASE("a Vec3 is described as its three axes in brackets", "[editor][edit]") {
+    CHECK(describeFieldValue(FieldValue{TechEngine::Vec3(1.0f, 0.5f, 0.25f)}) == "(1, 0.5, 0.25)");
 }

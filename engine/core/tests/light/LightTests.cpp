@@ -7,24 +7,32 @@
 #include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 #include <TechEngine/core/scene/SceneAsset.hpp>
+#include <TechEngine/core/serialization/FieldLabels.hpp>
+#include <TechEngine/core/serialization/Writer.hpp>
 
 #include <scene/SceneTestRegistry.hpp>
+#include <serialization/FieldRecorder.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
+#include <string>
 #include <system_error>
 #include <vector>
 
 using TechEngine::ComponentRegistry;
 using TechEngine::DirectionalLight;
 using TechEngine::Entity;
+using TechEngine::FieldLabels;
 using TechEngine::PointLight;
 using TechEngine::ResourceId;
 using TechEngine::Scene;
 using TechEngine::SceneAsset;
 using TechEngine::SpotLight;
 using TechEngine::Vec3;
+using TechEngine::Writer;
+using TechEngineTests::FieldRecorder;
+using TechEngineTests::RecordedField;
 
 static constexpr ResourceId LIGHT_SCENE_ID{0x5EC0FFEE0000110A};
 
@@ -95,4 +103,94 @@ TEST_CASE("a scene saves and loads every SpotLight field", "[core][light][scene]
     CHECK(light.range == saved.range);
     CHECK(light.innerConeAngle == saved.innerConeAngle);
     CHECK(light.outerConeAngle == saved.outerConeAngle);
+}
+
+template<typename Light>
+static FieldRecorder recordFields() {
+    Light light;
+    FieldRecorder recorder;
+    visit(recorder, light);
+    return recorder;
+}
+
+template<typename Light>
+static void checkColorFieldFirst() {
+    const FieldRecorder recorder = recordFields<Light>();
+
+    REQUIRE(!recorder.fields.empty());
+    CHECK(recorder.fields[0] == RecordedField{"color", "vec3"});
+    CHECK(recorder.recordedLabels[0].color);
+    for (std::size_t i = 1; i < recorder.fields.size(); i++) {
+        CHECK(recorder.fields[i].name.find("color") == std::string::npos);
+        CHECK_FALSE(recorder.recordedLabels[i].color);
+    }
+}
+
+template<typename Light>
+static void checkFloatFieldsHaveRanges() {
+    const FieldRecorder recorder = recordFields<Light>();
+
+    REQUIRE(recorder.recordedLabels.size() == recorder.fields.size());
+    for (std::size_t i = 0; i < recorder.fields.size(); i++) {
+        if (recorder.fields[i].kind != "float") {
+            continue;
+        }
+        INFO(recorder.fields[i].name);
+        const FieldLabels& labels = recorder.recordedLabels[i];
+        CHECK(labels.min < labels.max);
+        CHECK(labels.min >= 0.0f);
+    }
+}
+
+template<typename Light>
+static void checkEveryFieldHasTooltip() {
+    const FieldRecorder recorder = recordFields<Light>();
+
+    REQUIRE(recorder.recordedLabels.size() == recorder.fields.size());
+    for (std::size_t i = 0; i < recorder.fields.size(); i++) {
+        INFO(recorder.fields[i].name);
+        CHECK_FALSE(recorder.recordedLabels[i].tooltip.empty());
+    }
+}
+
+TEST_CASE("every field of a light explains itself in a tooltip", "[core][light][labels]") {
+    checkEveryFieldHasTooltip<DirectionalLight>();
+    checkEveryFieldHasTooltip<PointLight>();
+    checkEveryFieldHasTooltip<SpotLight>();
+}
+
+TEST_CASE("a light's colour is one colour field, drawn as one picker", "[core][light][labels]") {
+    checkColorFieldFirst<DirectionalLight>();
+    checkColorFieldFirst<PointLight>();
+    checkColorFieldFirst<SpotLight>();
+}
+
+TEST_CASE("every float field of a light carries a range that starts at zero or above", "[core][light][labels]") {
+    checkFloatFieldsHaveRanges<DirectionalLight>();
+    checkFloatFieldsHaveRanges<PointLight>();
+    checkFloatFieldsHaveRanges<SpotLight>();
+}
+
+TEST_CASE("a light still writes the bytes it wrote with three colour fields, so a saved scene loads", "[core][light][labels]") {
+    SpotLight light;
+    light.color = Vec3(1.0f, 0.5f, 0.125f);
+    light.luminousPower = 2400.0f;
+    light.range = 12.0f;
+    light.innerConeAngle = 20.0f;
+    light.outerConeAngle = 35.0f;
+    std::vector<std::byte> visited;
+    Writer visitWriter{visited};
+    visitWriter.field(light);
+
+    std::vector<std::byte> handWritten;
+    Writer handWriter{handWritten};
+    handWriter.write(light.color.r);
+    handWriter.write(light.color.g);
+    handWriter.write(light.color.b);
+    handWriter.write(light.luminousPower);
+    handWriter.write(light.range);
+    handWriter.write(light.innerConeAngle);
+    handWriter.write(light.outerConeAngle);
+
+    CHECK(visited == handWritten);
 }

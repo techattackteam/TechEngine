@@ -12,11 +12,14 @@ namespace TechEngine {
         return true;
     }
 
-    void propertyRow(const char* label) {
+    void propertyRow(const char* label, const char* tooltip) {
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0);
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(label);
+        if (tooltip != nullptr && tooltip[0] != '\0') {
+            ImGui::SetItemTooltip("%s", tooltip);
+        }
         ImGui::TableSetColumnIndex(1);
     }
 

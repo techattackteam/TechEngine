@@ -19,13 +19,23 @@
 
 namespace TechEngine {
     class EditorCommands;
+    struct ComponentChoice;
     struct ComponentRow;
     struct FieldRow;
     enum class TransformPart : std::uint8_t;
 
     class InspectorPanel final : public Panel {
     private:
+        // Keyed by tag, not ComponentTypeId: the panel is built before the registry assigns the ids.
+        struct ComponentDrawer {
+            std::string_view tag;
+            // A group before the slash, "Light/Point Light", is a submenu of Add Component.
+            std::string_view menuPath;
+            void (InspectorPanel::*draw)(const EditorSnapshot&, const ComponentRow&) = nullptr;
+        };
+
         EditorCommands* m_commands = nullptr;
+        std::vector<ComponentDrawer> m_drawers;
         const TransformSpace* m_transformSpace = nullptr;
         float m_labelWidth = 0.0f;
         TextEditField m_nameField;
@@ -52,6 +62,8 @@ namespace TechEngine {
 
         void drawName(const EditorSnapshot& snapshot);
 
+        const ComponentDrawer* findDrawer(std::string_view tag) const;
+
         void drawComponent(const EditorSnapshot& snapshot, const ComponentRow& component);
 
         void drawComponentMenu(const EditorSnapshot& snapshot, const ComponentRow& component, float rightX);
@@ -66,6 +78,8 @@ namespace TechEngine {
 
         void drawField(const EditorSnapshot& snapshot, ComponentTypeId component, const FieldRow& field);
 
+        void drawVec3Field(const EditorSnapshot& snapshot, ComponentTypeId component, const FieldRow& field);
+
         static void drawReadOnlyField(const FieldRow& field);
 
         void drawAssetPicker(const EditorSnapshot& snapshot, ComponentTypeId component, const FieldRow& field);
@@ -73,6 +87,16 @@ namespace TechEngine {
         void acceptAssetDrop(const EditorSnapshot& snapshot, ComponentTypeId component, const FieldRow& field);
 
         void drawAddMenu(const EditorSnapshot& snapshot);
+
+        void drawAddMenuItem(const EditorSnapshot& snapshot, const ComponentChoice& choice, std::string_view itemName);
+
+        bool hasEarlierMenuGroup(const EditorSnapshot& snapshot, std::size_t index, std::string_view group) const;
+
+        std::string_view getMenuPath(const ComponentChoice& choice) const;
+
+        static std::string_view getMenuGroup(std::string_view menuPath);
+
+        static std::string_view getMenuItemName(std::string_view menuPath);
 
         void syncEuler(Entity entity, TransformSpace space, const Quat& rotation);
 

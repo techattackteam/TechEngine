@@ -1,3 +1,4 @@
+#include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/base/stringid/StringId.hpp>
 #include <TechEngine/core/resources/AssetRef.hpp>
 #include <TechEngine/core/resources/ResourceHandle.hpp>
@@ -25,6 +26,7 @@ using TechEngine::ReadError;
 using TechEngine::ResourceHandle;
 using TechEngine::ResourceId;
 using TechEngine::StringId;
+using TechEngine::Vec3;
 using TechEngine::Writer;
 
 namespace {
@@ -573,4 +575,97 @@ TEST_CASE("a walked vector that fails partway leaves the output untouched", "[co
 
     CHECK(reader.error() == ReadError::Truncated);
     CHECK(restored == before);
+}
+
+struct LabelledRecord {
+    float power = 800.0f;
+    Vec3 tint = Vec3(1.0f, 0.5f, 0.25f);
+    std::uint32_t count = 3;
+
+    bool operator==(const LabelledRecord&) const = default;
+
+    template<typename Archive>
+    friend void visit(Archive& archive, LabelledRecord& value) {
+        archive.field("power", value.power, {.displayName = "Power", .tooltip = "Lumens.", .min = 0.0f, .max = 1000.0f, .speed = 5.0f});
+        archive.field("tint", value.tint, {.color = true});
+        archive.field("count", value.count, {.min = 1.0f, .max = 8.0f});
+    }
+};
+
+TEST_CASE("a Vec3 writes x, y and z as three floats, the bytes of three float fields", "[core][serialization][labels]") {
+    std::vector<std::byte> vectorBytes;
+    Writer vectorWriter{vectorBytes};
+    vectorWriter.write(Vec3(1.0f, -2.5f, 0.125f));
+
+    std::vector<std::byte> floatBytes;
+    Writer floatWriter{floatBytes};
+    floatWriter.write(1.0f);
+    floatWriter.write(-2.5f);
+    floatWriter.write(0.125f);
+
+    CHECK(vectorBytes.size() == 3 * sizeof(float));
+    CHECK(vectorBytes == floatBytes);
+}
+
+TEST_CASE("a Vec3 round-trips", "[core][serialization][labels]") {
+    std::vector<std::byte> buffer;
+    Writer writer{buffer};
+    writer.write(Vec3(1.0f, -2.5f, 0.125f));
+
+    Reader reader{buffer};
+    Vec3 restored(0.0f);
+    reader.read(restored);
+
+    REQUIRE(reader.ok());
+    CHECK(restored == Vec3(1.0f, -2.5f, 0.125f));
+    CHECK(reader.remaining() == 0);
+}
+
+TEST_CASE("a Vec3 cut short fails soft and leaves every axis of the output untouched", "[core][serialization][labels]") {
+    std::vector<std::byte> buffer;
+    Writer writer{buffer};
+    writer.write(Vec3(1.0f, 2.0f, 3.0f));
+    buffer.resize(buffer.size() - 1);
+
+    Reader reader{buffer};
+    Vec3 restored(7.0f, 8.0f, 9.0f);
+    reader.read(restored);
+
+    CHECK(reader.error() == ReadError::Truncated);
+    CHECK(restored == Vec3(7.0f, 8.0f, 9.0f));
+}
+
+TEST_CASE("labels change no byte: a labelled visit writes what the same fields write without them", "[core][serialization][labels]") {
+    LabelledRecord record;
+    std::vector<std::byte> visited;
+    Writer visitWriter{visited};
+    visitWriter.field(record);
+
+    std::vector<std::byte> handWritten;
+    Writer handWriter{handWritten};
+    handWriter.write(800.0f);
+    handWriter.write(1.0f);
+    handWriter.write(0.5f);
+    handWriter.write(0.25f);
+    handWriter.write(static_cast<std::uint32_t>(3));
+
+    CHECK(visited == handWritten);
+}
+
+TEST_CASE("a labelled visit round-trips through the pair", "[core][serialization][labels]") {
+    LabelledRecord saved;
+    saved.power = 1700.0f;
+    saved.tint = Vec3(0.25f, 0.5f, 1.0f);
+    saved.count = 6;
+    std::vector<std::byte> buffer;
+    Writer writer{buffer};
+    writer.field(saved);
+
+    Reader reader{buffer};
+    LabelledRecord restored;
+    reader.field(restored);
+
+    REQUIRE(reader.ok());
+    CHECK(restored == saved);
+    CHECK(reader.remaining() == 0);
 }

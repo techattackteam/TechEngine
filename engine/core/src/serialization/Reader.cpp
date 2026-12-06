@@ -88,6 +88,12 @@ namespace TechEngine {
         takeRaw(&out, sizeof(out));
     }
 
+    static_assert(sizeof(Vec3) == 3 * sizeof(float), "A Vec3 is stored as three floats; a padded glm layout would change the scene format");
+
+    void Reader::read(Vec3& out) {
+        takeRaw(&out, sizeof(out));
+    }
+
     void Reader::read(std::string& out) {
         std::uint32_t length = 0;
         read(length);
