@@ -88,9 +88,7 @@ namespace TechEngine {
             return;
         }
         if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
-            std::vector<Entity> topmost;
-            snapshot.collectTopmost(m_selection, topmost);
-            m_commands->destroy(std::move(topmost));
+            destroySelection(snapshot);
         } else if (ImGui::IsKeyPressed(ImGuiKey_F2, false) && m_active.valid()) {
             beginRename(snapshot, m_active);
         }
@@ -438,9 +436,7 @@ namespace TechEngine {
                 beginRename(snapshot, m_menuTarget);
             }
             if (ImGui::MenuItem("Delete", "Del")) {
-                std::vector<Entity> topmost;
-                snapshot.collectTopmost(m_selection, topmost);
-                m_commands->destroy(std::move(topmost));
+                destroySelection(snapshot);
             }
         } else if (ImGui::MenuItem("Create")) {
             m_commands->create(Entity{});
@@ -456,6 +452,12 @@ namespace TechEngine {
         }
         m_renaming = entity;
         m_renameField.requestFocus();
+    }
+
+    void HierarchyPanel::destroySelection(const EditorSnapshot& snapshot) {
+        std::vector<Entity> topmost;
+        snapshot.collectTopmost(m_selection, topmost);
+        m_commands->destroy(std::move(topmost));
     }
 
     void HierarchyPanel::createChild(const Entity parent) {
