@@ -350,7 +350,7 @@ namespace TechEngine {
             glVertexArrayAttribBinding(vertexArray, attribute.location, attribute.binding);
         }
 
-        out = m_pipelines.create(GpuPipeline{vertexArray, description.program, strides, description.topology, description.cull, description.frontFace, description.depth, description.blend});
+        out = m_pipelines.create(GpuPipeline{vertexArray, description.program, strides, description.topology, description.cull, description.frontFace, description.depth, description.blend, description.fill});
 
         return {};
     }
@@ -500,6 +500,7 @@ namespace TechEngine {
             glCullFace(gpuPipeline->cull == CullMode::Back ? GL_BACK : GL_FRONT);
         }
         glFrontFace(gpuPipeline->frontFace == FrontFace::CounterClockwise ? GL_CCW : GL_CW);
+        glPolygonMode(GL_FRONT_AND_BACK, gpuPipeline->fill == FillMode::Solid ? GL_FILL : GL_LINE);
 
         if (gpuPipeline->depth.test) {
             glEnable(GL_DEPTH_TEST);

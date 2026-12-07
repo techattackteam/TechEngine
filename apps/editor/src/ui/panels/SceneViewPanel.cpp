@@ -29,7 +29,7 @@ namespace TechEngine {
     static constexpr float SNAP_SHIFT_MULTIPLIER = 2.0f;
     static constexpr float SNAP_CTRL_MULTIPLIER = 0.5f;
 
-    SceneViewPanel::SceneViewPanel(EditorCommands& commands, TransformSpace& transformSpace) : ViewPanel("Scene", SCENE_VIEW_TOKEN), m_commands(&commands), m_transformSpace(&transformSpace) {
+    SceneViewPanel::SceneViewPanel(EditorCommands& commands, TransformSpace& transformSpace, const ViewMode& viewMode) : ViewPanel("Scene", SCENE_VIEW_TOKEN), m_commands(&commands), m_transformSpace(&transformSpace), m_viewMode(&viewMode) {
     }
 
     void SceneViewPanel::updateCamera(const EditorSnapshot& snapshot, const ImVec2& imageSize, const bool imageHovered) {
@@ -76,6 +76,7 @@ namespace TechEngine {
         request.pose.settings = m_camera.getSettings();
         request.drawShapes = true;
         request.drawGrid = true;
+        request.viewMode = *m_viewMode;
         request.selection = snapshot.selection;
     }
 

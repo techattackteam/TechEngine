@@ -13,6 +13,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <span>
 #include <string>
 #include <string_view>
@@ -20,9 +21,16 @@
 
 namespace TechEngine {
     struct ForwardFrameUniforms {
+        // 1. block --- 64 bytes ---
         Mat4 viewProjection = Mat4(1.0f);
+        // 2. block --- 16 bytes ---
         Vec3 cameraPosition = Vec3(0.0f);
         float farPlane = 0.0f;
+        // 3. block --- 16 bytes ---
+        std::uint32_t viewMode = 0;
+        std::uint32_t padding0 = 0;
+        std::uint32_t padding1 = 0;
+        std::uint32_t padding2 = 0;
     };
 
     // The engine's forward shaders declare these bindings by number, in engine/assets/client/shaders/ForwardCommon.glsl.
@@ -125,6 +133,7 @@ namespace TechEngine {
             uniforms.viewProjection = getViewProjection(*view.camera, view.extent);
             uniforms.cameraPosition = Vec3(view.camera->world[3]);
             uniforms.farPlane = view.camera->settings.farPlane;
+            uniforms.viewMode = static_cast<std::uint32_t>(view.viewMode);
             const std::error_code uniformsError = writeStream(m_frameUniforms, std::as_bytes(std::span{&uniforms, 1}));
             if (uniformsError) {
                 TE_LOGGER_ERROR("A view was skipped because its uniforms were not written: {0}", uniformsError.message());
@@ -139,8 +148,9 @@ namespace TechEngine {
                 m_device->bindStorageBuffer(MATERIAL_STORAGE_BINDING, copies.getMaterials().getBuffer(), 0, copies.getMaterials().getBufferSize());
 
                 const GeometryBuffers& geometry = copies.getGeometry();
+                const std::array<PipelineHandle, DRAW_BUCKET_COUNT>& pipelines = getPipelines(view.viewMode);
                 for (const DrawBatch& batch: m_drawList.getBatches()) {
-                    m_device->bindPipeline(m_forwardPrograms.pipelines[static_cast<std::size_t>(batch.bucket)]);
+                    m_device->bindPipeline(pipelines[static_cast<std::size_t>(batch.bucket)]);
                     const GeometryBlock& block = geometry.getBlock(batch.block);
                     m_device->bindVertexBuffer(POSITION_BINDING, block.positionsBuffer, 0);
                     m_device->bindVertexBuffer(ATTRIBUTE_BINDING, block.attributesBuffer, 0);
@@ -199,10 +209,16 @@ namespace TechEngine {
             return;
         }
         for (std::size_t bucket = 0; bucket < DRAW_BUCKET_COUNT; bucket++) {
-            const PipelineDescription pipeline = describePipeline(static_cast<DrawBucket>(bucket), built.forward, built.cutout, built.blended);
+            const PipelineDescription pipeline = describePipeline(static_cast<DrawBucket>(bucket), built.forward, built.cutout, built.blended, FillMode::Solid);
             const std::error_code pipelineError = m_device->createPipeline(pipeline, built.pipelines[bucket]);
             if (pipelineError) {
                 abandonPrograms("pipeline", pipelineError, built);
+                return;
+            }
+            const PipelineDescription wireframePipeline = describePipeline(static_cast<DrawBucket>(bucket), built.forward, built.cutout, built.blended, FillMode::Line);
+            const std::error_code wireframeError = m_device->createPipeline(wireframePipeline, built.wireframePipelines[bucket]);
+            if (wireframeError) {
+                abandonPrograms("wireframe pipeline", wireframeError, built);
                 return;
             }
         }
@@ -211,10 +227,12 @@ namespace TechEngine {
     }
 
     void FrameRenderer::destroyPrograms(ForwardPrograms& programs) {
-        for (PipelineHandle& pipeline: programs.pipelines) {
-            if (pipeline.valid()) {
-                m_device->destroyPipeline(pipeline);
-                pipeline = {};
+        for (std::array<PipelineHandle, DRAW_BUCKET_COUNT>* set: {&programs.pipelines, &programs.wireframePipelines}) {
+            for (PipelineHandle& pipeline: *set) {
+                if (pipeline.valid()) {
+                    m_device->destroyPipeline(pipeline);
+                    pipeline = {};
+                }
             }
         }
         if (programs.blended.valid()) {
@@ -313,6 +331,14 @@ namespace TechEngine {
         destroyPrograms(built);
     }
 
+    const std::array<PipelineHandle, DRAW_BUCKET_COUNT>& FrameRenderer::getPipelines(const ViewMode mode) const {
+        if (mode == ViewMode::Wireframe) {
+            return m_forwardPrograms.wireframePipelines;
+        } else {
+            return m_forwardPrograms.pipelines;
+        }
+    }
+
     void FrameRenderer::drawShapes(const FrameView& frame, const std::span<const Entity> selection) {
         m_visualizers.build(*frame.packet, selection);
         const std::vector<ShapeVertex>& vertices = m_visualizers.getVertices();
@@ -369,7 +395,7 @@ namespace TechEngine {
         }
     }
 
-    PipelineDescription FrameRenderer::describePipeline(const DrawBucket bucket, const ProgramHandle forward, const ProgramHandle cutout, const ProgramHandle blended) {
+    PipelineDescription FrameRenderer::describePipeline(const DrawBucket bucket, const ProgramHandle forward, const ProgramHandle cutout, const ProgramHandle blended, const FillMode fill) {
         PipelineDescription description;
         description.vertexLayout = VertexLayout{GEOMETRY_ATTRIBUTES, GEOMETRY_BINDINGS};
         const bool isCutout = bucket == DrawBucket::Cutout || bucket == DrawBucket::CutoutMirrored || bucket == DrawBucket::CutoutDoubleSided;
@@ -381,6 +407,7 @@ namespace TechEngine {
         description.frontFace = isMirrored ? FrontFace::Clockwise : FrontFace::CounterClockwise;
         description.depth = DepthState{true, !isBlended, CompareOp::Less};
         description.blend = isBlended ? BlendMode::AlphaBlend : BlendMode::Opaque;
+        description.fill = fill;
         return description;
     }
 

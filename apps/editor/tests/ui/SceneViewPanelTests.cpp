@@ -14,6 +14,7 @@
 #include <imgui.h>
 
 #include <functional>
+#include <initializer_list>
 
 using Catch::Approx;
 using TechEngine::ComponentRow;
@@ -36,7 +37,8 @@ struct HeadlessImGui {
     ImGuiContext* context = nullptr;
     PanelAppProbe app;
     TechEngine::TransformSpace transformSpace = TechEngine::TransformSpace::Local;
-    SceneViewPanel panel{app.commands, transformSpace};
+    TechEngine::ViewMode viewMode = TechEngine::ViewMode::Lit;
+    SceneViewPanel panel{app.commands, transformSpace, viewMode};
     EditorSnapshot snapshot;
     bool otherWindowFocused = false;
 
@@ -123,6 +125,19 @@ TEST_CASE("the scene view's record asks for the shape pass and the grid, and the
     CHECK(scene.drawGrid);
     CHECK_FALSE(game.drawShapes);
     CHECK_FALSE(game.drawGrid);
+}
+
+TEST_CASE("the scene view's record follows the editor's scene view mode as it changes, and the game view's always names Lit", "[editor][ui]") {
+    HeadlessImGui imgui;
+    const TechEngine::GameViewPanel gameView;
+    CHECK(imgui.describe().viewMode == TechEngine::ViewMode::Lit);
+
+    for (const TechEngine::ViewMode mode: {TechEngine::ViewMode::Unlit, TechEngine::ViewMode::Wireframe, TechEngine::ViewMode::Normals, TechEngine::ViewMode::Lit}) {
+        imgui.viewMode = mode;
+        imgui.frame();
+        CHECK(imgui.describe().viewMode == mode);
+        CHECK(gameView.describe(imgui.snapshot, true).viewMode == TechEngine::ViewMode::Lit);
+    }
 }
 
 TEST_CASE("the scene view's record carries the whole selection for its visualizers, and the game view's carries none", "[editor][ui]") {

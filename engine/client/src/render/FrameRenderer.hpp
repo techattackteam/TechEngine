@@ -1,6 +1,7 @@
 #pragma once
 
 #include <TechEngine/base/math/Math.hpp>
+#include <TechEngine/client/render/RenderView.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 
 #include <render/DrawList.hpp>
@@ -33,6 +34,7 @@ namespace TechEngine {
         ProgramHandle cutout;
         ProgramHandle blended;
         std::array<PipelineHandle, DRAW_BUCKET_COUNT> pipelines{};
+        std::array<PipelineHandle, DRAW_BUCKET_COUNT> wireframePipelines{};
     };
 
     struct ViewDraw {
@@ -43,6 +45,7 @@ namespace TechEngine {
         bool drawShapes = false;
         bool drawGrid = false;
         std::span<const Entity> selection;
+        ViewMode viewMode = ViewMode::Lit;
     };
 
     class FrameRenderer {
@@ -99,6 +102,8 @@ namespace TechEngine {
 
         void abandonPrograms(const char* step, const std::error_code& error, ForwardPrograms& built);
 
+        const std::array<PipelineHandle, DRAW_BUCKET_COUNT>& getPipelines(ViewMode mode) const;
+
         void drawShapes(const FrameView& frame, std::span<const Entity> selection);
 
         void drawGrid();
@@ -109,7 +114,7 @@ namespace TechEngine {
 
         void destroyPassProgram(ProgramHandle& program, PipelineHandle& pipeline);
 
-        static PipelineDescription describePipeline(DrawBucket bucket, ProgramHandle forward, ProgramHandle cutout, ProgramHandle blended);
+        static PipelineDescription describePipeline(DrawBucket bucket, ProgramHandle forward, ProgramHandle cutout, ProgramHandle blended, FillMode fill);
 
         static PipelineDescription describeShapePipeline();
 

@@ -6,6 +6,7 @@
 #include <ui/panels/GameViewPanel.hpp>
 #include <ui/panels/HierarchyPanel.hpp>
 #include <ui/panels/InspectorPanel.hpp>
+#include <ui/panels/RendererPanel.hpp>
 #include <ui/panels/SceneViewPanel.hpp>
 
 #include <imgui.h>
@@ -24,12 +25,14 @@ namespace TechEngine {
         std::function<void()> m_exportProject;
         std::function<void()> m_runProject;
         TransformSpace m_transformSpace = TransformSpace::Local;
+        ViewMode m_sceneViewMode = ViewMode::Lit;
         HierarchyPanel m_hierarchy;
         InspectorPanel m_inspector;
         SceneViewPanel m_sceneView;
         GameViewPanel m_gameView;
         ConsolePanel m_console;
         AssetBrowserPanel m_assetBrowser;
+        RendererPanel m_renderer;
         bool m_sceneViewDrawn = false;
 
     public:

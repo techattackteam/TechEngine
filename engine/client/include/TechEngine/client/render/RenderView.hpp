@@ -10,6 +10,9 @@ namespace TechEngine {
 
     enum class ViewCameraSource : std::uint8_t { MainCamera, Pose };
 
+    // The forward shaders compare these values as numbers, in engine/assets/client/shaders/ForwardCommon.glsl; change both together.
+    enum class ViewMode : std::uint8_t { Lit, Unlit, Wireframe, Normals };
+
     struct ViewRequest {
         // Carries VIEW_TEXTURE_TOKEN_BIT; main passes it to ImGui::Image as the view's texture.
         std::uint64_t token = 0;
@@ -21,6 +24,7 @@ namespace TechEngine {
         PacketCamera pose;
         bool drawShapes = false;
         bool drawGrid = false;
+        ViewMode viewMode = ViewMode::Lit;
         // Whose visualizers the shape pass draws brighter.
         std::vector<Entity> selection;
     };
