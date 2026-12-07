@@ -26,12 +26,9 @@ using TechEngine::PreviewDeleteCommand;
 using TechEngine::ProjectError;
 using TechEngineTests::DeleteTestProject;
 using TechEngineTests::projectPath;
+using TechEngineTests::projectPaths;
 
-static DeletePreview previewPaths(DeleteTestProject& project, const std::vector<std::string_view>& relatives, const std::uint64_t sequence = 1) {
-    std::vector<std::string> paths;
-    for (const std::string_view relative: relatives) {
-        paths.push_back(projectPath(relative));
-    }
+static DeletePreview previewOf(DeleteTestProject& project, std::vector<std::string> paths, const std::uint64_t sequence = 1) {
     PreviewDeleteCommand command{project.session, project.getRegistry(), project.files, project.cache, project.index, project.manifest, project.jobs, project.createBatches, std::move(paths), sequence};
     command.apply(project.scene);
 
@@ -40,16 +37,12 @@ static DeletePreview previewPaths(DeleteTestProject& project, const std::vector<
     return snapshot.deletePreview;
 }
 
-static std::vector<std::string> sorted(std::vector<std::string> paths) {
-    std::ranges::sort(paths);
-    return paths;
+static DeletePreview previewPaths(DeleteTestProject& project, const std::vector<std::string_view>& relatives, const std::uint64_t sequence = 1) {
+    return previewOf(project, projectPaths(relatives), sequence);
 }
 
-static std::vector<std::string> projectPaths(const std::vector<std::string_view>& relatives) {
-    std::vector<std::string> paths;
-    for (const std::string_view relative: relatives) {
-        paths.push_back(projectPath(relative));
-    }
+static std::vector<std::string> sorted(std::vector<std::string> paths) {
+    std::ranges::sort(paths);
     return paths;
 }
 
@@ -159,13 +152,7 @@ TEST_CASE("the preview carries the refusal the delete would give", "[editor][edi
     }
 
     SECTION("an engine asset") {
-        std::vector<std::string> paths = {TechEngineTests::enginePath(TechEngineTests::DELETE_ENGINE_MESH)};
-        PreviewDeleteCommand command{project.session, project.getRegistry(), project.files, project.cache, project.index, project.manifest, project.jobs, project.createBatches, std::move(paths), 1};
-        command.apply(project.scene);
-
-        EditorSnapshot snapshot;
-        project.session.buildSnapshot(project.scene, project.getRegistry(), snapshot);
-        CHECK(snapshot.deletePreview.refusal == std::error_code{ProjectError::DeletesEngineAsset});
+        CHECK(previewOf(project, {TechEngineTests::enginePath(TechEngineTests::DELETE_ENGINE_MESH)}).refusal == std::error_code{ProjectError::DeletesEngineAsset});
     }
 }
 
