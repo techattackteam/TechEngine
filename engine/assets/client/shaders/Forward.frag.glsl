@@ -22,13 +22,7 @@ void main() {
     }
 #endif
 
-    if (viewMode == VIEW_MODE_LIT) {
-        outColor = vec4((worldNormal + 1.0) / 2.0, 1.0);
-    } else if (viewMode == VIEW_MODE_UNLIT) {
-        outColor = vec4(baseColor.rgb, 1.0);
-    } else if (viewMode == VIEW_MODE_WIREFRAME) {
-        outColor = vec4(baseColor.rgb, 1.0);
-    } else if (viewMode == VIEW_MODE_NORMALS) {
+    if (viewMode == VIEW_MODE_NORMALS) {
         outColor = vec4(normalize(worldNormal) * 0.5 + 0.5, 1.0);
         return;
     }
