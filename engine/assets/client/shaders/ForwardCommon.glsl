@@ -1,4 +1,10 @@
-// The binding numbers are also constants in engine/client/src/render/FrameRenderer.cpp; change both together.
+// The binding numbers are also constants in engine/client/src/render/FrameRenderer.cpp, and the view modes are the
+// values of ViewMode in engine/client/include/TechEngine/client/render/RenderView.hpp; change both together.
+
+const uint VIEW_MODE_LIT = 0u;
+const uint VIEW_MODE_UNLIT = 1u;
+const uint VIEW_MODE_WIREFRAME = 2u;
+const uint VIEW_MODE_NORMALS = 3u;
 
 struct GpuMaterial {
     vec4 baseColorFactor;
@@ -19,6 +25,7 @@ layout(std140, binding = 0) uniform FrameUniforms {
     mat4 viewProjection;
     vec3 cameraPosition;
     float farPlane;
+    uint viewMode;
 };
 
 layout(std430, binding = 0) readonly buffer Materials {

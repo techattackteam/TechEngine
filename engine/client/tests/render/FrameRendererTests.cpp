@@ -144,6 +144,7 @@ static void addInwardFace(Mesh& mesh, const Vec3& forward, const Vec3& up) {
     mesh.positions.push_back(center + (right - up) * HALF_SIZE);
     mesh.positions.push_back(center + (right + up) * HALF_SIZE);
     mesh.positions.push_back(center + (-right + up) * HALF_SIZE);
+    mesh.normals.insert(mesh.normals.end(), 4, -forward);
     for (const std::uint32_t corner: {0U, 1U, 2U, 0U, 2U, 3U}) {
         mesh.indices.push_back(base + corner);
     }
@@ -276,6 +277,11 @@ static std::size_t countPixels(const Image& image, const unsigned char red, cons
         }
     }
     return count;
+}
+
+static std::array<unsigned char, 4> pixelAt(const Image& image, const int x, const int y) {
+    const std::size_t i = (static_cast<std::size_t>(y) * IMAGE_SIZE + static_cast<std::size_t>(x)) * 4;
+    return {static_cast<unsigned char>(image[i]), static_cast<unsigned char>(image[i + 1]), static_cast<unsigned char>(image[i + 2]), static_cast<unsigned char>(image[i + 3])};
 }
 
 struct ForwardRun {
@@ -1042,4 +1048,134 @@ TEST_CASE("a view whose record asks for shapes draws the packet's visualizers, t
     const bool selectionChangedColour = withSelection != withShapes;
     CHECK(selectionChangedColour);
     CHECK(countPixels(withoutShapes, 255, 0, 0) == total);
+}
+
+TEST_CASE("a view in Lit or Unlit draws the base colour until the lit pass, and a view that names no mode draws Lit", "[client][render][window][gpu][viewmodes]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    Image unnamed{};
+    Image lit{};
+    Image unlit{};
+    const Mesh cube = makeInwardCube(ResourceId{});
+    const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
+    const ForwardRun run = runForward("Lit and unlit view mode test", [&](TechEngine::RenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+        const std::vector<ResourceUploadRecord> records{
+            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
+            uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
+        };
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(records, FIRST_FRAME, finished);
+
+        const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
+        FramePacket packet;
+        FrameView view;
+        fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
+        renderer.prepare(view, copies);
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = target, .extent = full, .camera = &view.camera});
+        device.readTexture(color, unnamed);
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Lit});
+        device.readTexture(color, lit);
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Unlit});
+        device.readTexture(color, unlit);
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
+    CHECK(countPixels(lit, 0, 255, 0) == total);
+    const bool unnamedIsLit = unnamed == lit;
+    CHECK(unnamedIsLit);
+    const bool unlitIsLit = unlit == lit;
+    CHECK(unlitIsLit);
+}
+
+TEST_CASE("a view in Wireframe draws only its triangles' edges over the clear colour, and the next Lit view fills them again", "[client][render][window][gpu][viewmodes]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    Image wireframe{};
+    Image litAfter{};
+    const Mesh cube = makeInwardCube(ResourceId{});
+    const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
+    const ForwardRun run = runForward("Wireframe view mode test", [&](TechEngine::RenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+        const std::vector<ResourceUploadRecord> records{
+            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
+            uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
+        };
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(records, FIRST_FRAME, finished);
+
+        const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
+        FramePacket packet;
+        FrameView view;
+        fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
+        renderer.prepare(view, copies);
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Wireframe});
+        device.readTexture(color, wireframe);
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Lit});
+        device.readTexture(color, litAfter);
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
+    const std::size_t edges = countPixels(wireframe, 0, 255, 0);
+    CHECK(edges > 0);
+    CHECK(edges + countPixels(wireframe, 255, 0, 0) == total);
+    // The face in front of the camera splits along the diagonal through the image's centre, so this pixel is inside a triangle.
+    const std::array<unsigned char, 4> inside = pixelAt(wireframe, IMAGE_SIZE / 4, IMAGE_SIZE / 2);
+    CHECK(inside == std::array<unsigned char, 4>{255, 0, 0, 255});
+    CHECK(countPixels(litAfter, 0, 255, 0) == total);
+}
+
+TEST_CASE("a view in Normals colours each surface by its world normal, not by its material", "[client][render][window][gpu][viewmodes]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    Image facingBack{};
+    Image facingRight{};
+    const Mesh cube = makeInwardCube(ResourceId{});
+    const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
+    const ForwardRun run = runForward("Normals view mode test", [&](TechEngine::RenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+        const std::vector<ResourceUploadRecord> records{
+            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
+            uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
+        };
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(records, FIRST_FRAME, finished);
+
+        const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
+        FramePacket packet;
+        FrameView view;
+        fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
+        renderer.prepare(view, copies);
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Normals});
+        device.readTexture(color, facingBack);
+
+        TechEngine::PacketCamera turnedRight = view.camera;
+        turnedRight.world = glm::rotate(Mat4(1.0f), glm::radians(-90.0f), Vec3{0.0f, 1.0f, 0.0f});
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = target, .extent = full, .camera = &turnedRight, .viewMode = TechEngine::ViewMode::Normals});
+        device.readTexture(color, facingRight);
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    CHECK(countPixels(facingBack, 0, 255, 0) == 0);
+    CHECK(countPixels(facingBack, 255, 0, 0) == 0);
+
+    const std::array<unsigned char, 4> back = pixelAt(facingBack, IMAGE_SIZE / 2, IMAGE_SIZE / 2);
+    CHECK(back[0] == back[1]);
+    CHECK(back[0] > 0);
+    CHECK(back[0] < 255);
+    CHECK(back[2] == 255);
+
+    const std::array<unsigned char, 4> right = pixelAt(facingRight, IMAGE_SIZE / 2, IMAGE_SIZE / 2);
+    CHECK(right[0] == 0);
+    CHECK(right[1] == right[2]);
+    CHECK(right[1] > 0);
+    CHECK(right[1] < 255);
 }

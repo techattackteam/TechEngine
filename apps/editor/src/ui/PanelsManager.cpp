@@ -14,7 +14,8 @@ namespace TechEngine {
     static constexpr float CONSOLE_HEIGHT_RATIO = 0.3f;
 
     PanelsManager::PanelsManager(EditorCommands& commands, ConsoleHistory& consoleHistory, std::function<void()> exportProject, std::function<void()> runProject)
-        : m_commands(&commands), m_exportProject(std::move(exportProject)), m_runProject(std::move(runProject)), m_hierarchy(commands), m_inspector(commands, m_transformSpace), m_sceneView(commands, m_transformSpace), m_console(consoleHistory), m_assetBrowser(commands) {
+        : m_commands(&commands), m_exportProject(std::move(exportProject)), m_runProject(std::move(runProject)), m_hierarchy(commands), m_inspector(commands, m_transformSpace), m_sceneView(commands, m_transformSpace, m_sceneViewMode), m_console(consoleHistory),
+          m_assetBrowser(commands), m_renderer(m_sceneViewMode) {
     }
 
     void PanelsManager::registerSettings() {
@@ -33,6 +34,7 @@ namespace TechEngine {
         const bool gameViewVisible = m_gameView.draw(snapshot);
         m_console.draw(snapshot);
         m_assetBrowser.draw(snapshot);
+        m_renderer.draw(snapshot);
         views.clear();
         views.push_back(m_sceneView.describe(snapshot, m_sceneViewDrawn));
         views.push_back(m_gameView.describe(snapshot, gameViewVisible));
@@ -97,6 +99,7 @@ namespace TechEngine {
         const ImGuiID bottom = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Down, CONSOLE_HEIGHT_RATIO, nullptr, &centre);
         ImGui::DockBuilderDockWindow(m_hierarchy.getName().c_str(), left);
         ImGui::DockBuilderDockWindow(m_inspector.getName().c_str(), right);
+        ImGui::DockBuilderDockWindow(m_renderer.getName().c_str(), right);
         ImGui::DockBuilderDockWindow(m_console.getName().c_str(), bottom);
         ImGui::DockBuilderDockWindow(m_assetBrowser.getName().c_str(), bottom);
         ImGui::DockBuilderDockWindow(m_sceneView.getName().c_str(), centre);

@@ -23,6 +23,8 @@ namespace TechEngine {
 
     enum class BlendMode : std::uint8_t { Opaque, AlphaBlend };
 
+    enum class FillMode : std::uint8_t { Solid, Line };
+
     struct PipelineDescription {
         ProgramHandle program;
         VertexLayout vertexLayout;
@@ -31,6 +33,7 @@ namespace TechEngine {
         FrontFace frontFace = FrontFace::CounterClockwise;
         DepthState depth;
         BlendMode blend = BlendMode::Opaque;
+        FillMode fill = FillMode::Solid;
     };
 
     struct GpuPipeline {
@@ -42,5 +45,6 @@ namespace TechEngine {
         FrontFace frontFace = FrontFace::CounterClockwise;
         DepthState depth;
         BlendMode blend = BlendMode::Opaque;
+        FillMode fill = FillMode::Solid;
     };
 }

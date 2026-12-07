@@ -499,6 +499,60 @@ TEST_CASE("Each pipeline carries its own raster and depth state, bound whole", "
     CHECK(error == GL_NO_ERROR);
 }
 
+TEST_CASE("A Line pipeline draws only a triangle's edges, and a Solid pipeline bound after it fills the triangle again", "[client][render][window][gpu]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+    TechEngine::Window window;
+    REQUIRE(window.open(320, 240, "Device fill mode test") == std::error_code{});
+
+    std::error_code setupError;
+    std::error_code pipelineError;
+    std::size_t solid = 0;
+    std::size_t lines = 0;
+    std::size_t solidAfterLines = 0;
+    DevicePixel lineCenter;
+    unsigned int error = GL_NO_ERROR;
+    const bool loaded = runOnContext(window, [&] {
+        TechEngine::RenderDevice device;
+        DeviceTriangleScene scene;
+        scene.create(device, WHITE_FRAGMENT_SOURCE);
+        setupError = scene.error;
+
+        const TechEngine::PipelineDescription solidDescription = scene.pipeline();
+        TechEngine::PipelineDescription lineDescription = scene.pipeline();
+        lineDescription.fill = TechEngine::FillMode::Line;
+
+        TechEngine::PipelineHandle solidPipeline;
+        TechEngine::PipelineHandle linePipeline;
+        const std::error_code solidError = device.createPipeline(solidDescription, solidPipeline);
+        const std::error_code lineError = device.createPipeline(lineDescription, linePipeline);
+        pipelineError = solidError ? solidError : lineError;
+
+        if (!setupError && !pipelineError) {
+            scene.draw(device, solidPipeline);
+            solid = countPixels(scene.read(device), WHITE);
+            scene.draw(device, linePipeline);
+            const Image lineImage = scene.read(device);
+            lines = countPixels(lineImage, WHITE);
+            lineCenter = pixelAt(lineImage, TARGET_SIZE / 2, TARGET_SIZE / 2);
+            scene.draw(device, solidPipeline);
+            solidAfterLines = countPixels(scene.read(device), WHITE);
+        }
+        device.shutdown();
+        error = glGetError();
+    });
+
+    REQUIRE(loaded);
+    REQUIRE(setupError == std::error_code{});
+    REQUIRE(pipelineError == std::error_code{});
+    CHECK(solid > 0);
+    CHECK(lines > 0);
+    CHECK(lines < solid);
+    CHECK(lineCenter == BLACK);
+    CHECK(solidAfterLines == solid);
+    CHECK(error == GL_NO_ERROR);
+}
+
 TEST_CASE("A storage buffer binds at its binding, and a Dynamic buffer's update reaches the next draw", "[client][render][window][gpu]") {
     const TechEngineTests::WindowTerminateGuard scope;
     REQUIRE(TechEngine::Window::initialize() == std::error_code{});

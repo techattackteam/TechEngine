@@ -54,6 +54,7 @@ techengine_app(editor
           src/ui/panels/HierarchyPanel.cpp
           src/ui/panels/InspectorPanel.cpp
           src/ui/panels/Panel.cpp
+          src/ui/panels/RendererPanel.cpp
           src/ui/panels/SceneViewPanel.cpp
           src/ui/panels/ViewPanel.cpp
           src/ui/widgets/AssetDragDrop.cpp
@@ -115,6 +116,7 @@ techengine_app(editor
           src/ui/panels/HierarchyPanel.hpp
           src/ui/panels/InspectorPanel.hpp
           src/ui/panels/Panel.hpp
+          src/ui/panels/RendererPanel.hpp
           src/ui/panels/SceneViewPanel.hpp
           src/ui/panels/ViewPanel.hpp
           src/ui/widgets/AssetDragDrop.hpp
