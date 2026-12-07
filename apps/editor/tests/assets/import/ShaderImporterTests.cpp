@@ -685,12 +685,8 @@ TEST_CASE("a re-import whose fragment source is gone returns the read error and 
 
 TEST_CASE("a re-import of a file that is not a shader returns its read error and changes nothing", "[editor][assets][shader][os]") {
     ShaderImportFixture fixture{"shaderReimportNotShader"};
-    std::vector<std::byte> texture;
-    TechEngine::Writer writer{texture};
-    writer.writeHeader(TechEngine::TEXTURE_KIND);
-    writer.write(std::uint64_t{0x77});
-    const std::string_view bytes(reinterpret_cast<const char*>(texture.data()), texture.size());
-    fixture.scratch.writeFile("project/assets/client/Shaders/Wall.teshader", bytes);
+    const std::vector<std::byte> texture = TechEngineTests::assetBytes(TechEngine::TEXTURE_KIND, ResourceId(0x77), "");
+    TechEngineTests::writeBytes(fixture.scratch, "project/assets/client/Shaders/Wall.teshader", texture);
     ShaderImportResult result;
 
     CHECK(fixture.reimport("project://assets/client/Shaders/Wall.teshader", result) == ReadError::BadMagic);
@@ -934,10 +930,7 @@ TEST_CASE("refreshRendererSettings returns the read error for a missing settings
 
 TEST_CASE("refreshRendererSettings refuses a file that is not renderer settings and leaves it as it was", "[editor][assets][shader][engine][os]") {
     ShaderImportFixture fixture{"shaderRefreshWrongKind"};
-    std::vector<std::byte> texture;
-    TechEngine::Writer writer{texture};
-    writer.writeHeader(TechEngine::TEXTURE_KIND);
-    writer.write(ENGINE_SETTINGS_ID.value());
+    const std::vector<std::byte> texture = TechEngineTests::assetBytes(TechEngine::TEXTURE_KIND, ENGINE_SETTINGS_ID, "");
     TechEngineTests::writeBytes(fixture.scratch, ENGINE_SETTINGS_FILE, texture);
     const std::vector<TechEngine::AssetRecord> records{engineShaderRecord(ENGINE_FORWARD_ID, "Forward")};
     TechEngine::AssetRecord out;
@@ -979,10 +972,7 @@ TEST_CASE("refreshRendererSettings refuses a settings file cut before its id and
 
 TEST_CASE("refreshRendererSettings refuses a settings file whose id is null and leaves it as it was", "[editor][assets][shader][engine][os]") {
     ShaderImportFixture fixture{"shaderRefreshNullId"};
-    std::vector<std::byte> nullId;
-    TechEngine::Writer writer{nullId};
-    writer.writeHeader(TechEngine::RENDERER_SETTINGS_KIND);
-    writer.write(std::uint64_t{0});
+    const std::vector<std::byte> nullId = TechEngineTests::assetBytes(TechEngine::RENDERER_SETTINGS_KIND, ResourceId{}, "");
     TechEngineTests::writeBytes(fixture.scratch, ENGINE_SETTINGS_FILE, nullId);
     const std::vector<TechEngine::AssetRecord> records{engineShaderRecord(ENGINE_FORWARD_ID, "Forward")};
     TechEngine::AssetRecord out;

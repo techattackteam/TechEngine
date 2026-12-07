@@ -80,6 +80,14 @@ namespace TechEngineTests {
         return "engine://" + std::string(relative);
     }
 
+    inline std::vector<std::string> projectPaths(const std::vector<std::string_view>& relatives) {
+        std::vector<std::string> paths;
+        for (const std::string_view relative: relatives) {
+            paths.push_back(projectPath(relative));
+        }
+        return paths;
+    }
+
     // On disk, with who names whom:
     //   Scenes/Open.tescene, the open scene, names Mesh, Paint and Kept, as the live scene does.
     //   Other.tescene names Mesh. Mesh.temesh's slot defaults to Paint, and Paint names Brick.

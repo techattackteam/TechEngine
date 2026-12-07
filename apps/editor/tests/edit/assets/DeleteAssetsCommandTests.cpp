@@ -30,13 +30,13 @@ using TechEngineTests::DeleteTestProject;
 using TechEngineTests::enginePath;
 using TechEngineTests::projectPath;
 
-static void deletePaths(DeleteTestProject& project, const std::vector<std::string_view>& relatives) {
-    std::vector<std::string> paths;
-    for (const std::string_view relative: relatives) {
-        paths.push_back(projectPath(relative));
-    }
+static void applyDelete(DeleteTestProject& project, std::vector<std::string> paths) {
     DeleteAssetsCommand command{project.session, project.files, project.index, project.manifest, project.jobs, project.createBatches, std::move(paths)};
     command.apply(project.scene);
+}
+
+static void deletePaths(DeleteTestProject& project, const std::vector<std::string_view>& relatives) {
+    applyDelete(project, TechEngineTests::projectPaths(relatives));
 }
 
 static bool isListed(const DeleteTestProject& project, const std::string_view relative) {
@@ -173,17 +173,13 @@ TEST_CASE("an engine asset is refused, and nothing is deleted", "[editor][edit][
     const TechEngineTests::LogCaptureGuard logs;
 
     SECTION("the file itself, beside a file that could be deleted") {
-        std::vector<std::string> paths = {enginePath(TechEngineTests::DELETE_ENGINE_MESH), projectPath(TechEngineTests::DELETE_KEPT_MESH)};
-        DeleteAssetsCommand command{project.session, project.files, project.index, project.manifest, project.jobs, project.createBatches, std::move(paths)};
-        command.apply(project.scene);
+        applyDelete(project, {enginePath(TechEngineTests::DELETE_ENGINE_MESH), projectPath(TechEngineTests::DELETE_KEPT_MESH)});
 
         CHECK(project.exists(TechEngineTests::DELETE_KEPT_MESH));
     }
 
     SECTION("an engine side folder that holds it") {
-        std::vector<std::string> paths = {enginePath(TechEngineTests::DELETE_ENGINE_CLIENT_FOLDER)};
-        DeleteAssetsCommand command{project.session, project.files, project.index, project.manifest, project.jobs, project.createBatches, std::move(paths)};
-        command.apply(project.scene);
+        applyDelete(project, {enginePath(TechEngineTests::DELETE_ENGINE_CLIENT_FOLDER)});
 
         CHECK(project.engineExists(TechEngineTests::DELETE_ENGINE_CLIENT_FOLDER));
     }
