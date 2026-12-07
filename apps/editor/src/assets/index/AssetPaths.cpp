@@ -38,8 +38,7 @@ namespace TechEngine {
     }
 
     std::string_view AssetPaths::stemOf(const std::string_view path) {
-        const std::size_t slash = path.find_last_of('/');
-        const std::string_view fileName = slash == std::string_view::npos ? path : path.substr(slash + 1);
+        const std::string_view fileName = nameOf(path);
         const std::size_t dot = fileName.find_last_of('.');
         if (dot == std::string_view::npos || dot == 0) {
             return fileName;
