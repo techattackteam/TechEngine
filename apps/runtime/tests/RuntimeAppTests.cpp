@@ -483,6 +483,11 @@ static void writePack(const ScratchDirectory& scratch, const std::string_view na
     scratch.writeFile(std::filesystem::path("assets") / name, std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
 }
 
+static void writeCommonPack(const ScratchDirectory& scratch, const TechEngine::BootRecord& record, const std::span<const std::byte> scene) {
+    const std::vector<std::byte> bootRecord = bootRecordBytes(record);
+    writePack(scratch, "common.tepack", {{STARTUP_SCENE_ID, TechEngine::SCENE_TYPE_TAG, STARTUP_SCENE_NAME, scene}}, bootRecord);
+}
+
 static void writeClientExport(const ScratchDirectory& scratch, const TechEngine::Side sceneSide, const std::span<const std::byte> scene) {
     const std::vector<std::byte> bootRecord = bootRecordBytes(clientBootRecord(sceneSide));
     const std::vector<std::byte> settings = rendererSettingsBytes({});
@@ -819,9 +824,7 @@ TEST_CASE("a missing common pack ends the startup load with NotFound and loads n
 
 TEST_CASE("a missing client pack ends the startup load with NotFound and loads nothing", "[runtime][load][os]") {
     const ScratchDirectory scratch{"runtimeMissingClient"};
-    const std::vector<std::byte> scene = startupSceneBytes();
-    const std::vector<std::byte> bootRecord = bootRecordBytes(clientBootRecord(TechEngine::Side::Common));
-    writePack(scratch, "common.tepack", {{STARTUP_SCENE_ID, TechEngine::SCENE_TYPE_TAG, STARTUP_SCENE_NAME, scene}}, bootRecord);
+    writeCommonPack(scratch, clientBootRecord(TechEngine::Side::Common), startupSceneBytes());
     RuntimeProbe runtime{scratch.root()};
     checkStartupLoadFails(runtime, TechEngine::FileError::NotFound);
 }
@@ -849,9 +852,7 @@ TEST_CASE("a boot record that names no startup scene ends the startup load as Ma
     const ScratchDirectory scratch{"runtimeNullStartupScene"};
     TechEngine::BootRecord record = clientBootRecord(TechEngine::Side::Common);
     record.startupScene = TechEngine::ResourceId();
-    const std::vector<std::byte> bootRecord = bootRecordBytes(record);
-    const std::vector<std::byte> scene = startupSceneBytes();
-    writePack(scratch, "common.tepack", {{STARTUP_SCENE_ID, TechEngine::SCENE_TYPE_TAG, STARTUP_SCENE_NAME, scene}}, bootRecord);
+    writeCommonPack(scratch, record, startupSceneBytes());
     writePack(scratch, "client.tepack", {}, {});
     RuntimeProbe runtime{scratch.root()};
     checkStartupLoadFails(runtime, TechEngine::ReadError::Malformed);
@@ -900,10 +901,8 @@ static std::vector<std::byte> shaderBytes(const TechEngine::ResourceId id) {
 static void writeClientExportWithShader(const ScratchDirectory& scratch, const std::span<const std::byte> forwardShader) {
     TechEngine::BootRecord record = clientBootRecord(TechEngine::Side::Common);
     record.sides.push_back({FORWARD_SHADER_ID, TechEngine::Side::Client});
-    const std::vector<std::byte> bootRecord = bootRecordBytes(record);
-    const std::vector<std::byte> scene = startupSceneBytes();
     const std::vector<std::byte> settings = rendererSettingsBytes(FORWARD_SHADER_ID);
-    writePack(scratch, "common.tepack", {{STARTUP_SCENE_ID, TechEngine::SCENE_TYPE_TAG, STARTUP_SCENE_NAME, scene}}, bootRecord);
+    writeCommonPack(scratch, record, startupSceneBytes());
     writePack(
         scratch,
         "client.tepack",
@@ -930,10 +929,8 @@ TEST_CASE("a boot record with no renderer settings ends the startup load as Malf
         record.systemSettings[0].settings = TechEngine::ResourceId();
     }
 
-    const std::vector<std::byte> bootRecord = bootRecordBytes(record);
-    const std::vector<std::byte> scene = startupSceneBytes();
     const std::vector<std::byte> settings = rendererSettingsBytes({});
-    writePack(scratch, "common.tepack", {{STARTUP_SCENE_ID, TechEngine::SCENE_TYPE_TAG, STARTUP_SCENE_NAME, scene}}, bootRecord);
+    writeCommonPack(scratch, record, startupSceneBytes());
     writePack(scratch, "client.tepack", {rendererSettingsEntry(settings)}, {});
     RuntimeProbe runtime{scratch.root()};
     checkStartupLoadFails(runtime, TechEngine::ReadError::Malformed);
@@ -942,9 +939,7 @@ TEST_CASE("a boot record with no renderer settings ends the startup load as Malf
 
 TEST_CASE("renderer settings the client's packs do not hold end the startup load as Malformed", "[runtime][load][os]") {
     const ScratchDirectory scratch{"runtimeAbsentRendererSettings"};
-    const std::vector<std::byte> bootRecord = bootRecordBytes(clientBootRecord(TechEngine::Side::Common));
-    const std::vector<std::byte> scene = startupSceneBytes();
-    writePack(scratch, "common.tepack", {{STARTUP_SCENE_ID, TechEngine::SCENE_TYPE_TAG, STARTUP_SCENE_NAME, scene}}, bootRecord);
+    writeCommonPack(scratch, clientBootRecord(TechEngine::Side::Common), startupSceneBytes());
     writePack(scratch, "client.tepack", {}, {});
     RuntimeProbe runtime{scratch.root()};
     prepareStartupLoad(runtime);
@@ -1037,9 +1032,8 @@ static std::vector<std::byte> triangleMeshBytes() {
 static void writeClientExportWithMesh(const ScratchDirectory& scratch, const std::span<const std::byte> scene, const std::span<const std::byte> mesh) {
     TechEngine::BootRecord record = clientBootRecord(TechEngine::Side::Common);
     record.sides.push_back({TRIANGLE_MESH_ID, TechEngine::Side::Client});
-    const std::vector<std::byte> bootRecord = bootRecordBytes(record);
     const std::vector<std::byte> settings = rendererSettingsBytes({});
-    writePack(scratch, "common.tepack", {{STARTUP_SCENE_ID, TechEngine::SCENE_TYPE_TAG, STARTUP_SCENE_NAME, scene}}, bootRecord);
+    writeCommonPack(scratch, record, scene);
     writePack(scratch, "client.tepack", {{TRIANGLE_MESH_ID, TechEngine::MESH_TYPE_TAG, TRIANGLE_MESH_NAME, mesh}, rendererSettingsEntry(settings)}, {});
 }
 

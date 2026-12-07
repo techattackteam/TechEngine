@@ -79,6 +79,24 @@ static void checkField(const ComponentRow& row, const std::uint32_t index, const
     CHECK(field.value == value);
 }
 
+template<typename C>
+static EditorSnapshot loneComponentSnapshot() {
+    TechEngine::ComponentRegistry registry;
+    registry.registerComponent<TechEngine::Hierarchy>(TechEngine::Hierarchy::tag);
+    registry.registerComponent<Transform>(Transform::tag);
+    registry.registerComponent<TechEngine::Name>(TechEngine::Name::tag);
+    registry.registerComponent<C>(C::tag);
+    TechEngine::Scene scene(registry);
+    const Entity entity = scene.createEntity();
+    scene.addComponent<C>(entity);
+    TechEngine::EditSession session;
+    session.setSelection({entity}, entity, 1);
+
+    EditorSnapshot snapshot;
+    session.buildSnapshot(scene, registry, snapshot);
+    return snapshot;
+}
+
 TEST_CASE("an empty scene publishes no rows, no selection and equal revisions", "[editor][edit]") {
     EditTestScene edit;
 
@@ -468,19 +486,7 @@ TEST_CASE("each field row holds its kind and the value the inspector shows", "[e
 }
 
 TEST_CASE("a selected Camera is published as five editable fields in visit order", "[editor][edit]") {
-    TechEngine::ComponentRegistry registry;
-    registry.registerComponent<TechEngine::Hierarchy>(TechEngine::Hierarchy::tag);
-    registry.registerComponent<Transform>(Transform::tag);
-    registry.registerComponent<TechEngine::Name>(TechEngine::Name::tag);
-    registry.registerComponent<TechEngine::Camera>(TechEngine::Camera::tag);
-    TechEngine::Scene scene(registry);
-    const Entity entity = scene.createEntity();
-    scene.addComponent<TechEngine::Camera>(entity);
-    TechEngine::EditSession session;
-    session.setSelection({entity}, entity, 1);
-
-    EditorSnapshot snapshot;
-    session.buildSnapshot(scene, registry, snapshot);
+    const EditorSnapshot snapshot = loneComponentSnapshot<TechEngine::Camera>();
 
     const ComponentRow& row = componentRowFor(snapshot, TechEngine::componentTypeId<TechEngine::Camera>());
     CHECK(row.tag == TechEngine::Camera::tag);
@@ -494,19 +500,7 @@ TEST_CASE("a selected Camera is published as five editable fields in visit order
 }
 
 TEST_CASE("a selected SpotLight is published as five editable fields in visit order, its colour as one", "[editor][edit]") {
-    TechEngine::ComponentRegistry registry;
-    registry.registerComponent<TechEngine::Hierarchy>(TechEngine::Hierarchy::tag);
-    registry.registerComponent<Transform>(Transform::tag);
-    registry.registerComponent<TechEngine::Name>(TechEngine::Name::tag);
-    registry.registerComponent<TechEngine::SpotLight>(TechEngine::SpotLight::tag);
-    TechEngine::Scene scene(registry);
-    const Entity entity = scene.createEntity();
-    scene.addComponent<TechEngine::SpotLight>(entity);
-    TechEngine::EditSession session;
-    session.setSelection({entity}, entity, 1);
-
-    EditorSnapshot snapshot;
-    session.buildSnapshot(scene, registry, snapshot);
+    const EditorSnapshot snapshot = loneComponentSnapshot<TechEngine::SpotLight>();
 
     const ComponentRow& row = componentRowFor(snapshot, TechEngine::componentTypeId<TechEngine::SpotLight>());
     CHECK(row.tag == TechEngine::SpotLight::tag);

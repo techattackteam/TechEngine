@@ -75,6 +75,8 @@ namespace TechEngine {
 
         void beginRename(const EditorSnapshot& snapshot, Entity entity);
 
+        void destroySelection(const EditorSnapshot& snapshot);
+
         void createChild(Entity parent);
     };
 }
