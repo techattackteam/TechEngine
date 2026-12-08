@@ -71,8 +71,6 @@ namespace TechEngine {
 
         void drawMenu(const EditorSnapshot& snapshot);
 
-        void handleKeys(const EditorSnapshot& snapshot);
-
         void beginRename(const EditorSnapshot& snapshot, Entity entity);
 
         void destroySelection(const EditorSnapshot& snapshot);

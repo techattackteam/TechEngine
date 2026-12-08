@@ -46,6 +46,7 @@ techengine_app(editor
           src/ui/EditorTheme.cpp
           src/ui/ImGuiBridge.cpp
           src/ui/PanelsManager.cpp
+          src/ui/ShortcutList.cpp
           src/ui/ViewTextureSwap.cpp
           src/ui/creators/AssetCreators.cpp
           src/ui/panels/AssetBrowserPanel.cpp
@@ -106,6 +107,7 @@ techengine_app(editor
           src/ui/EditorTheme.hpp
           src/ui/ImGuiBridge.hpp
           src/ui/PanelsManager.hpp
+          src/ui/ShortcutList.hpp
           src/ui/TransformSpace.hpp
           src/ui/ViewTextureSwap.hpp
           src/ui/creators/AssetCreator.hpp
@@ -166,6 +168,7 @@ techengine_app(editor
           tests/project/ProjectTests.cpp
           tests/ui/AssetBrowserPanelTests.cpp
           tests/ui/SceneViewPanelTests.cpp
+          tests/ui/ShortcutListTests.cpp
           tests/ui/ViewTextureSwapTests.cpp)
 
 # On the object library, so the editor's tests can export the dev project too.

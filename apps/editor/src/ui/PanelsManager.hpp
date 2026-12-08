@@ -1,5 +1,6 @@
 #pragma once
 
+#include <ui/ShortcutList.hpp>
 #include <ui/TransformSpace.hpp>
 #include <ui/panels/AssetBrowserPanel.hpp>
 #include <ui/panels/ConsolePanel.hpp>
@@ -24,6 +25,7 @@ namespace TechEngine {
         EditorCommands* m_commands = nullptr;
         std::function<void()> m_exportProject;
         std::function<void()> m_runProject;
+        ShortcutList m_shortcuts;
         TransformSpace m_transformSpace = TransformSpace::Local;
         ViewMode m_sceneViewMode = ViewMode::Lit;
         HierarchyPanel m_hierarchy;
@@ -51,8 +53,6 @@ namespace TechEngine {
 
     private:
         void drawMainMenuBar(bool canRun);
-
-        void handleShortcuts();
 
         void drawDockSpace();
 

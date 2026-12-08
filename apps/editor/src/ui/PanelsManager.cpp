@@ -12,10 +12,14 @@ namespace TechEngine {
     // Split from what the hierarchy leaves, so 0.25 of the remaining 80% is a fifth of the window.
     static constexpr float INSPECTOR_WIDTH_RATIO = 0.25f;
     static constexpr float CONSOLE_HEIGHT_RATIO = 0.3f;
+    static constexpr ImGuiKeyChord SAVE_CHORD = ImGuiMod_Ctrl | ImGuiKey_S;
 
     PanelsManager::PanelsManager(EditorCommands& commands, ConsoleHistory& consoleHistory, std::function<void()> exportProject, std::function<void()> runProject)
         : m_commands(&commands), m_exportProject(std::move(exportProject)), m_runProject(std::move(runProject)), m_hierarchy(commands), m_inspector(commands, m_transformSpace), m_sceneView(commands, m_transformSpace, m_sceneViewMode), m_console(consoleHistory),
           m_assetBrowser(commands), m_renderer(m_sceneViewMode) {
+        m_shortcuts.add(SAVE_CHORD, ShortcutScope::Global, [this](const EditorSnapshot&) {
+            m_commands->save();
+        });
     }
 
     void PanelsManager::registerSettings() {
@@ -25,7 +29,7 @@ namespace TechEngine {
     void PanelsManager::draw(const EditorSnapshot& snapshot, const bool canRun, std::vector<ViewRequest>& views) {
         // The menu bar takes its height from the viewport's work area, which the dockspace then fills.
         drawMainMenuBar(canRun);
-        handleShortcuts();
+        m_shortcuts.run(snapshot);
         // A dockspace hosts only the windows submitted after it in the same frame.
         drawDockSpace();
         m_hierarchy.draw(snapshot);
@@ -53,8 +57,7 @@ namespace TechEngine {
             return;
         }
         if (ImGui::BeginMenu("File")) {
-            // The shortcut text is only drawn; handleShortcuts() is what reacts to Ctrl+S.
-            if (ImGui::MenuItem("Save", "Ctrl+S")) {
+            if (ImGui::MenuItem("Save", ImGui::GetKeyChordName(SAVE_CHORD))) {
                 m_commands->save();
             }
             if (ImGui::MenuItem("Export")) {
@@ -72,12 +75,6 @@ namespace TechEngine {
             ImGui::EndMenu();
         }
         ImGui::EndMainMenuBar();
-    }
-
-    void PanelsManager::handleShortcuts() {
-        if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S, ImGuiInputFlags_RouteGlobal)) {
-            m_commands->save();
-        }
     }
 
     void PanelsManager::drawDockSpace() {
