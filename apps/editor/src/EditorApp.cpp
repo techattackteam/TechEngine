@@ -327,11 +327,16 @@ namespace TechEngine {
         // Otherwise a gizmo drag on a floating scene view also drags the window, because the view's image is not an item
         // that claims the click.
         io.ConfigWindowsMoveFromTitleBarOnly = true;
+        io.Fonts->AddFontDefaultVector();
     }
 
     void EditorApp::initImGuiPlatform() {
         const bool initialized = ImGui_ImplGlfw_InitForOpenGL(nativeWindow(), true);
         TE_CHECK(initialized, "Failed to init ImGui_ImplGlfw");
+        const float scale = ImGui_ImplGlfw_GetContentScaleForWindow(nativeWindow());
+        ImGuiStyle& style = ImGui::GetStyle();
+        style.ScaleAllSizes(scale);
+        style.FontScaleDpi = scale;
     }
 
     void EditorApp::loadLayout() {
