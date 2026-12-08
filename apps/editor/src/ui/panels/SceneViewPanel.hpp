@@ -41,6 +41,8 @@ namespace TechEngine {
         // While true main must build a frame even with no input, or an easing zoom, focus or rotation stalls.
         bool isCameraMoving() const;
 
+        ImGuizmo::OPERATION getGizmoOperation() const;
+
     protected:
         void updateCamera(const EditorSnapshot& snapshot, const ImVec2& imageSize, bool imageHovered) override;
 
@@ -53,7 +55,9 @@ namespace TechEngine {
     private:
         void trackDrags(bool imageHovered);
 
-        void readGizmoKeys();
+        void switchGizmoOperation(ImGuizmo::OPERATION operation);
+
+        void focusSelected(const EditorSnapshot& snapshot);
 
         void drawToolbar(const ImVec2& imageMin);
 

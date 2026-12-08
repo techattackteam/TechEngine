@@ -1,7 +1,10 @@
 #pragma once
 
+#include <ui/ShortcutList.hpp>
+
 #include <imgui.h>
 
+#include <functional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -19,13 +22,17 @@ namespace TechEngine {
         // ImGui keys the saved layout by this name, so renaming a panel loses its place in the dock.
         std::string m_name;
         std::vector<PanelStyleVar> m_styleVars;
+        ShortcutList m_shortcuts;
 
     public:
         explicit Panel(std::string name);
 
         virtual ~Panel() = default;
 
-        // False when the panel is hidden, such as a tab behind another, and onDraw did not run.
+        Panel(const Panel&) = delete;
+        Panel& operator=(const Panel&) = delete;
+
+        // False when the panel is hidden, such as a tab behind another, and onDraw did not run
         bool draw(const EditorSnapshot& snapshot);
 
         const std::string& getName() const;
@@ -35,6 +42,8 @@ namespace TechEngine {
         void addStyleVar(ImGuiStyleVar var, float value);
 
         void addStyleVar(ImGuiStyleVar var, ImVec2 value);
+
+        void addShortcut(ImGuiKeyChord chord, ShortcutScope scope, std::function<void(const EditorSnapshot&)> action);
 
         virtual void onDraw(const EditorSnapshot& snapshot) = 0;
     };

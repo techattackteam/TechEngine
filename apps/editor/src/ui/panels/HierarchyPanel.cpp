@@ -5,6 +5,7 @@
 #include <ui/widgets/AssetDragDrop.hpp>
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <cfloat>
@@ -21,6 +22,8 @@ namespace TechEngine {
     static constexpr const char* ENTITY_MENU = "HierarchyEntityMenu";
     static constexpr float DROP_EDGE_RATIO = 0.25f;
     static constexpr float INSERTION_LINE_THICKNESS = 2.0f;
+    static constexpr ImGuiKeyChord DELETE_CHORD = ImGuiKey_Delete;
+    static constexpr ImGuiKeyChord RENAME_CHORD = ImGuiKey_F2;
 
     static bool readEntitiesPayload(const ImGuiPayload* payload, std::vector<Entity>& out) {
         if (payload == nullptr || !payload->IsDataType(ENTITY_PAYLOAD) || payload->DataSize <= 0 || payload->DataSize % static_cast<int>(sizeof(Entity)) != 0) {
@@ -32,6 +35,17 @@ namespace TechEngine {
     }
 
     HierarchyPanel::HierarchyPanel(EditorCommands& commands) : Panel("Hierarchy"), m_commands(&commands) {
+        addShortcut(DELETE_CHORD, ShortcutScope::Focused, [this](const EditorSnapshot& snapshot) {
+            if (!m_renaming.valid() && !m_selection.empty()) {
+                destroySelection(snapshot);
+            }
+        });
+        // ImGui does not hold F2 back while the rename field is active, because F2 types no character.
+        addShortcut(RENAME_CHORD, ShortcutScope::Focused, [this](const EditorSnapshot& snapshot) {
+            if (!m_renaming.valid() && m_active.valid()) {
+                beginRename(snapshot, m_active);
+            }
+        });
     }
 
     void HierarchyPanel::onDraw(const EditorSnapshot& snapshot) {
@@ -78,20 +92,6 @@ namespace TechEngine {
 
         drawEmptySpace(snapshot);
         drawMenu(snapshot);
-        handleKeys(snapshot);
-    }
-
-    void HierarchyPanel::handleKeys(const EditorSnapshot& snapshot) {
-        // Delete and F2 would otherwise fire while a name is being typed.
-        const bool typing = m_renaming.valid() || ImGui::GetIO().WantTextInput;
-        if (typing || !ImGui::IsWindowFocused() || m_selection.empty()) {
-            return;
-        }
-        if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
-            destroySelection(snapshot);
-        } else if (ImGui::IsKeyPressed(ImGuiKey_F2, false) && m_active.valid()) {
-            beginRename(snapshot, m_active);
-        }
     }
 
     void HierarchyPanel::collectVisibleRows(const EditorSnapshot& snapshot) {
@@ -432,10 +432,10 @@ namespace TechEngine {
             if (ImGui::MenuItem("Create Child")) {
                 createChild(m_menuTarget);
             }
-            if (ImGui::MenuItem("Rename", "F2")) {
+            if (ImGui::MenuItem("Rename", ImGui::GetKeyChordName(RENAME_CHORD))) {
                 beginRename(snapshot, m_menuTarget);
             }
-            if (ImGui::MenuItem("Delete", "Del")) {
+            if (ImGui::MenuItem("Delete", ImGui::GetKeyChordName(DELETE_CHORD))) {
                 destroySelection(snapshot);
             }
         } else if (ImGui::MenuItem("Create")) {

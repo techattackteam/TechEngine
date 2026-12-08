@@ -12,6 +12,7 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/matrix.hpp>
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <array>
@@ -28,8 +29,24 @@ namespace TechEngine {
     static constexpr float SNAP_SCALE_STEP = 0.1f;
     static constexpr float SNAP_SHIFT_MULTIPLIER = 2.0f;
     static constexpr float SNAP_CTRL_MULTIPLIER = 0.5f;
+    static constexpr ImGuiKeyChord MOVE_CHORD = ImGuiKey_W;
+    static constexpr ImGuiKeyChord ROTATE_CHORD = ImGuiKey_E;
+    static constexpr ImGuiKeyChord SCALE_CHORD = ImGuiKey_R;
+    static constexpr ImGuiKeyChord FOCUS_CHORD = ImGuiKey_F;
 
     SceneViewPanel::SceneViewPanel(EditorCommands& commands, TransformSpace& transformSpace, const ViewMode& viewMode) : ViewPanel("Scene", SCENE_VIEW_TOKEN), m_commands(&commands), m_transformSpace(&transformSpace), m_viewMode(&viewMode) {
+        addShortcut(MOVE_CHORD, ShortcutScope::Global, [this](const EditorSnapshot&) {
+            switchGizmoOperation(ImGuizmo::TRANSLATE);
+        });
+        addShortcut(ROTATE_CHORD, ShortcutScope::Global, [this](const EditorSnapshot&) {
+            switchGizmoOperation(ImGuizmo::ROTATE);
+        });
+        addShortcut(SCALE_CHORD, ShortcutScope::Global, [this](const EditorSnapshot&) {
+            switchGizmoOperation(ImGuizmo::SCALE);
+        });
+        addShortcut(FOCUS_CHORD, ShortcutScope::Global, [this](const EditorSnapshot& snapshot) {
+            focusSelected(snapshot);
+        });
     }
 
     void SceneViewPanel::updateCamera(const EditorSnapshot& snapshot, const ImVec2& imageSize, const bool imageHovered) {
@@ -53,12 +70,6 @@ namespace TechEngine {
         if (imageHovered) {
             input.zoom = io.MouseWheel;
         }
-
-        // Any panel may have focus, such as the hierarchy right after a click on the entity, so F is not tied to this one.
-        const bool focusPressed = !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F, false);
-        if (focusPressed && input.hasPivot) {
-            m_camera.focus(input.pivot, selectedRadius);
-        }
         m_camera.update(input, io.DeltaTime);
     }
 
@@ -68,6 +79,10 @@ namespace TechEngine {
 
     bool SceneViewPanel::isCameraMoving() const {
         return m_looking || m_panning || m_camera.isMoving();
+    }
+
+    ImGuizmo::OPERATION SceneViewPanel::getGizmoOperation() const {
+        return m_gizmoOperation;
     }
 
     void SceneViewPanel::describeView(const EditorSnapshot& snapshot, ViewRequest& request) const {
@@ -102,7 +117,6 @@ namespace TechEngine {
     }
 
     void SceneViewPanel::drawOverImage(const EditorSnapshot& snapshot, const ImVec2& imageMin, const ImVec2& imageSize) {
-        readGizmoKeys();
         drawGizmo(snapshot, imageMin, imageSize);
         drawToolbar(imageMin);
     }
@@ -123,21 +137,20 @@ namespace TechEngine {
         }
     }
 
-    void SceneViewPanel::readGizmoKeys() {
-        const ImGuiIO& io = ImGui::GetIO();
-        // As with F, any panel may have focus. A switch during a drag would hand ImGuizmo another operation than the one
-        // the drag started with.
-        if (io.WantTextInput || io.KeyCtrl || io.KeyAlt || ImGuizmo::IsUsing()) {
+    void SceneViewPanel::switchGizmoOperation(const ImGuizmo::OPERATION operation) {
+        // A switch during a drag would hand ImGuizmo another operation than the one the drag started with.
+        if (ImGuizmo::IsUsing()) {
             return;
         }
-        if (ImGui::IsKeyPressed(ImGuiKey_W, false)) {
-            m_gizmoOperation = ImGuizmo::TRANSLATE;
-        }
-        if (ImGui::IsKeyPressed(ImGuiKey_E, false)) {
-            m_gizmoOperation = ImGuizmo::ROTATE;
-        }
-        if (ImGui::IsKeyPressed(ImGuiKey_R, false)) {
-            m_gizmoOperation = ImGuizmo::SCALE;
+        m_gizmoOperation = operation;
+    }
+
+    void SceneViewPanel::focusSelected(const EditorSnapshot& snapshot) {
+        Vec3 pivot(0.0f);
+        float radius = 0.0f;
+        const bool found = findSelected(snapshot, pivot, radius);
+        if (found) {
+            m_camera.focus(pivot, radius);
         }
     }
 
@@ -147,20 +160,24 @@ namespace TechEngine {
         if (drawToolbarButton("Move", m_gizmoOperation == ImGuizmo::TRANSLATE)) {
             m_gizmoOperation = ImGuizmo::TRANSLATE;
         }
+        ImGui::SetItemTooltip("Move the selection (%s)", ImGui::GetKeyChordName(MOVE_CHORD));
         ImGui::SameLine();
         if (drawToolbarButton("Rotate", m_gizmoOperation == ImGuizmo::ROTATE)) {
             m_gizmoOperation = ImGuizmo::ROTATE;
         }
+        ImGui::SetItemTooltip("Rotate the selection (%s)", ImGui::GetKeyChordName(ROTATE_CHORD));
         ImGui::SameLine();
         if (drawToolbarButton("Scale", m_gizmoOperation == ImGuizmo::SCALE)) {
             m_gizmoOperation = ImGuizmo::SCALE;
         }
+        ImGui::SetItemTooltip("Scale the selection (%s)", ImGui::GetKeyChordName(SCALE_CHORD));
         ImGui::SameLine();
         // ImGuizmo always scales in local space, whatever this shows.
         const bool world = *m_transformSpace == TransformSpace::World;
         if (ImGui::Button(world ? "World" : "Local")) {
             *m_transformSpace = world ? TransformSpace::Local : TransformSpace::World;
         }
+        ImGui::SetItemTooltip("Local moves and rotates along the selection's own axes, World along the world's.\nThe inspector's Transform follows it too. A scale always uses the selection's own axes.");
         ImGui::SameLine();
         if (drawToolbarButton("Snap", m_snapping)) {
             m_snapping = !m_snapping;

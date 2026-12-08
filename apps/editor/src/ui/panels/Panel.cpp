@@ -19,6 +19,7 @@ namespace TechEngine {
         }
         const bool visible = ImGui::Begin(m_name.c_str(), nullptr, ImGuiWindowFlags_NoCollapse);
         if (visible) {
+            m_shortcuts.run(snapshot);
             onDraw(snapshot);
         }
         ImGui::PopStyleVar(static_cast<int>(m_styleVars.size()));
@@ -33,6 +34,10 @@ namespace TechEngine {
 
     void Panel::addStyleVar(const ImGuiStyleVar var, const ImVec2 value) {
         m_styleVars.push_back(PanelStyleVar{var, value});
+    }
+
+    void Panel::addShortcut(const ImGuiKeyChord chord, const ShortcutScope scope, std::function<void(const EditorSnapshot&)> action) {
+        m_shortcuts.add(chord, scope, std::move(action));
     }
 
     const std::string& Panel::getName() const {

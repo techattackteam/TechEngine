@@ -4,10 +4,12 @@
 #include <TechEngine/core/scene/components/Transform.hpp>
 
 #include <edit/snapshot/EditorSnapshot.hpp>
+#include <ui/ImGuiTestContext.hpp>
 #include <ui/PanelAppProbe.hpp>
 #include <ui/panels/GameViewPanel.hpp>
 #include <ui/panels/SceneViewPanel.hpp>
 
+#include <ImGuizmo.h>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <glm/geometric.hpp>
@@ -24,17 +26,16 @@ using TechEngine::SceneViewPanel;
 using TechEngine::Transform;
 using TechEngine::Vec3;
 using TechEngine::ViewRequest;
+using TechEngineTests::ImGuiTestContext;
 using TechEngineTests::PanelAppProbe;
 
-static constexpr float FRAME = 1.0f / 60.0f;
 static constexpr ImVec2 PANEL_POSITION(0.0f, 0.0f);
 static constexpr ImVec2 PANEL_SIZE(640.0f, 480.0f);
 static constexpr ImVec2 IN_VIEW(320.0f, 240.0f);
 static constexpr ImVec2 OUTSIDE_VIEW(900.0f, 700.0f);
 
 struct HeadlessImGui {
-    ImGuiContext* previous = nullptr;
-    ImGuiContext* context = nullptr;
+    ImGuiTestContext context;
     PanelAppProbe app;
     TechEngine::TransformSpace transformSpace = TechEngine::TransformSpace::Local;
     TechEngine::ViewMode viewMode = TechEngine::ViewMode::Lit;
@@ -43,29 +44,12 @@ struct HeadlessImGui {
     bool otherWindowFocused = false;
 
     HeadlessImGui() {
-        previous = ImGui::GetCurrentContext();
-        context = ImGui::CreateContext();
-        // CreateContext leaves an earlier context current.
-        ImGui::SetCurrentContext(context);
-        ImGuiIO& io = ImGui::GetIO();
-        io.IniFilename = nullptr;
-        io.DisplaySize = ImVec2(1024.0f, 768.0f);
-        io.DeltaTime = FRAME;
-        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
         frame([](ImGuiIO& events) {
             events.AddMousePosEvent(OUTSIDE_VIEW.x, OUTSIDE_VIEW.y);
         });
         frame();
         frame();
     }
-
-    ~HeadlessImGui() {
-        ImGui::DestroyContext(context);
-        ImGui::SetCurrentContext(previous);
-    }
-
-    HeadlessImGui(const HeadlessImGui&) = delete;
-    HeadlessImGui& operator=(const HeadlessImGui&) = delete;
 
     void frame(const std::function<void(ImGuiIO&)>& events = {}) {
         ImGuiIO& io = ImGui::GetIO();
@@ -94,6 +78,15 @@ struct HeadlessImGui {
 
     ViewRequest describe() const {
         return panel.describe(snapshot, true);
+    }
+
+    void press(const ImGuiKeyChord chord) {
+        frame([chord](ImGuiIO& io) {
+            TechEngineTests::addChordEvents(io, chord, true);
+        });
+        frame([chord](ImGuiIO& io) {
+            TechEngineTests::addChordEvents(io, chord, false);
+        });
     }
 };
 
@@ -324,4 +317,38 @@ TEST_CASE("shift speeds up and ctrl slows down the scene view's zoom", "[editor]
     REQUIRE(normal > 0.5f);
     CHECK(zoomTravelWith(ImGuiMod_Shift) == Approx(normal * TechEngine::FlyCamera::FAST_MULTIPLIER).margin(0.001f));
     CHECK(zoomTravelWith(ImGuiMod_Ctrl) == Approx(normal * TechEngine::FlyCamera::SLOW_MULTIPLIER).margin(0.001f));
+}
+
+TEST_CASE("W, E and R switch the gizmo's operation while another panel has focus", "[editor][ui]") {
+    HeadlessImGui imgui;
+    imgui.otherWindowFocused = true;
+    imgui.frame();
+    imgui.frame();
+    REQUIRE(imgui.panel.getGizmoOperation() == ImGuizmo::TRANSLATE);
+
+    imgui.press(ImGuiKey_E);
+    CHECK(imgui.panel.getGizmoOperation() == ImGuizmo::ROTATE);
+    imgui.press(ImGuiKey_R);
+    CHECK(imgui.panel.getGizmoOperation() == ImGuizmo::SCALE);
+    imgui.press(ImGuiKey_R);
+    CHECK(imgui.panel.getGizmoOperation() == ImGuizmo::SCALE);
+    imgui.press(ImGuiKey_W);
+    CHECK(imgui.panel.getGizmoOperation() == ImGuizmo::TRANSLATE);
+}
+
+TEST_CASE("W, E and R leave the gizmo's operation alone while Ctrl or Alt is held", "[editor][ui]") {
+    HeadlessImGui imgui;
+    imgui.otherWindowFocused = true;
+    imgui.frame();
+    imgui.frame();
+
+    imgui.press(ImGuiMod_Ctrl | ImGuiKey_E);
+    CHECK(imgui.panel.getGizmoOperation() == ImGuizmo::TRANSLATE);
+    imgui.press(ImGuiMod_Alt | ImGuiKey_R);
+    CHECK(imgui.panel.getGizmoOperation() == ImGuizmo::TRANSLATE);
+
+    imgui.press(ImGuiKey_E);
+    REQUIRE(imgui.panel.getGizmoOperation() == ImGuizmo::ROTATE);
+    imgui.press(ImGuiMod_Ctrl | ImGuiKey_W);
+    CHECK(imgui.panel.getGizmoOperation() == ImGuizmo::ROTATE);
 }
