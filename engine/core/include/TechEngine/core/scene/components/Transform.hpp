@@ -38,6 +38,8 @@ namespace TechEngine {
 
         void updateWorld(const Mat4& parentWorldMatrix, const TransformValues& parentWorld);
 
+        static Mat4 toMatrix(const TransformValues& values);
+
     public:
         static constexpr std::string_view tag = "TechEngine::Transform";
 
