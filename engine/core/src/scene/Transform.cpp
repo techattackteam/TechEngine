@@ -54,12 +54,7 @@ namespace TechEngine {
 
     bool Transform::setWorld(const TransformValues& values) {
         const glm::bvec3 isScaleZero = glm::equal(values.scale, Vec3(0.0f));
-        if (glm::any(isScaleZero) || m_scene == nullptr || !m_scene->ownsTransform(m_entity, this)) {
-            return false;
-        }
-
-        TransformValues local;
-        return m_scene->fromWorldToLocal(m_entity, values, local) && setLocal(local);
+        return !glm::any(isScaleZero) && setWorld(toMatrix(values));
     }
 
     bool Transform::setWorld(const Mat4& world) {
@@ -71,9 +66,12 @@ namespace TechEngine {
         return m_scene->fromWorldToLocal(m_entity, world, local) && setLocal(local);
     }
 
+    Mat4 Transform::toMatrix(const TransformValues& values) {
+        return glm::translate(Mat4(1.0f), values.position) * glm::mat4_cast(values.rotation) * glm::scale(Mat4(1.0f), values.scale);
+    }
+
     void Transform::updateWorld(const Mat4& parentWorldMatrix, const TransformValues& parentWorld) {
-        const Mat4 localMatrix = glm::translate(Mat4(1.0f), m_local.position) * glm::mat4_cast(m_local.rotation) * glm::scale(Mat4(1.0f), m_local.scale);
-        m_worldMatrix = parentWorldMatrix * localMatrix;
+        m_worldMatrix = parentWorldMatrix * toMatrix(m_local);
         m_world = parentWorld * m_local;
         m_world.position = Vec3(m_worldMatrix[3]);
     }
