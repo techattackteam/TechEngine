@@ -165,6 +165,27 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: xvfb-run -a glxinfo -B
 
+      # ccache-action unpacks ccache on Windows with `unzip`, which Git for Windows 2.56.1
+      # stopped shipping, so the action fails on any windows-2022 image from 20261207 on
+      # (hendrikmuhs/ccache-action#487). Its default `install: detect` skips the install
+      # when ccache is already on PATH, so this step installs it first. Drop the step once
+      # the action extracts without `unzip`.
+      - name: Install ccache (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = '4.13.6'
+          $sha256 = '3d7cebb05850ad704e197b3f1d3f0f924ab6c9fdfc561578e146184fe9d89380'
+          $zip = Join-Path $env:RUNNER_TEMP "ccache-$version-windows-x86_64.zip"
+          $dir = Join-Path $env:RUNNER_TEMP 'ccache-bin'
+          Invoke-WebRequest -MaximumRetryCount 5 -OutFile $zip `
+            "https://github.com/ccache/ccache/releases/download/v$version/ccache-$version-windows-x86_64.zip"
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $sha256) { throw "ccache $version checksum mismatch" }
+          Expand-Archive $zip -DestinationPath $dir
+          $exe = Get-ChildItem $dir -Recurse -Filter ccache.exe | Select-Object -First 1
+          if (-not $exe) { throw "ccache.exe not found in $zip" }
+          Add-Content $env:GITHUB_PATH $exe.DirectoryName
+
       # ccache degrades gracefully: a cold/unreachable cache just compiles slower,
       # it never fails a compile (unlike sccache-as-launcher gating on a live backend).
       - name: ccache
@@ -423,6 +444,23 @@ jobs:
             libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev
             libwayland-bin libwayland-dev libxkbcommon-dev
             xvfb xauth libgl1-mesa-dri libegl1 libegl-mesa0 mesa-vulkan-drivers
+
+      # Same install as build-test; see the comment there.
+      - name: Install ccache (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = '4.13.6'
+          $sha256 = '3d7cebb05850ad704e197b3f1d3f0f924ab6c9fdfc561578e146184fe9d89380'
+          $zip = Join-Path $env:RUNNER_TEMP "ccache-$version-windows-x86_64.zip"
+          $dir = Join-Path $env:RUNNER_TEMP 'ccache-bin'
+          Invoke-WebRequest -MaximumRetryCount 5 -OutFile $zip `
+            "https://github.com/ccache/ccache/releases/download/v$version/ccache-$version-windows-x86_64.zip"
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $sha256) { throw "ccache $version checksum mismatch" }
+          Expand-Archive $zip -DestinationPath $dir
+          $exe = Get-ChildItem $dir -Recurse -Filter ccache.exe | Select-Object -First 1
+          if (-not $exe) { throw "ccache.exe not found in $zip" }
+          Add-Content $env:GITHUB_PATH $exe.DirectoryName
 
       # ccache degrades gracefully: a cold/unreachable cache just compiles slower,
       # it never fails a compile (unlike sccache-as-launcher gating on a live backend).
