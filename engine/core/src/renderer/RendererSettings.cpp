@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <span>
 #include <system_error>
 #include <vector>
@@ -64,14 +65,10 @@ namespace TechEngine {
             return error;
         }
 
-        if (settings->forwardShader.id != ResourceId{}) {
-            dependencies.push_back(settings->forwardShader.id);
-        }
-        if (settings->shapeShader.id != ResourceId{}) {
-            dependencies.push_back(settings->shapeShader.id);
-        }
-        if (settings->gridShader.id != ResourceId{}) {
-            dependencies.push_back(settings->gridShader.id);
+        for (const AssetRef<Shader>* shader: {&settings->forwardShader, &settings->shapeShader, &settings->gridShader}) {
+            if (shader->id != ResourceId{}) {
+                dependencies.push_back(shader->id);
+            }
         }
         return {};
     }
