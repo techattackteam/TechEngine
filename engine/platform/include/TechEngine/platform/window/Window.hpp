@@ -2,6 +2,7 @@
 
 #include <TechEngine/platform/window/WindowError.hpp>
 
+#include <cstdint>
 #include <mutex>
 #include <string_view>
 #include <system_error>
@@ -18,6 +19,8 @@ namespace TechEngine {
         int width = 0;
         int height = 0;
     };
+
+    enum class WindowPlatform : std::uint8_t { Native, Null };
 
     class Window {
     private:
@@ -42,7 +45,7 @@ namespace TechEngine {
 
         Window& operator=(Window&&) = delete;
 
-        static std::error_code initialize();
+        static std::error_code initialize(WindowPlatform platform = WindowPlatform::Native);
 
         static void terminate();
 
