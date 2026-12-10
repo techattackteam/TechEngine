@@ -4,7 +4,7 @@
 #include <TechEngine/testing/AssertCapture.hpp>
 
 #include <render/GeometryBuffers.hpp>
-#include <render/device/RenderDevice.hpp>
+#include <render/device/GlRenderDevice.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -284,7 +284,7 @@ TEST_CASE("freeing a range in a block that does not exist fires a check and chan
 }
 
 TEST_CASE("a first block the device refuses fails initialize with the device's error and creates nothing", "[client][render][geometry]") {
-    TechEngine::RenderDevice device;
+    TechEngine::GlRenderDevice device;
     GeometryBuffers geometry{GeometryCapacity{0, 0}};
 
     const std::error_code error = geometry.initialize(device);

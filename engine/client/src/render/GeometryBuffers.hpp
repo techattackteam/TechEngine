@@ -11,7 +11,7 @@
 
 namespace TechEngine {
     struct Mesh;
-    class RenderDevice;
+    class IRenderDevice;
 
     struct GeometryCapacity {
         std::uint32_t vertices = 0;
@@ -58,7 +58,7 @@ namespace TechEngine {
 
     class GeometryBuffers {
     private:
-        RenderDevice* m_device = nullptr;
+        IRenderDevice* m_device = nullptr;
         GeometryCapacity m_blockCapacity;
         std::vector<GeometryBlock> m_blocks;
         std::vector<GeometryAttributes> m_attributeScratch;
@@ -74,7 +74,7 @@ namespace TechEngine {
 
         GeometryBuffers& operator=(GeometryBuffers&&) = delete;
 
-        std::error_code initialize(RenderDevice& device);
+        std::error_code initialize(IRenderDevice& device);
 
         std::error_code place(const Mesh& mesh, GeometryRange& out);
 

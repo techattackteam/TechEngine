@@ -5,7 +5,7 @@
 #include <render/FrameView.hpp>
 #include <render/GeometryBuffers.hpp>
 #include <render/GpuCopies.hpp>
-#include <render/device/RenderDevice.hpp>
+#include <render/device/IRenderDevice.hpp>
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -72,7 +72,7 @@ namespace TechEngine {
 
     static constexpr const char* BLENDED_DEFINE = "#define TE_ALPHA_BLENDED\n";
 
-    void FrameRenderer::initialize(RenderDevice& device) {
+    void FrameRenderer::initialize(IRenderDevice& device) {
         m_device = &device;
     }
 

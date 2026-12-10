@@ -4,7 +4,7 @@
 #include <TechEngine/testing/WindowTerminateGuard.hpp>
 
 #include <render/MaterialBuffer.hpp>
-#include <render/device/RenderDevice.hpp>
+#include <render/device/GlRenderDevice.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <glad/gl.h>
@@ -154,7 +154,7 @@ TEST_CASE("initialize uploads record 0, and growing past the capacity replaces t
     GpuMaterial defaultRecord;
     unsigned int error = GL_NO_ERROR;
     const bool loaded = runOnContext(window, [&] {
-        TechEngine::RenderDevice device;
+        TechEngine::GlRenderDevice device;
         MaterialBuffer materials{SMALL_CAPACITY};
         initializeError = materials.initialize(device);
         const TechEngine::BufferHandle firstBuffer = materials.getBuffer();

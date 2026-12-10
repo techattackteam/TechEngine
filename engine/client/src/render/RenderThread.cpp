@@ -6,21 +6,23 @@
 #include <TechEngine/platform/input/InputBuffer.hpp>
 #include <TechEngine/platform/window/Window.hpp>
 
-#include "GlRequirements.hpp"
 #include <render/FrameView.hpp>
 #include <render/GpuCopies.hpp>
 #include <render/PacketHistory.hpp>
 #include <render/RenderThread.hpp>
 #include <render/ViewTargets.hpp>
-
-#include <glad/gl.h>
+#include <render/device/GlRenderDevice.hpp>
 
 #include <chrono>
 #include <exception>
+#include <memory>
 #include <utility>
 #include <vector>
 
 namespace TechEngine {
+    RenderThread::RenderThread() : m_device(std::make_unique<GlRenderDevice>()) {
+    }
+
     RenderThread::~RenderThread() {
         stop();
     }
@@ -105,25 +107,18 @@ namespace TechEngine {
     }
 
     void RenderThread::threadMain(const DedicatedThreadContext& context, const Clock& clock, Window& window, const InputBuffer& input, ImGuiHook* imguiHook) {
-        bool contextClaimed = false;
+        bool deviceStarted = false;
         bool imguiStarted = false;
         GpuCopies copies;
         ViewTargets targets;
         std::exception_ptr failure;
         try {
-            window.makeContextCurrent();
-            contextClaimed = true;
+            const std::error_code startError = m_device->start(window);
+            deviceStarted = !startError;
             bool vsync = m_vsync.load(std::memory_order_relaxed);
-            window.setVSync(vsync);
-            const auto loader = window.processLoader();
-            const int version = loader != nullptr ? gladLoadGL(loader) : 0;
-            const GlSupport glSupport{
-                .loadedVersion = version,
-                .core46 = GLAD_GL_VERSION_4_6 != 0,
-                .bindlessTextures = GLAD_GL_ARB_bindless_texture != 0,
-            };
-            if (meetsGlRequirements(glSupport) && !copies.initialize(m_device)) {
-                m_renderer.initialize(m_device);
+            if (deviceStarted && !copies.initialize(*m_device)) {
+                m_device->setVSync(vsync);
+                m_renderer.initialize(*m_device);
                 PacketHistory history{m_pool};
                 std::vector<ResourceUploadRecord> uploadRecords;
                 std::vector<FinishedUpload> finishedUploads;
@@ -133,7 +128,7 @@ namespace TechEngine {
                 RateCounter rate;
                 RenderTiming metrics;
                 auto previousFrame = clock.now();
-                targets.initialize(m_device);
+                targets.initialize(*m_device);
                 m_viewTargetsFailed = false;
                 if (imguiHook != nullptr) {
                     imguiHook->start();
@@ -144,7 +139,7 @@ namespace TechEngine {
                 while (!context.stopToken().stop_requested()) {
                     const bool requestedVsync = m_vsync.load(std::memory_order_relaxed);
                     if (requestedVsync != vsync) {
-                        window.setVSync(requestedVsync);
+                        m_device->setVSync(requestedVsync);
                         vsync = requestedVsync;
                     }
                     const auto started = clock.now();
@@ -157,7 +152,7 @@ namespace TechEngine {
                         applyUploads(copies, frameNumber, uploadRecords, finishedUploads);
                         history.prepareFrame(started, input.presentationState(), frame);
                         copies.retireUnreachable(history.getPackets(), frameNumber);
-                        copies.dropFinished(m_device.getCompletedFrame());
+                        copies.dropFinished(m_device->getCompletedFrame());
                     }
                     {
                         TE_PROFILER_SCOPE("Render.RenderFrame");
@@ -176,12 +171,12 @@ namespace TechEngine {
                     if (imguiStarted) {
                         imguiHook->draw(viewTextures);
                     }
-                    m_device.signalFrame(frameNumber);
+                    m_device->signalFrame(frameNumber);
 
                     const auto submitted = clock.now();
                     {
                         TE_PROFILER_SCOPE("Render.PresentFrame");
-                        window.swapBuffers();
+                        m_device->present();
                     }
                     TE_PROFILER_FRAME();
                     const auto completed = clock.now();
@@ -199,15 +194,14 @@ namespace TechEngine {
         } catch (...) {
             failure = std::current_exception();
         }
-        if (contextClaimed) {
+        if (deviceStarted) {
             if (imguiStarted) {
                 imguiHook->stop();
             }
             targets.shutdown();
             copies.shutdown();
             m_renderer.shutdown();
-            m_device.shutdown();
-            window.releaseContext();
+            m_device->shutdown();
         }
         if (failure) {
             std::rethrow_exception(failure);

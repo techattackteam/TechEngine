@@ -1,10 +1,10 @@
 #include <render/ViewTargets.hpp>
-#include <render/device/RenderDevice.hpp>
+#include <render/device/IRenderDevice.hpp>
 
 #include <cstddef>
 
 namespace TechEngine {
-    void ViewTargets::initialize(RenderDevice& device) {
+    void ViewTargets::initialize(IRenderDevice& device) {
         m_device = &device;
     }
 

@@ -22,7 +22,7 @@ namespace TechEngine {
     struct FrameView;
     struct PacketCamera;
     class GpuCopies;
-    class RenderDevice;
+    class IRenderDevice;
 
     struct FrameStreamBuffer {
         BufferHandle buffer;
@@ -50,7 +50,7 @@ namespace TechEngine {
 
     class FrameRenderer {
     private:
-        RenderDevice* m_device = nullptr;
+        IRenderDevice* m_device = nullptr;
         ForwardPrograms m_forwardPrograms;
         DrawList m_drawList;
         FrameStreamBuffer m_frameUniforms;
@@ -77,7 +77,7 @@ namespace TechEngine {
 
         FrameRenderer& operator=(FrameRenderer&&) = delete;
 
-        void initialize(RenderDevice& device);
+        void initialize(IRenderDevice& device);
 
         // Once per frame, after this frame's uploads are applied. Every draw until the next prepare must pass the same frame and copies.
         void prepare(const FrameView& frame, const GpuCopies& copies);
