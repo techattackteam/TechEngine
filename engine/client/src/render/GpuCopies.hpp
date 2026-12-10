@@ -20,7 +20,7 @@
 #include <vector>
 
 namespace TechEngine {
-    class RenderDevice;
+    class IRenderDevice;
     struct FramePacket;
     struct Material;
     struct Mesh;
@@ -74,7 +74,7 @@ namespace TechEngine {
         std::vector<RetiredGpuCopy> m_retired;
         GeometryBuffers m_geometry;
         MaterialBuffer m_materials;
-        RenderDevice* m_device = nullptr;
+        IRenderDevice* m_device = nullptr;
         std::uint64_t m_shaderGeneration = 0;
 
     public:
@@ -88,7 +88,7 @@ namespace TechEngine {
 
         GpuCopies& operator=(GpuCopies&&) = delete;
 
-        std::error_code initialize(RenderDevice& device);
+        std::error_code initialize(IRenderDevice& device);
 
         // Appends each upload's slot and token to `finished` once its handler has stopped reading the payload.
         // `frame` is the frame about to be drawn, numbered from 1.

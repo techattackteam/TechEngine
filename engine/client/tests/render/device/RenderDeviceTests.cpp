@@ -3,7 +3,8 @@
 #include <TechEngine/testing/AssertCapture.hpp>
 #include <TechEngine/testing/WindowTerminateGuard.hpp>
 
-#include <render/device/RenderDevice.hpp>
+#include <render/device/GlRenderDevice.hpp>
+#include <render/device/IRenderDevice.hpp>
 #include <render/device/RenderExtent.hpp>
 #include <render/device/RenderHandle.hpp>
 #include <render/device/buffer/Buffer.hpp>
@@ -22,9 +23,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <latch>
 #include <span>
 #include <system_error>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 static constexpr int TARGET_SIZE = 64;
@@ -123,7 +126,7 @@ struct DeviceTriangleScene {
     TechEngine::ProgramHandle program;
     std::error_code error;
 
-    void create(TechEngine::RenderDevice& device, const char* fragmentSource) {
+    void create(TechEngine::IRenderDevice& device, const char* fragmentSource) {
         const std::error_code colorError = device.createTexture({TARGET_SIZE, TARGET_SIZE, 1, TechEngine::GpuTextureFormat::Rgba8}, color);
         const std::error_code depthError = device.createTexture({TARGET_SIZE, TARGET_SIZE, 1, TechEngine::GpuTextureFormat::Depth32F}, depth);
         const std::error_code targetError = device.createRenderTarget({color, depth}, target);
@@ -144,7 +147,7 @@ struct DeviceTriangleScene {
         return description;
     }
 
-    void draw(TechEngine::RenderDevice& device, const TechEngine::PipelineHandle pipeline, const float clearDepth = 1.0F) const {
+    void draw(TechEngine::IRenderDevice& device, const TechEngine::PipelineHandle pipeline, const float clearDepth = 1.0F) const {
         TechEngine::RenderPassDescription pass;
         pass.target = target;
         pass.extent = TechEngine::RenderExtent{TARGET_SIZE, TARGET_SIZE};
@@ -158,7 +161,7 @@ struct DeviceTriangleScene {
         device.endRenderPass();
     }
 
-    Image read(const TechEngine::RenderDevice& device) const {
+    Image read(const TechEngine::IRenderDevice& device) const {
         Image image(IMAGE_BYTES);
         device.readTexture(color, image);
         return image;
@@ -181,7 +184,7 @@ TEST_CASE("The device creates and destroys each kind of object, and shutdown fre
     bool handlesValid = false;
     unsigned int error = GL_NO_ERROR;
     const bool loaded = runOnContext(window, [&] {
-        TechEngine::RenderDevice device;
+        TechEngine::GlRenderDevice device;
         DeviceTriangleScene scene;
         scene.create(device, WHITE_FRAGMENT_SOURCE);
         setupError = scene.error;
@@ -227,7 +230,7 @@ TEST_CASE("A description the device cannot build is refused with InvalidRenderDe
     std::size_t after = 0;
     unsigned int error = GL_NO_ERROR;
     const bool loaded = runOnContext(window, [&] {
-        TechEngine::RenderDevice device;
+        TechEngine::GlRenderDevice device;
         TechEngine::ProgramHandle program;
         const std::error_code programError = device.createProgram({POSITION_VERTEX_SOURCE, WHITE_FRAGMENT_SOURCE}, program);
         TechEngine::TextureHandle small;
@@ -315,7 +318,7 @@ TEST_CASE("A shader that fails to compile or link returns its own error and crea
     std::size_t afterRecovery = 0;
     unsigned int error = GL_NO_ERROR;
     const bool loaded = runOnContext(window, [&] {
-        TechEngine::RenderDevice device;
+        TechEngine::GlRenderDevice device;
         TechEngine::ProgramHandle program;
         vertexError = device.createProgram({"#version 460 core\ninvalid shader source", WHITE_FRAGMENT_SOURCE}, program);
         fragmentError = device.createProgram({POSITION_VERTEX_SOURCE, "#version 460 core\ninvalid shader source"}, program);
@@ -351,7 +354,7 @@ TEST_CASE("A pass clears only its extent, and a Load pass keeps what the target 
     Image loadedAgain;
     unsigned int error = GL_NO_ERROR;
     const bool loaded = runOnContext(window, [&] {
-        TechEngine::RenderDevice device;
+        TechEngine::GlRenderDevice device;
         DeviceTriangleScene scene;
         scene.create(device, WHITE_FRAGMENT_SOURCE);
         setupError = scene.error;
@@ -406,7 +409,7 @@ TEST_CASE("A triangle draws through a pipeline, its buffers and a pass", "[clien
     Image second;
     unsigned int error = GL_NO_ERROR;
     const bool loaded = runOnContext(window, [&] {
-        TechEngine::RenderDevice device;
+        TechEngine::GlRenderDevice device;
         DeviceTriangleScene scene;
         scene.create(device, WHITE_FRAGMENT_SOURCE);
         setupError = scene.error;
@@ -452,7 +455,7 @@ TEST_CASE("Each pipeline carries its own raster and depth state, bound whole", "
     std::size_t depthIgnored = 0;
     unsigned int error = GL_NO_ERROR;
     const bool loaded = runOnContext(window, [&] {
-        TechEngine::RenderDevice device;
+        TechEngine::GlRenderDevice device;
         DeviceTriangleScene scene;
         scene.create(device, WHITE_FRAGMENT_SOURCE);
         setupError = scene.error;
@@ -513,7 +516,7 @@ TEST_CASE("A Line pipeline draws only a triangle's edges, and a Solid pipeline b
     DevicePixel lineCenter;
     unsigned int error = GL_NO_ERROR;
     const bool loaded = runOnContext(window, [&] {
-        TechEngine::RenderDevice device;
+        TechEngine::GlRenderDevice device;
         DeviceTriangleScene scene;
         scene.create(device, WHITE_FRAGMENT_SOURCE);
         setupError = scene.error;
@@ -566,7 +569,7 @@ TEST_CASE("A storage buffer binds at its binding, and a Dynamic buffer's update 
     DevicePixel after;
     unsigned int error = GL_NO_ERROR;
     const bool loaded = runOnContext(window, [&] {
-        TechEngine::RenderDevice device;
+        TechEngine::GlRenderDevice device;
         DeviceTriangleScene scene;
         scene.create(device, STORAGE_FRAGMENT_SOURCE);
         setupError = scene.error;
@@ -611,7 +614,7 @@ TEST_CASE("readTexture returns Rgba16F as floats and Depth32F as one float per p
     std::vector<std::byte> depthBytes(PIXELS * TechEngine::getReadBytesPerPixel(TechEngine::GpuTextureFormat::Depth32F));
     unsigned int error = GL_NO_ERROR;
     const bool loaded = runOnContext(window, [&] {
-        TechEngine::RenderDevice device;
+        TechEngine::GlRenderDevice device;
         TechEngine::TextureHandle color;
         TechEngine::TextureHandle depth;
         TechEngine::RenderTargetHandle target;
@@ -666,7 +669,7 @@ TEST_CASE("A stale handle or a call out of order is caught by a check and reache
     unsigned int error = GL_NO_ERROR;
     const TechEngineTests::AssertHandlerGuard asserts;
     const bool loaded = runOnContext(window, [&] {
-        TechEngine::RenderDevice device;
+        TechEngine::GlRenderDevice device;
         DeviceTriangleScene scene;
         scene.create(device, WHITE_FRAGMENT_SOURCE);
         setupError = scene.error;
@@ -765,7 +768,7 @@ TEST_CASE("A storage or uniform bind with a stale handle or a range past the buf
     unsigned int error = GL_NO_ERROR;
     const TechEngineTests::AssertHandlerGuard asserts;
     const bool loaded = runOnContext(window, [&] {
-        TechEngine::RenderDevice device;
+        TechEngine::GlRenderDevice device;
         TechEngine::BufferHandle buffer;
         createError = device.createBuffer({16, TechEngine::BufferUsage::Dynamic, {}}, buffer);
         if (createError) {
@@ -837,7 +840,7 @@ TEST_CASE("An asset texture takes every level, is made resident once, and is ref
     std::size_t checksAfterSecondCall = 0;
     unsigned int error = GL_NO_ERROR;
     const bool loaded = runOnContext(window, [&] {
-        TechEngine::RenderDevice device;
+        TechEngine::GlRenderDevice device;
         TechEngine::TextureHandle texture;
         createError = device.createTexture({SIZE, SIZE, LEVELS, TechEngine::GpuTextureFormat::Bc7Srgb}, texture);
         if (!createError) {
@@ -899,7 +902,7 @@ TEST_CASE("A signalled frame is reported complete once the GPU has finished it, 
     std::uint64_t afterRestart = 0;
     unsigned int error = GL_NO_ERROR;
     const bool loaded = runOnContext(window, [&] {
-        TechEngine::RenderDevice device;
+        TechEngine::GlRenderDevice device;
         beforeAny = device.getCompletedFrame();
         device.signalFrame(1);
         glFinish();
@@ -941,7 +944,7 @@ TEST_CASE("Signalling a frame that does not rise is caught by a check and insert
     std::uint64_t completed = 0;
     unsigned int error = GL_NO_ERROR;
     const bool loaded = runOnContext(window, [&] {
-        TechEngine::RenderDevice device;
+        TechEngine::GlRenderDevice device;
         device.signalFrame(1);
         device.signalFrame(2);
         checksAfterRising = TechEngineTests::g_fired.size();
@@ -961,4 +964,106 @@ TEST_CASE("Signalling a frame that does not rise is caught by a check and insert
     CHECK(checksAfterLower == 2);
     CHECK(completed == 2);
     CHECK(error == GL_NO_ERROR);
+}
+
+TEST_CASE("IRenderDevice is an interface that the GL device implements", "[client][render]") {
+    STATIC_REQUIRE(std::is_abstract_v<TechEngine::IRenderDevice>);
+    STATIC_REQUIRE(std::has_virtual_destructor_v<TechEngine::IRenderDevice>);
+    STATIC_REQUIRE(std::is_base_of_v<TechEngine::IRenderDevice, TechEngine::GlRenderDevice>);
+}
+
+TEST_CASE("The GL device claims the window's context and loads GL at start, and releases the context at shutdown", "[client][render][window][gpu]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+    TechEngine::Window window;
+    REQUIRE(window.open(320, 240, "Device start test") == std::error_code{});
+
+    std::error_code startError;
+    std::error_code bufferError;
+    bool versionQueried = false;
+    std::size_t afterShutdown = 99;
+    bool claimedElsewhere = false;
+    std::latch released{1};
+    std::latch checked{1};
+    {
+        std::jthread owner([&] {
+            TechEngine::GlRenderDevice device;
+            startError = device.start(window);
+            if (!startError) {
+                versionQueried = glGetString(GL_VERSION) != nullptr;
+                TechEngine::BufferHandle buffer;
+                bufferError = device.createBuffer({256, TechEngine::BufferUsage::Dynamic, {}}, buffer);
+                device.setVSync(false);
+                device.present();
+            }
+            device.shutdown();
+            afterShutdown = device.getLiveObjectCount();
+            released.count_down();
+            checked.wait();
+        });
+        released.wait();
+        {
+            std::jthread other([&] {
+                window.makeContextCurrent();
+                claimedElsewhere = glGetString(GL_VERSION) != nullptr;
+                window.releaseContext();
+            });
+        }
+        checked.count_down();
+    }
+
+    REQUIRE(startError == std::error_code{});
+    CHECK(versionQueried);
+    CHECK(bufferError == std::error_code{});
+    CHECK(afterShutdown == 0);
+    CHECK(claimedElsewhere);
+}
+
+TEST_CASE("The GL device refuses a window that is not open with RendererStartFailed and leaves no context claimed", "[client][render][window][gpu]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+    TechEngine::Window window;
+
+    std::error_code startError;
+    std::size_t afterShutdown = 99;
+    {
+        std::jthread worker([&] {
+            TechEngine::GlRenderDevice device;
+            startError = device.start(window);
+            device.shutdown();
+            afterShutdown = device.getLiveObjectCount();
+        });
+    }
+
+    CHECK(startError == TechEngine::ClientError::RendererStartFailed);
+    CHECK(afterShutdown == 0);
+}
+
+TEST_CASE("Shutting down a device that never started leaves the caller's context current", "[client][render][window][gpu]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+    TechEngine::Window window;
+    REQUIRE(window.open(320, 240, "Device unstarted shutdown test") == std::error_code{});
+
+    bool currentAfterShutdown = false;
+    const bool loaded = runOnContext(window, [&] {
+        TechEngine::GlRenderDevice device;
+        device.shutdown();
+        currentAfterShutdown = glGetString(GL_VERSION) != nullptr;
+    });
+
+    REQUIRE(loaded);
+    CHECK(currentAfterShutdown);
+}
+
+TEST_CASE("Setting vsync or presenting before start is caught by a check", "[client][render]") {
+    const TechEngineTests::AssertHandlerGuard guard;
+    TechEngine::GlRenderDevice device;
+    device.setVSync(true);
+    const std::size_t checksAfterVSync = TechEngineTests::g_fired.size();
+    device.present();
+    const std::size_t checksAfterPresent = TechEngineTests::g_fired.size();
+
+    CHECK(checksAfterVSync == 1);
+    CHECK(checksAfterPresent == 2);
 }

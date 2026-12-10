@@ -9,7 +9,7 @@
 #include <render/PacketMailbox.hpp>
 #include <render/UploadChannel.hpp>
 #include <render/ViewSlot.hpp>
-#include <render/device/RenderDevice.hpp>
+#include <render/device/IRenderDevice.hpp>
 
 #include <atomic>
 #include <cstdint>
@@ -30,7 +30,7 @@ namespace TechEngine {
 
     class RenderThread {
     private:
-        RenderDevice m_device;
+        std::unique_ptr<IRenderDevice> m_device;
         FrameRenderer m_renderer;
         FramePacketPool m_pool;
         PacketMailbox m_mailbox{m_pool};
@@ -44,7 +44,7 @@ namespace TechEngine {
         DedicatedThread m_thread;
 
     public:
-        RenderThread() = default;
+        RenderThread();
 
         ~RenderThread();
 

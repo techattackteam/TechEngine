@@ -1,8 +1,10 @@
 #include <TechEngine/base/diagnostics/Assert.hpp>
 #include <TechEngine/base/diagnostics/Log.hpp>
 #include <TechEngine/client/ClientError.hpp>
+#include <TechEngine/platform/window/Window.hpp>
 
-#include <render/device/RenderDevice.hpp>
+#include <render/GlRequirements.hpp>
+#include <render/device/GlRenderDevice.hpp>
 #include <render/device/draw/IndexedIndirectCommand.hpp>
 
 #include <glad/gl.h>
@@ -13,12 +15,12 @@
 #include <string>
 
 namespace TechEngine {
-    RenderDevice::~RenderDevice() {
+    GlRenderDevice::~GlRenderDevice() {
         TE_CHECK(getLiveObjectCount() == 0, "RenderDevice was not shutdown before destruction");
     }
 
 #pragma region Buffers
-    std::error_code RenderDevice::createBuffer(const BufferDescription& description, BufferHandle& out) {
+    std::error_code GlRenderDevice::createBuffer(const BufferDescription& description, BufferHandle& out) {
         if (description.size == 0 || (description.usage == BufferUsage::Static && description.initialData.empty()) || (!description.initialData.empty() && description.initialData.size() != description.size)) {
             return ClientError::InvalidRenderDescription;
         }
@@ -29,7 +31,7 @@ namespace TechEngine {
         return {};
     }
 
-    void RenderDevice::updateBuffer(const BufferHandle buffer, const std::size_t offset, const std::span<const std::byte> data) {
+    void GlRenderDevice::updateBuffer(const BufferHandle buffer, const std::size_t offset, const std::span<const std::byte> data) {
         const GpuBuffer* gpuBuffer = m_buffers.find(buffer);
         TE_CHECK(gpuBuffer != nullptr, "RenderDevice::updateBuffer called with a stale or invalid handle");
         if (gpuBuffer == nullptr) {
@@ -47,7 +49,7 @@ namespace TechEngine {
         glNamedBufferSubData(gpuBuffer->id, offset, data.size(), data.data());
     }
 
-    void RenderDevice::destroyBuffer(const BufferHandle buffer) {
+    void GlRenderDevice::destroyBuffer(const BufferHandle buffer) {
         const GpuBuffer* gpuBuffer = m_buffers.find(buffer);
         TE_CHECK(gpuBuffer != nullptr, "RenderDevice::destroyBuffer called with a stale or invalid handle");
         if (gpuBuffer == nullptr) {
@@ -59,7 +61,7 @@ namespace TechEngine {
 #pragma endregion
 
 #pragma region Textures
-    std::error_code RenderDevice::createTexture(const TextureDescription& description, TextureHandle& out) {
+    std::error_code GlRenderDevice::createTexture(const TextureDescription& description, TextureHandle& out) {
         if (description.width <= 0 || description.height <= 0 || description.mipLevels < 1) {
             return ClientError::InvalidRenderDescription;
         }
@@ -81,7 +83,7 @@ namespace TechEngine {
         return {};
     }
 
-    void RenderDevice::updateTexture(const TextureHandle texture, const std::uint32_t level, const std::span<const std::byte> data) {
+    void GlRenderDevice::updateTexture(const TextureHandle texture, const std::uint32_t level, const std::span<const std::byte> data) {
         const GpuTexture* gpuTexture = m_textures.find(texture);
         TE_CHECK(gpuTexture != nullptr, "RenderDevice::updateTexture called with a stale or invalid handle");
         if (gpuTexture == nullptr) {
@@ -126,7 +128,7 @@ namespace TechEngine {
         }
     }
 
-    void RenderDevice::makeTextureResident(const TextureHandle texture) {
+    void GlRenderDevice::makeTextureResident(const TextureHandle texture) {
         GpuTexture* gpuTexture = m_textures.find(texture);
         TE_CHECK(gpuTexture != nullptr, "RenderDevice::makeTextureResident called with a stale or invalid handle");
         if (gpuTexture == nullptr) {
@@ -142,7 +144,7 @@ namespace TechEngine {
         gpuTexture->bindlessHandle = handle;
     }
 
-    std::uint64_t RenderDevice::getBindlessHandle(const TextureHandle texture) const {
+    std::uint64_t GlRenderDevice::getBindlessHandle(const TextureHandle texture) const {
         const GpuTexture* gpuTexture = m_textures.find(texture);
         TE_CHECK(gpuTexture != nullptr, "RenderDevice::getBindlessHandle called with a stale or invalid handle");
         if (gpuTexture == nullptr) {
@@ -151,7 +153,7 @@ namespace TechEngine {
         return gpuTexture->bindlessHandle;
     }
 
-    std::uint64_t RenderDevice::getNativeTexture(const TextureHandle texture) const {
+    std::uint64_t GlRenderDevice::getNativeTexture(const TextureHandle texture) const {
         const GpuTexture* gpuTexture = m_textures.find(texture);
         TE_CHECK(gpuTexture != nullptr, "RenderDevice::getNativeTexture called with a stale or invalid handle");
         if (gpuTexture == nullptr) {
@@ -160,7 +162,7 @@ namespace TechEngine {
         return gpuTexture->id;
     }
 
-    void RenderDevice::readTexture(const TextureHandle handle, const std::span<std::byte> out) const {
+    void GlRenderDevice::readTexture(const TextureHandle handle, const std::span<std::byte> out) const {
         const GpuTexture* texture = m_textures.find(handle);
         TE_CHECK(texture != nullptr, "RenderDevice::readTexture called with a stale or invalid handle");
         if (texture == nullptr) {
@@ -182,7 +184,7 @@ namespace TechEngine {
         glGetTextureImage(texture->id, 0, pixelFormat, pixelType, static_cast<int>(out.size()), out.data());
     }
 
-    void RenderDevice::destroyTexture(const TextureHandle handle) {
+    void GlRenderDevice::destroyTexture(const TextureHandle handle) {
         const GpuTexture* gpuTexture = m_textures.find(handle);
         TE_CHECK(gpuTexture != nullptr, "RenderDevice::destroyTexture called with a stale or invalid handle");
         if (gpuTexture == nullptr) {
@@ -195,7 +197,7 @@ namespace TechEngine {
         m_textures.destroy(handle);
     }
 
-    unsigned int RenderDevice::getGlTextureFormat(const GpuTextureFormat format) const {
+    unsigned int GlRenderDevice::getGlTextureFormat(const GpuTextureFormat format) const {
         switch (format) {
             case GpuTextureFormat::Rgba8:
                 return GL_RGBA8;
@@ -215,7 +217,7 @@ namespace TechEngine {
         return 0;
     }
 
-    int RenderDevice::getGlTextureWrap(const GpuTextureWrap wrap) const {
+    int GlRenderDevice::getGlTextureWrap(const GpuTextureWrap wrap) const {
         switch (wrap) {
             case GpuTextureWrap::Repeat:
                 return GL_REPEAT;
@@ -229,7 +231,7 @@ namespace TechEngine {
 #pragma endregion
 
 #pragma region Programs
-    std::error_code RenderDevice::createProgram(const ProgramDescription& description, ProgramHandle& out) {
+    std::error_code GlRenderDevice::createProgram(const ProgramDescription& description, ProgramHandle& out) {
         if (description.vertexSource.empty() || description.fragmentSource.empty()) {
             return ClientError::InvalidRenderDescription;
         }
@@ -272,7 +274,7 @@ namespace TechEngine {
         return {};
     }
 
-    void RenderDevice::destroyProgram(const ProgramHandle program) {
+    void GlRenderDevice::destroyProgram(const ProgramHandle program) {
         const GpuProgram* gpuProgram = m_programs.find(program);
         TE_CHECK(gpuProgram != nullptr, "RenderDevice::destroyProgram called with a stale or invalid handle");
         if (gpuProgram == nullptr) {
@@ -282,7 +284,7 @@ namespace TechEngine {
         m_programs.destroy(program);
     }
 
-    bool RenderDevice::compileShader(unsigned int shader, std::string_view source, const char* stage) const {
+    bool GlRenderDevice::compileShader(unsigned int shader, std::string_view source, const char* stage) const {
         const char* sourcePtr = source.data();
         const int sourceLength = static_cast<int>(source.size());
         glShaderSource(shader, 1, &sourcePtr, &sourceLength);
@@ -303,7 +305,7 @@ namespace TechEngine {
 #pragma endregion
 
 #pragma region Pipelines
-    std::error_code RenderDevice::createPipeline(const PipelineDescription& description, PipelineHandle& out) {
+    std::error_code GlRenderDevice::createPipeline(const PipelineDescription& description, PipelineHandle& out) {
         const GpuProgram* program = m_programs.find(description.program);
         if (program == nullptr) {
             return ClientError::InvalidRenderDescription;
@@ -355,7 +357,7 @@ namespace TechEngine {
         return {};
     }
 
-    void RenderDevice::destroyPipeline(const PipelineHandle pipeline) {
+    void GlRenderDevice::destroyPipeline(const PipelineHandle pipeline) {
         const GpuPipeline* gpuPipeline = m_pipelines.find(pipeline);
         TE_CHECK(gpuPipeline != nullptr, "RenderDevice::destroyPipeline called with a stale or invalid handle");
         if (gpuPipeline == nullptr) {
@@ -367,7 +369,7 @@ namespace TechEngine {
 #pragma endregion
 
 #pragma region Render targets
-    std::error_code RenderDevice::createRenderTarget(const RenderTargetDescription& description, RenderTargetHandle& out) {
+    std::error_code GlRenderDevice::createRenderTarget(const RenderTargetDescription& description, RenderTargetHandle& out) {
         const GpuTexture* colorTexture = m_textures.find(description.color);
         if (colorTexture == nullptr) {
             return ClientError::InvalidRenderDescription;
@@ -405,7 +407,7 @@ namespace TechEngine {
         return {};
     }
 
-    void RenderDevice::destroyRenderTarget(const RenderTargetHandle target) {
+    void GlRenderDevice::destroyRenderTarget(const RenderTargetHandle target) {
         const GpuRenderTarget* gpuRenderTarget = m_renderTargets.find(target);
         TE_CHECK(gpuRenderTarget != nullptr, "RenderDevice::destroyRenderTarget called with a stale or invalid handle");
         if (gpuRenderTarget == nullptr) {
@@ -417,7 +419,7 @@ namespace TechEngine {
 #pragma endregion
 
 #pragma region Passes
-    void RenderDevice::beginRenderPass(const RenderPassDescription& description) {
+    void GlRenderDevice::beginRenderPass(const RenderPassDescription& description) {
         TE_CHECK(!m_inPass, "RenderDevice::beginRenderPass called while a pass is already open");
         if (m_inPass) {
             return;
@@ -462,7 +464,7 @@ namespace TechEngine {
         m_inPass = true;
     }
 
-    void RenderDevice::endRenderPass() {
+    void GlRenderDevice::endRenderPass() {
         TE_CHECK(m_inPass, "RenderDevice::endRenderPass called while no pass is open");
         if (!m_inPass) {
             return;
@@ -475,7 +477,7 @@ namespace TechEngine {
 #pragma endregion
 
 #pragma region Drawing
-    void RenderDevice::bindPipeline(const PipelineHandle pipeline) {
+    void GlRenderDevice::bindPipeline(const PipelineHandle pipeline) {
         TE_CHECK(m_inPass, "RenderDevice::bindPipeline called while no pass is open");
         if (!m_inPass) {
             return;
@@ -544,7 +546,7 @@ namespace TechEngine {
         glBindVertexArray(gpuPipeline->vertexArray);
     }
 
-    void RenderDevice::bindVertexBuffer(const std::uint32_t binding, const BufferHandle buffer, const std::size_t offset) {
+    void GlRenderDevice::bindVertexBuffer(const std::uint32_t binding, const BufferHandle buffer, const std::size_t offset) {
         const GpuPipeline* gpuPipeline = getBoundPipeline("bindVertexBuffer");
         if (gpuPipeline == nullptr) {
             return;
@@ -567,7 +569,7 @@ namespace TechEngine {
         glVertexArrayVertexBuffer(gpuPipeline->vertexArray, binding, gpuBuffer->id, static_cast<GLintptr>(offset), static_cast<GLsizei>(gpuPipeline->strides[binding]));
     }
 
-    void RenderDevice::bindIndexBuffer(const BufferHandle buffer) {
+    void GlRenderDevice::bindIndexBuffer(const BufferHandle buffer) {
         const GpuPipeline* gpuPipeline = getBoundPipeline("bindIndexBuffer");
         if (gpuPipeline == nullptr) {
             return;
@@ -581,15 +583,15 @@ namespace TechEngine {
         m_boundIndexBuffer = buffer;
     }
 
-    void RenderDevice::bindStorageBuffer(const std::uint32_t binding, const BufferHandle buffer, const std::size_t offset, const std::size_t size) {
+    void GlRenderDevice::bindStorageBuffer(const std::uint32_t binding, const BufferHandle buffer, const std::size_t offset, const std::size_t size) {
         bindBufferRange(GL_SHADER_STORAGE_BUFFER, binding, buffer, offset, size, "bindStorageBuffer");
     }
 
-    void RenderDevice::bindUniformBuffer(const std::uint32_t binding, const BufferHandle buffer, const std::size_t offset, const std::size_t size) {
+    void GlRenderDevice::bindUniformBuffer(const std::uint32_t binding, const BufferHandle buffer, const std::size_t offset, const std::size_t size) {
         bindBufferRange(GL_UNIFORM_BUFFER, binding, buffer, offset, size, "bindUniformBuffer");
     }
 
-    void RenderDevice::drawIndexedIndirect(const BufferHandle commands, const std::size_t offset, const std::uint32_t drawCount) {
+    void GlRenderDevice::drawIndexedIndirect(const BufferHandle commands, const std::size_t offset, const std::uint32_t drawCount) {
         const GpuPipeline* gpuPipeline = getBoundPipeline("drawIndexedIndirect");
         if (gpuPipeline == nullptr) {
             return;
@@ -615,7 +617,7 @@ namespace TechEngine {
         glMultiDrawElementsIndirect(mode, GL_UNSIGNED_INT, reinterpret_cast<const void*>(offset), static_cast<GLsizei>(drawCount), 0);
     }
 
-    void RenderDevice::draw(const std::uint32_t vertexCount, const std::uint32_t firstVertex) {
+    void GlRenderDevice::draw(const std::uint32_t vertexCount, const std::uint32_t firstVertex) {
         const GpuPipeline* gpuPipeline = getBoundPipeline("draw");
         if (gpuPipeline == nullptr) {
             return;
@@ -623,7 +625,7 @@ namespace TechEngine {
         glDrawArrays(gpuPipeline->topology == PrimitiveTopology::Lines ? GL_LINES : GL_TRIANGLES, static_cast<GLint>(firstVertex), static_cast<GLsizei>(vertexCount));
     }
 
-    void RenderDevice::drawIndexed(const std::uint32_t indexCount, const std::uint32_t firstIndex, const std::int32_t baseVertex) {
+    void GlRenderDevice::drawIndexed(const std::uint32_t indexCount, const std::uint32_t firstIndex, const std::int32_t baseVertex) {
         const GpuPipeline* gpuPipeline = getBoundPipeline("drawIndexed");
         if (gpuPipeline == nullptr) {
             return;
@@ -638,7 +640,7 @@ namespace TechEngine {
         glDrawElementsBaseVertex(mode, static_cast<int>(indexCount), GL_UNSIGNED_INT, reinterpret_cast<const void*>(byteOffset), baseVertex);
     }
 
-    void RenderDevice::bindBufferRange(const unsigned int target, const std::uint32_t binding, const BufferHandle buffer, const std::size_t offset, const std::size_t size, const char* caller) {
+    void GlRenderDevice::bindBufferRange(const unsigned int target, const std::uint32_t binding, const BufferHandle buffer, const std::size_t offset, const std::size_t size, const char* caller) {
         const GpuBuffer* gpuBuffer = m_buffers.find(buffer);
         TE_CHECK(gpuBuffer != nullptr, "RenderDevice::{0} called with a stale or invalid buffer handle", caller);
         if (gpuBuffer == nullptr) {
@@ -652,7 +654,7 @@ namespace TechEngine {
         glBindBufferRange(target, binding, gpuBuffer->id, static_cast<GLintptr>(offset), static_cast<GLsizeiptr>(size));
     }
 
-    const GpuPipeline* RenderDevice::getBoundPipeline(const char* caller) const {
+    const GpuPipeline* GlRenderDevice::getBoundPipeline(const char* caller) const {
         TE_CHECK(m_inPass, "RenderDevice::{0} called while no pass is open", caller);
         if (!m_inPass) {
             return nullptr;
@@ -664,7 +666,7 @@ namespace TechEngine {
 #pragma endregion
 
 #pragma region Frames
-    void RenderDevice::signalFrame(const std::uint64_t frame) {
+    void GlRenderDevice::signalFrame(const std::uint64_t frame) {
         const std::uint64_t newest = m_frameFences.empty() ? m_completedFrame : m_frameFences.back().frame;
         const bool rises = frame > newest;
         TE_CHECK(rises, "RenderDevice::signalFrame called with frame {0}, which is not above frame {1}", frame, newest);
@@ -674,7 +676,7 @@ namespace TechEngine {
         m_frameFences.push_back(GpuFrameFence{frame, glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0)});
     }
 
-    std::uint64_t RenderDevice::getCompletedFrame() {
+    std::uint64_t GlRenderDevice::getCompletedFrame() {
         auto firstPending = m_frameFences.begin();
         while (firstPending != m_frameFences.end()) {
             const auto result = glClientWaitSync(static_cast<GLsync>(firstPending->sync), 0, 0);
@@ -688,14 +690,47 @@ namespace TechEngine {
         m_frameFences.erase(m_frameFences.begin(), firstPending);
         return m_completedFrame;
     }
+
+    void GlRenderDevice::setVSync(const bool enabled) {
+        TE_CHECK(m_window != nullptr, "RenderDevice::setVSync called before start");
+        if (m_window == nullptr) {
+            return;
+        }
+        m_window->setVSync(enabled);
+    }
+
+    void GlRenderDevice::present() {
+        TE_CHECK(m_window != nullptr, "RenderDevice::present called before start");
+        if (m_window == nullptr) {
+            return;
+        }
+        m_window->swapBuffers();
+    }
 #pragma endregion
 
 #pragma region Lifetime
-    std::size_t RenderDevice::getLiveObjectCount() const {
+    std::error_code GlRenderDevice::start(Window& window) {
+        window.makeContextCurrent();
+        const auto loader = window.processLoader();
+        const int version = loader != nullptr ? gladLoadGL(loader) : 0;
+        const GlSupport glSupport{
+            .loadedVersion = version,
+            .core46 = GLAD_GL_VERSION_4_6 != 0,
+            .bindlessTextures = GLAD_GL_ARB_bindless_texture != 0,
+        };
+        if (!meetsGlRequirements(glSupport)) {
+            window.releaseContext();
+            return ClientError::RendererStartFailed;
+        }
+        m_window = &window;
+        return {};
+    }
+
+    std::size_t GlRenderDevice::getLiveObjectCount() const {
         return m_buffers.size() + m_textures.size() + m_programs.size() + m_pipelines.size() + m_renderTargets.size();
     }
 
-    void RenderDevice::shutdown() {
+    void GlRenderDevice::shutdown() {
         m_buffers.destroyAll([](const GpuBuffer& buffer) {
             glDeleteBuffers(1, &buffer.id);
         });
@@ -724,6 +759,11 @@ namespace TechEngine {
         m_boundPipeline = {};
         m_boundIndexBuffer = {};
         m_inPass = false;
+
+        if (m_window != nullptr) {
+            m_window->releaseContext();
+            m_window = nullptr;
+        }
     }
 #pragma endregion
 }

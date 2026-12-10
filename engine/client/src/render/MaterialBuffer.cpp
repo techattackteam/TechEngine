@@ -3,7 +3,7 @@
 #include <TechEngine/core/material/Material.hpp>
 
 #include <render/MaterialBuffer.hpp>
-#include <render/device/RenderDevice.hpp>
+#include <render/device/IRenderDevice.hpp>
 
 #include <algorithm>
 
@@ -11,7 +11,7 @@ namespace TechEngine {
     MaterialBuffer::MaterialBuffer(const std::uint32_t initialCapacity) : m_records(initialCapacity) {
     }
 
-    std::error_code MaterialBuffer::initialize(RenderDevice& device) {
+    std::error_code MaterialBuffer::initialize(IRenderDevice& device) {
         m_device = &device;
         m_records[DEFAULT_MATERIAL_RECORD] = getDefaultMaterial();
         return growBuffer();

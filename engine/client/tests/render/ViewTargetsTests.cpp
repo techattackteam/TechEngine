@@ -5,7 +5,8 @@
 #include <TechEngine/testing/WindowTerminateGuard.hpp>
 
 #include <render/ViewTargets.hpp>
-#include <render/device/RenderDevice.hpp>
+#include <render/device/GlRenderDevice.hpp>
+#include <render/device/IRenderDevice.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <glad/gl.h>
@@ -16,8 +17,9 @@
 #include <thread>
 #include <vector>
 
+using TechEngine::GlRenderDevice;
 using TechEngine::ImGuiViewTexture;
-using TechEngine::RenderDevice;
+using TechEngine::IRenderDevice;
 using TechEngine::VIEW_TEXTURE_TOKEN_BIT;
 using TechEngine::ViewRequest;
 using TechEngine::ViewTarget;
@@ -86,7 +88,7 @@ static bool runWithTargets(const char* title, Body&& body) {
     TechEngine::Window window;
     REQUIRE(window.open(320, 240, title) == std::error_code{});
     return runOnContext(window, [&] {
-        RenderDevice device;
+        GlRenderDevice device;
         ViewTargets targets;
         targets.initialize(device);
         body(device, targets);
@@ -105,7 +107,7 @@ TEST_CASE("view targets create one target per sized request, at its size", "[cli
     int gameHeight = 0;
     std::size_t liveObjects = 0;
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runWithTargets("View targets create test", [&](RenderDevice& device, ViewTargets& targets) {
+    const bool loaded = runWithTargets("View targets create test", [&](IRenderDevice& device, ViewTargets& targets) {
         const std::vector<ViewRequest> requests{requestOf(SCENE_TOKEN, 640, 360), requestOf(GAME_TOKEN, 320, 200)};
         updateError = targets.update(requests);
         const ViewTarget* scene = targets.findTarget(SCENE_TOKEN);
@@ -143,7 +145,7 @@ TEST_CASE("view targets replace a resized view's target and keep an unchanged on
     int resizedHeight = 0;
     std::size_t liveObjects = 0;
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runWithTargets("View targets resize test", [&](RenderDevice& device, ViewTargets& targets) {
+    const bool loaded = runWithTargets("View targets resize test", [&](IRenderDevice& device, ViewTargets& targets) {
         const std::vector<ViewRequest> before{requestOf(SCENE_TOKEN, 640, 360), requestOf(GAME_TOKEN, 320, 200)};
         const std::vector<ViewRequest> after{requestOf(SCENE_TOKEN, 800, 450), requestOf(GAME_TOKEN, 320, 200)};
         beforeError = targets.update(before);
@@ -185,7 +187,7 @@ TEST_CASE("view targets free a view that is no longer requested, and a zero-size
     std::size_t afterZero = 0;
     std::size_t afterShutdown = 1;
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runWithTargets("View targets removal test", [&](RenderDevice& device, ViewTargets& targets) {
+    const bool loaded = runWithTargets("View targets removal test", [&](IRenderDevice& device, ViewTargets& targets) {
         const std::vector<ViewRequest> both{requestOf(SCENE_TOKEN, 640, 360), requestOf(GAME_TOKEN, 320, 200)};
         const std::vector<ViewRequest> gameOnly{requestOf(GAME_TOKEN, 320, 200)};
         const std::vector<ViewRequest> zeroWidth{requestOf(SCENE_TOKEN, 0, 360), requestOf(GAME_TOKEN, 320, 200)};
@@ -227,7 +229,7 @@ TEST_CASE("view targets name each target's colour texture for ImGui by its token
     bool found = false;
     std::uint64_t sceneColor = 0;
     std::uint64_t gameColor = 0;
-    const bool loaded = runWithTargets("View targets ImGui test", [&](RenderDevice& device, ViewTargets& targets) {
+    const bool loaded = runWithTargets("View targets ImGui test", [&](IRenderDevice& device, ViewTargets& targets) {
         targets.collectImGuiTextures(empty);
 
         const std::vector<ViewRequest> requests{requestOf(SCENE_TOKEN, 64, 64), requestOf(GAME_TOKEN, 32, 32)};
@@ -272,7 +274,7 @@ TEST_CASE("view targets build every view they can when one fails, return the fai
     std::size_t afterFailure = 0;
     std::size_t afterResizeFailure = 0;
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runWithTargets("View targets failure test", [&](RenderDevice& device, ViewTargets& targets) {
+    const bool loaded = runWithTargets("View targets failure test", [&](IRenderDevice& device, ViewTargets& targets) {
         const std::vector<ViewRequest> both{requestOf(SCENE_TOKEN, 64, 64), requestOf(GAME_TOKEN, 32, 32)};
         const std::vector<ViewRequest> gameResized{requestOf(SCENE_TOKEN, 64, 64), requestOf(GAME_TOKEN, 48, 48)};
         {

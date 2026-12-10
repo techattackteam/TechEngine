@@ -3,7 +3,7 @@
 #include <TechEngine/core/mesh/Mesh.hpp>
 
 #include <render/GeometryBuffers.hpp>
-#include <render/device/RenderDevice.hpp>
+#include <render/device/IRenderDevice.hpp>
 
 #include <algorithm>
 #include <span>
@@ -13,7 +13,7 @@ namespace TechEngine {
     GeometryBuffers::GeometryBuffers(const GeometryCapacity blockCapacity) : m_blockCapacity(blockCapacity) {
     }
 
-    std::error_code GeometryBuffers::initialize(RenderDevice& device) {
+    std::error_code GeometryBuffers::initialize(IRenderDevice& device) {
         m_device = &device;
         const std::uint32_t block = addBlock(m_blockCapacity);
         const std::error_code error = createBlockBuffers(m_blocks[block]);

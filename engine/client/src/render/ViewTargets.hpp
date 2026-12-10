@@ -12,7 +12,7 @@
 #include <vector>
 
 namespace TechEngine {
-    class RenderDevice;
+    class IRenderDevice;
 
     struct ViewTarget {
         std::uint64_t token = 0;
@@ -25,7 +25,7 @@ namespace TechEngine {
     class ViewTargets {
     private:
         std::vector<ViewTarget> m_targets;
-        RenderDevice* m_device = nullptr;
+        IRenderDevice* m_device = nullptr;
 
     public:
         ViewTargets() = default;
@@ -38,7 +38,7 @@ namespace TechEngine {
 
         ViewTargets& operator=(ViewTargets&&) = delete;
 
-        void initialize(RenderDevice& device);
+        void initialize(IRenderDevice& device);
 
         // Returns the first creation failure; a view that failed has no target until a later update succeeds.
         std::error_code update(std::span<const ViewRequest> requests);

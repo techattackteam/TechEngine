@@ -8,7 +8,7 @@
 #include <TechEngine/core/texture/Texture.hpp>
 
 #include <render/GpuCopies.hpp>
-#include <render/device/RenderDevice.hpp>
+#include <render/device/IRenderDevice.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -16,7 +16,7 @@
 #include <utility>
 
 namespace TechEngine {
-    std::error_code GpuCopies::initialize(RenderDevice& device) {
+    std::error_code GpuCopies::initialize(IRenderDevice& device) {
         m_device = &device;
         const std::error_code geometryError = m_geometry.initialize(device);
         if (geometryError) {

@@ -16,7 +16,7 @@ techengine_module(client
         src/render/ViewSlot.cpp
         src/render/ViewTargets.cpp
         src/render/Visualizers.cpp
-        src/render/device/RenderDevice.cpp
+        src/render/device/GlRenderDevice.cpp
         src/render/device/material/Material.cpp
         src/render/device/texture/Texture.cpp
         HEADERS include/TechEngine/client/Client.hpp
@@ -39,7 +39,8 @@ techengine_module(client
         src/render/ViewSlot.hpp
         src/render/ViewTargets.hpp
         src/render/Visualizers.hpp
-        src/render/device/RenderDevice.hpp
+        src/render/device/GlRenderDevice.hpp
+        src/render/device/IRenderDevice.hpp
         src/render/device/RenderExtent.hpp
         src/render/device/RenderHandle.hpp
         src/render/device/RenderSlots.hpp

@@ -9,7 +9,7 @@
 #include <vector>
 
 namespace TechEngine {
-    class RenderDevice;
+    class IRenderDevice;
 
     inline constexpr std::uint32_t DEFAULT_MATERIAL_RECORD = 0;
 
@@ -17,7 +17,7 @@ namespace TechEngine {
 
     class MaterialBuffer {
     private:
-        RenderDevice* m_device = nullptr;
+        IRenderDevice* m_device = nullptr;
         BufferHandle m_buffer;
         std::uint32_t m_bufferCapacity = 0;
         std::vector<GpuMaterial> m_records;
@@ -35,7 +35,7 @@ namespace TechEngine {
 
         MaterialBuffer& operator=(MaterialBuffer&&) = delete;
 
-        std::error_code initialize(RenderDevice& device);
+        std::error_code initialize(IRenderDevice& device);
 
         std::uint32_t allocate();
 
