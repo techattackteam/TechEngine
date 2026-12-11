@@ -89,7 +89,7 @@ TEST_CASE("renderer settings naming a forward, a shape, a grid and a final shade
 }
 
 TEST_CASE("each tonemap writes and reads back as itself", "[core][renderer]") {
-    for (const TechEngine::Tonemap tonemap: {TechEngine::Tonemap::PbrNeutral, TechEngine::Tonemap::Reinhard, TechEngine::Tonemap::AcesFitted}) {
+    for (const TechEngine::Tonemap tonemap: {TechEngine::Tonemap::PbrNeutral, TechEngine::Tonemap::Reinhard, TechEngine::Tonemap::AcesFitted, TechEngine::Tonemap::None}) {
         RendererSettings written = makeSettings();
         written.tonemap = tonemap;
         RendererSettings loaded;

@@ -5,6 +5,8 @@
 const uint TONEMAP_PBR_NEUTRAL = 0u;
 const uint TONEMAP_REINHARD = 1u;
 const uint TONEMAP_ACES_FITTED = 2u;
+// No curve: values above 1 clip in the sRGB encode.
+const uint TONEMAP_NONE = 3u;
 
 layout (std140, binding = 1) uniform FinalUniforms {
     uvec2 hdrImage;

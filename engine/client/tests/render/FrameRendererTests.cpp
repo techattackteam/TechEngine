@@ -1334,6 +1334,7 @@ TEST_CASE("the final pass writes a Lit view through the settings' tonemap or the
     Image neutral{};
     Image reinhard{};
     Image aces{};
+    Image noCurve{};
     Image unlit{};
     Image fromChangedSettings{};
     RendererShaders shaders;
@@ -1361,6 +1362,7 @@ TEST_CASE("the final pass writes a Lit view through the settings' tonemap or the
             drawLit(true, TechEngine::Tonemap::PbrNeutral, neutral);
             drawLit(true, TechEngine::Tonemap::Reinhard, reinhard);
             drawLit(true, TechEngine::Tonemap::AcesFitted, aces);
+            drawLit(true, TechEngine::Tonemap::None, noCurve);
             renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Unlit, .overridesTonemap = true, .tonemap = TechEngine::Tonemap::Reinhard});
             device.readTexture(color, unlit);
 
@@ -1376,6 +1378,7 @@ TEST_CASE("the final pass writes a Lit view through the settings' tonemap or the
     CHECK(showsColor(neutral, pbrNeutral(HDR_COLOR)));
     CHECK(showsColor(reinhard, reinhardOnLuminance(HDR_COLOR)));
     CHECK(showsColor(aces, acesFitted(HDR_COLOR)));
+    CHECK(showsColor(noCurve, HDR_COLOR));
     const bool settingsTonemapIsNeutral = fromSettings == neutral;
     CHECK(settingsTonemapIsNeutral);
     CHECK(showsColor(unlit, HDR_COLOR));

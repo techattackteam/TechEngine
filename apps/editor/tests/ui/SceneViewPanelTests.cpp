@@ -139,7 +139,7 @@ TEST_CASE("the scene view's record carries the editor's tonemap override as it c
     const TechEngine::GameViewPanel gameView;
     CHECK_FALSE(imgui.describe().overridesTonemap);
 
-    for (const TechEngine::Tonemap tonemap: {TechEngine::Tonemap::Reinhard, TechEngine::Tonemap::AcesFitted, TechEngine::Tonemap::PbrNeutral}) {
+    for (const TechEngine::Tonemap tonemap: {TechEngine::Tonemap::Reinhard, TechEngine::Tonemap::AcesFitted, TechEngine::Tonemap::None, TechEngine::Tonemap::PbrNeutral}) {
         imgui.options.overridesTonemap = true;
         imgui.options.tonemap = tonemap;
         imgui.frame();

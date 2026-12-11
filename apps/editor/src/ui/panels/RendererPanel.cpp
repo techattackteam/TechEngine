@@ -11,7 +11,7 @@ namespace TechEngine {
     static constexpr double STATS_REFRESH_SECONDS = 0.25;
 
     // Indexed by Tonemap's value.
-    static constexpr std::array<const char*, TONEMAP_COUNT> TONEMAP_NAMES{"PBR Neutral", "Reinhard", "ACES fitted"};
+    static constexpr std::array<const char*, TONEMAP_COUNT> TONEMAP_NAMES{"PBR Neutral", "Reinhard", "ACES fitted", "None"};
 
     RendererPanel::RendererPanel(SceneViewOptions& sceneViewOptions, const RenderTiming& renderTiming) : Panel("Renderer"), m_sceneViewOptions(&sceneViewOptions), m_renderTiming(&renderTiming) {
     }
