@@ -6,10 +6,10 @@ vec3 linearToSrgb(vec3 linear) {
 
 vec3 tonemapPbrNeutral(vec3 color) {
     float startCompression = 0.76;
-    float desaturation = 0.5;
+    float desaturation = 0.15;
 
-    float x = min(color.r, min(color.g, color.b));
-    float offset = x < 0.08 ? x - 6.25 * pow(x, 2.0) : 0.04;
+    float lowest = min(color.r, min(color.g, color.b));
+    float offset = lowest < 0.08 ? lowest - 6.25 * lowest * lowest : 0.04;
     color -= offset;
 
     float peak = max(color.r, max(color.g, color.b));
@@ -17,19 +17,19 @@ vec3 tonemapPbrNeutral(vec3 color) {
         return color;
     }
 
-    float d = 1 - startCompression;
-    float newPeak = 1 - pow(d, 2) / (peak + d - startCompression);
+    float remaining = 1.0 - startCompression;
+    float newPeak = 1.0 - remaining * remaining / (peak + remaining - startCompression);
 
     color = color * (newPeak / peak);
 
-    float g = 1 - 1 / (desaturation * (peak - newPeak) + 1);
+    float toGrey = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
 
-    return mix(color, vec3(newPeak), g);
+    return mix(color, vec3(newPeak), toGrey);
 }
 
 vec3 tonemapReinhard(vec3 color) {
-    float L = 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
-    color = color / (1 + L);
+    float luminance = 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
+    color = color / (1.0 + luminance);
     return color;
 }
 

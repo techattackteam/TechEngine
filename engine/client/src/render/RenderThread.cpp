@@ -130,6 +130,7 @@ namespace TechEngine {
                 auto previousFrame = clock.now();
                 targets.initialize(*m_device);
                 m_viewTargetsFailed = false;
+                m_windowTargetFailed = false;
                 if (imguiHook != nullptr) {
                     imguiHook->start();
                     imguiStarted = true;
@@ -160,9 +161,10 @@ namespace TechEngine {
                         const FramebufferSize size = window.framebufferSize();
                         const RenderExtent windowExtent{size.width, size.height};
                         const std::error_code windowError = targets.resizeWindowTarget(windowExtent);
-                        if (windowError) {
+                        if (windowError && !m_windowTargetFailed) {
                             TE_LOGGER_ERROR("The window's render target could not be created, so the window is not drawn: {0}", windowError.message());
                         }
+                        m_windowTargetFailed = static_cast<bool>(windowError);
 
                         const bool viewsDeclared = m_views.read(viewRequests);
                         if (viewsDeclared) {

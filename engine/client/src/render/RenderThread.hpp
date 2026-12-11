@@ -38,6 +38,7 @@ namespace TechEngine {
         ViewSlot m_views;
         // Render thread only.
         bool m_viewTargetsFailed = false;
+        bool m_windowTargetFailed = false;
         mutable std::mutex m_timingMutex;
         RenderTiming m_timing;
         std::atomic<bool> m_vsync = false;
