@@ -87,13 +87,14 @@ jobs:
       - name: No reaching into private plumbing
         run: |
           set -o pipefail
-          # <owning dir>:<pattern>, the pattern is legal ONLY inside the owning dir.
+          # <owner>:<pattern>, the pattern is legal ONLY inside the owner. An owner is an
+          # extended regex over the path, so several owners are joined with |.
           violations=0
           check() {
             owner="$1"; pattern="$2"; label="$3"
             hits=$(grep -rnE "$pattern" engine apps sdk \
                      --include='*.cpp' --include='*.hpp' \
-                   | grep -v "^$owner" || true)
+                   | grep -vE "^($owner)" || true)
             if [ -n "$hits" ]; then
               echo "::error::$label is private to $owner; use the public API instead:"
               echo "$hits"
@@ -109,7 +110,10 @@ jobs:
           # swapping the backend a one-header edit; banning ZoneTransient here is v1's F19
           # (runtime-named zones on a per-frame path) made structural instead of review-only.
           # This is the only gate on either: CI never compiles TE_PROFILE=ON.
-          check 'engine/base/include/TechEngine/base/diagnostics/' \
+          # The GPU zones are the one sanctioned second owner (ADR-013 §8, amended 2026-12-08):
+          # TracyOpenGL.hpp calls GL by name, so client's TE_PROFILER_GPU_* live in exactly
+          # these two headers, never a folder, so no other client file may include Tracy.
+          check 'engine/base/include/TechEngine/base/diagnostics/|engine/client/src/render/device/(GpuZoneSite|GlProfile)\.hpp:' \
                 'ZoneScoped|ZoneTransient|FrameMark|Tracy(Secure)?(Alloc|Free)|tracy/' \
                 'Tracy identifiers (call TE_PROFILER_*)'
           exit $violations

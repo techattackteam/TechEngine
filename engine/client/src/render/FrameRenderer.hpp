@@ -3,6 +3,7 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/client/render/RenderView.hpp>
 #include <TechEngine/core/TimingMetrics.hpp>
+#include <TechEngine/core/renderer/Tonemap.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 
 #include <render/DrawList.hpp>
@@ -22,6 +23,7 @@
 namespace TechEngine {
     struct FrameView;
     struct PacketCamera;
+    struct ViewTarget;
     class GpuCopies;
     class IRenderDevice;
 
@@ -40,14 +42,17 @@ namespace TechEngine {
     };
 
     struct ViewDraw {
-        RenderTargetHandle target;
+        // Null draws nothing.
+        const ViewTarget* target = nullptr;
         RenderExtent extent;
-        // Null clears the target and draws nothing.
+        // Null clears the image and draws nothing into it; the final pass still writes it out.
         const PacketCamera* camera = nullptr;
         bool drawShapes = false;
         bool drawGrid = false;
         std::span<const Entity> selection;
         ViewMode viewMode = ViewMode::Lit;
+        bool overridesTonemap = false;
+        Tonemap tonemap = Tonemap::PbrNeutral;
     };
 
     class FrameRenderer {
@@ -65,6 +70,10 @@ namespace TechEngine {
         FrameStreamBuffer m_shapeStream{{}, 0, "Shape vertices"};
         ProgramHandle m_gridProgram;
         PipelineHandle m_gridPipeline;
+        ProgramHandle m_finalProgram;
+        PipelineHandle m_finalPipeline;
+        FrameStreamBuffer m_finalUniforms{{}, 0, "Final uniforms"};
+        Tonemap m_settingsTonemap = Tonemap::PbrNeutral;
         bool m_prepared = false;
         std::uint64_t m_shaderGeneration = 0;
         RenderStats m_stats;
@@ -92,6 +101,8 @@ namespace TechEngine {
 
         void shutdown();
 
+        static float getExposure(float ev100);
+
     private:
         void collectDraws(const FrameView& frame, const GpuCopies& copies);
 
@@ -110,9 +121,19 @@ namespace TechEngine {
 
         const std::array<PipelineHandle, DRAW_BUCKET_COUNT>& getPipelines(ViewMode mode) const;
 
+        void drawForward(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view);
+
+        std::error_code writeViewUniforms(const PacketCamera& camera, const ViewDraw& view);
+
+        // Only inside a forward pass whose view uniforms are bound.
+        void drawScene(const FrameView& frame, const GpuCopies& copies, ViewMode mode);
+
         void drawShapes(const FrameView& frame, std::span<const Entity> selection);
 
         void drawGrid();
+
+        // Writes the view's HDR image to its display texture, or to the window for the window's target.
+        void drawFinal(const FrameView& frame, const ViewDraw& view);
 
         // For a pass with one program and one pipeline. A failure logs and keeps the pass's previous program and pipeline, or
         // leaves neither when there were none, and the other passes keep theirs.
@@ -125,6 +146,8 @@ namespace TechEngine {
         static PipelineDescription describeShapePipeline();
 
         static PipelineDescription describeGridPipeline();
+
+        static PipelineDescription describeFinalPipeline();
 
         static Mat4 getViewProjection(const PacketCamera& camera, const RenderExtent& extent);
     };

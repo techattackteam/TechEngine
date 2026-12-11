@@ -4,6 +4,7 @@
 #include <TechEngine/client/render/RenderView.hpp>
 
 #include <edit/camera/FlyCamera.hpp>
+#include <ui/SceneViewOptions.hpp>
 #include <ui/TransformSpace.hpp>
 #include <ui/panels/ViewPanel.hpp>
 
@@ -28,10 +29,10 @@ namespace TechEngine {
         bool m_gizmoDragging = false;
         bool m_snapping = false;
         std::uint64_t m_gizmoGesture = 0;
-        const ViewMode* m_viewMode = nullptr;
+        const SceneViewOptions* m_options = nullptr;
 
     public:
-        SceneViewPanel(EditorCommands& commands, TransformSpace& transformSpace, const ViewMode& viewMode);
+        SceneViewPanel(EditorCommands& commands, TransformSpace& transformSpace, const SceneViewOptions& options);
 
         // While true the window's cursor must be hidden and locked, so a rotation or a pan never stops at the screen's
         // edge. ImGui's TeleportMousePos cannot do it: ImGui drops every mouse position event in the frame after a

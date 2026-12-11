@@ -37,10 +37,11 @@ namespace TechEngine {
     };
 
     // A RendererSettings shader field with no row here is written null.
-    static constexpr std::array<RendererShaderField, 3> RENDERER_SHADER_FIELDS{{
+    static constexpr std::array<RendererShaderField, 4> RENDERER_SHADER_FIELDS{{
         {"Forward", &RendererSettings::forwardShader},
         {"Shape", &RendererSettings::shapeShader},
         {"Grid", &RendererSettings::gridShader},
+        {"Final", &RendererSettings::finalShader},
     }};
 
     ShaderImporter::ShaderImporter(FileAccess& files, std::function<ResourceId()> generateId) : m_files(&files), m_generateId(std::move(generateId)) {
@@ -272,6 +273,11 @@ namespace TechEngine {
         }
 
         RendererSettings settings;
+        RendererSettings current;
+        const std::error_code currentError = current.read(bytes);
+        if (!currentError) {
+            settings.tonemap = current.tonemap;
+        }
         settings.id = ResourceId(id);
         for (const RendererShaderField& row: RENDERER_SHADER_FIELDS) {
             const std::string shaderPath = AssetPaths::join(shadersFolder, std::string(row.name) + std::string(SHADER_EXTENSION));
@@ -370,7 +376,7 @@ namespace TechEngine {
                 directivePosition = skipBlanks(line, directivePosition + 1);
                 const bool hasDirective = line.substr(directivePosition).starts_with(INCLUDE_DIRECTIVE);
                 const std::size_t afterDirective = directivePosition + INCLUDE_DIRECTIVE.size();
-                const bool directiveEnds = afterDirective == line.size() || line[afterDirective] == ' ' || line[afterDirective] == '	';
+                const bool directiveEnds = hasDirective && (afterDirective == line.size() || line[afterDirective] == ' ' || line[afterDirective] == '	');
                 if (hasDirective && directiveEnds) {
                     isInclude = true;
                     pathPosition = afterDirective;

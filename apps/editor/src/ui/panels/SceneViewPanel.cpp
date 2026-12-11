@@ -34,7 +34,7 @@ namespace TechEngine {
     static constexpr ImGuiKeyChord SCALE_CHORD = ImGuiKey_R;
     static constexpr ImGuiKeyChord FOCUS_CHORD = ImGuiKey_F;
 
-    SceneViewPanel::SceneViewPanel(EditorCommands& commands, TransformSpace& transformSpace, const ViewMode& viewMode) : ViewPanel("Scene", SCENE_VIEW_TOKEN), m_commands(&commands), m_transformSpace(&transformSpace), m_viewMode(&viewMode) {
+    SceneViewPanel::SceneViewPanel(EditorCommands& commands, TransformSpace& transformSpace, const SceneViewOptions& options) : ViewPanel("Scene", SCENE_VIEW_TOKEN), m_commands(&commands), m_transformSpace(&transformSpace), m_options(&options) {
         addShortcut(MOVE_CHORD, ShortcutScope::Global, [this](const EditorSnapshot&) {
             switchGizmoOperation(ImGuizmo::TRANSLATE);
         });
@@ -89,9 +89,12 @@ namespace TechEngine {
         request.cameraSource = ViewCameraSource::Pose;
         request.pose.world = m_camera.getWorld();
         request.pose.settings = m_camera.getSettings();
+        request.pose.settings.exposure = snapshot.hasMainCamera ? snapshot.mainCameraExposure : 0.0f;
         request.drawShapes = true;
         request.drawGrid = true;
-        request.viewMode = *m_viewMode;
+        request.viewMode = m_options->viewMode;
+        request.overridesTonemap = m_options->overridesTonemap;
+        request.tonemap = m_options->tonemap;
         request.selection = snapshot.selection;
     }
 

@@ -2,6 +2,7 @@
 
 #include <TechEngine/core/TimingMetrics.hpp>
 
+#include <ui/SceneViewOptions.hpp>
 #include <ui/ShortcutList.hpp>
 #include <ui/TransformSpace.hpp>
 #include <ui/panels/AssetBrowserPanel.hpp>
@@ -29,7 +30,7 @@ namespace TechEngine {
         std::function<void()> m_runProject;
         ShortcutList m_shortcuts;
         TransformSpace m_transformSpace = TransformSpace::Local;
-        ViewMode m_sceneViewMode = ViewMode::Lit;
+        SceneViewOptions m_sceneViewOptions;
         RenderTiming m_renderTiming;
         HierarchyPanel m_hierarchy;
         InspectorPanel m_inspector;

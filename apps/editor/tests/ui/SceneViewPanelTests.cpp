@@ -6,6 +6,7 @@
 #include <edit/snapshot/EditorSnapshot.hpp>
 #include <ui/ImGuiTestContext.hpp>
 #include <ui/PanelAppProbe.hpp>
+#include <ui/SceneViewOptions.hpp>
 #include <ui/panels/GameViewPanel.hpp>
 #include <ui/panels/SceneViewPanel.hpp>
 
@@ -38,8 +39,8 @@ struct HeadlessImGui {
     ImGuiTestContext context;
     PanelAppProbe app;
     TechEngine::TransformSpace transformSpace = TechEngine::TransformSpace::Local;
-    TechEngine::ViewMode viewMode = TechEngine::ViewMode::Lit;
-    SceneViewPanel panel{app.commands, transformSpace, viewMode};
+    TechEngine::SceneViewOptions options;
+    SceneViewPanel panel{app.commands, transformSpace, options};
     EditorSnapshot snapshot;
     bool otherWindowFocused = false;
 
@@ -126,11 +127,44 @@ TEST_CASE("the scene view's record follows the editor's scene view mode as it ch
     CHECK(imgui.describe().viewMode == TechEngine::ViewMode::Lit);
 
     for (const TechEngine::ViewMode mode: {TechEngine::ViewMode::Unlit, TechEngine::ViewMode::Wireframe, TechEngine::ViewMode::Normals, TechEngine::ViewMode::Lit}) {
-        imgui.viewMode = mode;
+        imgui.options.viewMode = mode;
         imgui.frame();
         CHECK(imgui.describe().viewMode == mode);
         CHECK(gameView.describe(imgui.snapshot, true).viewMode == TechEngine::ViewMode::Lit);
     }
+}
+
+TEST_CASE("the scene view's record carries the editor's tonemap override as it changes, and the game view's never overrides", "[editor][ui]") {
+    HeadlessImGui imgui;
+    const TechEngine::GameViewPanel gameView;
+    CHECK_FALSE(imgui.describe().overridesTonemap);
+
+    for (const TechEngine::Tonemap tonemap: {TechEngine::Tonemap::Reinhard, TechEngine::Tonemap::AcesFitted, TechEngine::Tonemap::None, TechEngine::Tonemap::PbrNeutral}) {
+        imgui.options.overridesTonemap = true;
+        imgui.options.tonemap = tonemap;
+        imgui.frame();
+        const ViewRequest scene = imgui.describe();
+        CHECK(scene.overridesTonemap);
+        CHECK(scene.tonemap == tonemap);
+        CHECK_FALSE(gameView.describe(imgui.snapshot, true).overridesTonemap);
+    }
+
+    imgui.options.overridesTonemap = false;
+    imgui.frame();
+    CHECK_FALSE(imgui.describe().overridesTonemap);
+}
+
+TEST_CASE("the scene view's record takes the main camera's exposure from the snapshot, and 0 when the scene has no main camera", "[editor][ui]") {
+    HeadlessImGui imgui;
+    imgui.snapshot.hasMainCamera = true;
+    imgui.snapshot.mainCameraExposure = 14.5f;
+    CHECK(imgui.describe().pose.settings.exposure == Approx(14.5f));
+
+    imgui.snapshot.mainCameraExposure = -2.0f;
+    CHECK(imgui.describe().pose.settings.exposure == Approx(-2.0f));
+
+    imgui.snapshot.hasMainCamera = false;
+    CHECK(imgui.describe().pose.settings.exposure == Approx(0.0f));
 }
 
 TEST_CASE("the scene view's record carries the whole selection for its visualizers, and the game view's carries none", "[editor][ui]") {

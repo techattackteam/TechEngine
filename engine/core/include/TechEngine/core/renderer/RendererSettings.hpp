@@ -1,6 +1,7 @@
 #pragma once
 
 #include <TechEngine/base/stringid/StringId.hpp>
+#include <TechEngine/core/renderer/Tonemap.hpp>
 #include <TechEngine/core/resources/AssetRef.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/serialization/BlobHeader.hpp>
@@ -14,7 +15,7 @@
 namespace TechEngine {
     struct Shader;
 
-    inline constexpr BlobKind RENDERER_SETTINGS_KIND{0x53524554, 3};
+    inline constexpr BlobKind RENDERER_SETTINGS_KIND{0x53524554, 4};
 
     inline constexpr StringId RENDERER_SETTINGS_TYPE_TAG{"TechEngine.RendererSettings"};
 
@@ -25,6 +26,8 @@ namespace TechEngine {
         AssetRef<Shader> forwardShader;
         AssetRef<Shader> shapeShader;
         AssetRef<Shader> gridShader;
+        AssetRef<Shader> finalShader;
+        Tonemap tonemap = Tonemap::PbrNeutral;
 
         void write(std::vector<std::byte>& out) const;
 

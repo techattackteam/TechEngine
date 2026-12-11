@@ -444,6 +444,14 @@ namespace TechEngine {
             if (renderTarget == nullptr) {
                 return;
             }
+
+            const bool colorAlive = m_textures.find(renderTarget->color) != nullptr;
+            const bool depthAlive = !renderTarget->depth.valid() || m_textures.find(renderTarget->depth) != nullptr;
+            TE_CHECK(colorAlive && depthAlive, "RenderDevice::beginRenderPass called with a render target whose colour or depth texture was destroyed");
+            if (!colorAlive || !depthAlive) {
+                return;
+            }
+
             const bool fits = extent.width <= renderTarget->extent.width && extent.height <= renderTarget->extent.height;
             TE_CHECK(fits, "RenderDevice::beginRenderPass extent {0}x{1} exceeds its {2}x{3} target", extent.width, extent.height, renderTarget->extent.width, renderTarget->extent.height);
             if (!fits) {
@@ -453,6 +461,11 @@ namespace TechEngine {
 
         const std::string_view groupName = description.debugName.empty() ? UNNAMED_PASS : description.debugName;
         glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, 0, static_cast<GLsizei>(groupName.size()), groupName.data());
+#ifdef TE_PROFILE_ENABLED
+        if (description.gpuZone != nullptr) {
+            m_passZone.emplace(description.gpuZone, true);
+        }
+#endif
         glBindFramebuffer(GL_FRAMEBUFFER, renderTarget != nullptr ? renderTarget->framebuffer : 0);
         glViewport(0, 0, extent.width, extent.height);
         glEnable(GL_SCISSOR_TEST);
@@ -480,6 +493,9 @@ namespace TechEngine {
         glDisable(GL_SCISSOR_TEST);
         // Code outside the device, such as ImGui's backend, draws into whatever is bound and never binds the window itself.
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
+#ifdef TE_PROFILE_ENABLED
+        m_passZone.reset();
+#endif
         glPopDebugGroup();
         m_inPass = false;
     }
@@ -714,6 +730,7 @@ namespace TechEngine {
             return;
         }
         m_window->swapBuffers();
+        TE_PROFILER_GPU_COLLECT();
     }
 #pragma endregion
 
@@ -732,6 +749,7 @@ namespace TechEngine {
             return ClientError::RendererStartFailed;
         }
         m_window = &window;
+        TE_PROFILER_GPU_CONTEXT();
         return {};
     }
 

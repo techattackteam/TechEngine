@@ -1,5 +1,4 @@
 #include "ForwardCommon.glsl"
-#include "ColorSpace.glsl"
 
 in vec3 worldPosition;
 
@@ -40,5 +39,5 @@ void main() {
     }
 
     vec3 color = vec3(chunkLine >= line ? CHUNK_LINE_GREY : LINE_GREY);
-    outColor = vec4(linearToSrgb(color), alpha);
+    outColor = vec4(color, alpha);
 }

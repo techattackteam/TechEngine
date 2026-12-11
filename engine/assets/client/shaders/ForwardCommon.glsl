@@ -26,6 +26,7 @@ layout(std140, binding = 0) uniform FrameUniforms {
     vec3 cameraPosition;
     float farPlane;
     uint viewMode;
+    float exposure;
 };
 
 layout(std430, binding = 0) readonly buffer Materials {

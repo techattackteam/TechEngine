@@ -1,6 +1,7 @@
 #pragma once
 
 #include <TechEngine/base/stringid/StringId.hpp>
+#include <TechEngine/core/renderer/Tonemap.hpp>
 #include <TechEngine/core/resources/ResourceHandle.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/resources/ResourceUploadRecord.hpp>
@@ -58,6 +59,8 @@ namespace TechEngine {
         ResourceSlotId forwardShader;
         ResourceSlotId shapeShader;
         ResourceSlotId gridShader;
+        ResourceSlotId finalShader;
+        Tonemap tonemap = Tonemap::PbrNeutral;
         bool released = false;
     };
 

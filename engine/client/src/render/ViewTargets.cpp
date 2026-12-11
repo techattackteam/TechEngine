@@ -43,7 +43,7 @@ namespace TechEngine {
 
             if (targetIndex == m_targets.size()) {
                 ViewTarget target;
-                const std::error_code createError = createTarget(request.token, extent, target);
+                const std::error_code createError = createTarget(request.token, extent, true, target);
                 if (createError) {
                     if (!firstError) {
                         firstError = createError;
@@ -58,7 +58,7 @@ namespace TechEngine {
                 }
                 destroyTarget(target);
                 ViewTarget resized;
-                const std::error_code resizeError = createTarget(request.token, extent, resized);
+                const std::error_code resizeError = createTarget(request.token, extent, true, resized);
                 if (resizeError) {
                     m_targets.erase(m_targets.begin() + static_cast<std::ptrdiff_t>(targetIndex));
                     if (!firstError) {
@@ -73,6 +73,18 @@ namespace TechEngine {
         return firstError;
     }
 
+    std::error_code ViewTargets::resizeWindowTarget(const RenderExtent& extent) {
+        const bool unchanged = m_window.hdrTarget.valid() && m_window.extent.width == extent.width && m_window.extent.height == extent.height;
+        if (unchanged) {
+            return {};
+        }
+        destroyTarget(m_window);
+        if (extent.width <= 0 || extent.height <= 0) {
+            return {};
+        }
+        return createTarget(0, extent, false, m_window);
+    }
+
     const ViewTarget* ViewTargets::findTarget(const std::uint64_t token) const {
         for (const ViewTarget& target: m_targets) {
             if (target.token == token) {
@@ -80,6 +92,10 @@ namespace TechEngine {
             }
         }
         return nullptr;
+    }
+
+    const ViewTarget* ViewTargets::getWindowTarget() const {
+        return m_window.hdrTarget.valid() ? &m_window : nullptr;
     }
 
     void ViewTargets::collectImGuiTextures(std::vector<ImGuiViewTexture>& out) const {
@@ -90,7 +106,7 @@ namespace TechEngine {
         for (const ViewTarget& target: m_targets) {
             out.push_back(ImGuiViewTexture{
                 .token = target.token,
-                .nativeTexture = m_device->getNativeTexture(target.color),
+                .nativeTexture = m_device->getNativeTexture(target.displayColor),
             });
         }
     }
@@ -103,24 +119,39 @@ namespace TechEngine {
             destroyTarget(target);
         }
         m_targets.clear();
+        destroyTarget(m_window);
         m_device = nullptr;
     }
 
-    std::error_code ViewTargets::createTarget(const std::uint64_t token, const RenderExtent& extent, ViewTarget& out) const {
+    std::error_code ViewTargets::createTarget(const std::uint64_t token, const RenderExtent& extent, const bool display, ViewTarget& out) const {
         out = ViewTarget{};
-        const std::error_code colorError = m_device->createTexture(TextureDescription{extent.width, extent.height, 1, GpuTextureFormat::Rgba8}, out.color);
-        if (colorError) {
-            return colorError;
+        const std::error_code hdrColorError = m_device->createTexture(TextureDescription{extent.width, extent.height, 1, GpuTextureFormat::Rgba16F}, out.hdrColor);
+        if (hdrColorError) {
+            return hdrColorError;
         }
+        m_device->makeTextureResident(out.hdrColor);
+
         const std::error_code depthError = m_device->createTexture(TextureDescription{extent.width, extent.height, 1, GpuTextureFormat::Depth32F}, out.depth);
         if (depthError) {
             destroyTarget(out);
             return depthError;
         }
-        const std::error_code targetError = m_device->createRenderTarget(RenderTargetDescription{out.color, out.depth}, out.target);
-        if (targetError) {
+        const std::error_code hdrTargetError = m_device->createRenderTarget(RenderTargetDescription{out.hdrColor, out.depth}, out.hdrTarget);
+        if (hdrTargetError) {
             destroyTarget(out);
-            return targetError;
+            return hdrTargetError;
+        }
+        if (display) {
+            const std::error_code displayColorError = m_device->createTexture(TextureDescription{extent.width, extent.height, 1, GpuTextureFormat::Rgba8}, out.displayColor);
+            if (displayColorError) {
+                destroyTarget(out);
+                return displayColorError;
+            }
+            const std::error_code displayTargetError = m_device->createRenderTarget(RenderTargetDescription{out.displayColor, TextureHandle{}}, out.displayTarget);
+            if (displayTargetError) {
+                destroyTarget(out);
+                return displayTargetError;
+            }
         }
         out.token = token;
         out.extent = extent;
@@ -128,14 +159,20 @@ namespace TechEngine {
     }
 
     void ViewTargets::destroyTarget(ViewTarget& target) const {
-        if (target.target.valid()) {
-            m_device->destroyRenderTarget(target.target);
+        if (target.displayTarget.valid()) {
+            m_device->destroyRenderTarget(target.displayTarget);
+        }
+        if (target.displayColor.valid()) {
+            m_device->destroyTexture(target.displayColor);
+        }
+        if (target.hdrTarget.valid()) {
+            m_device->destroyRenderTarget(target.hdrTarget);
         }
         if (target.depth.valid()) {
             m_device->destroyTexture(target.depth);
         }
-        if (target.color.valid()) {
-            m_device->destroyTexture(target.color);
+        if (target.hdrColor.valid()) {
+            m_device->destroyTexture(target.hdrColor);
         }
         target = ViewTarget{};
     }

@@ -1,14 +1,14 @@
 #pragma once
 
-#include <TechEngine/client/render/RenderView.hpp>
 #include <TechEngine/core/TimingMetrics.hpp>
 
+#include <ui/SceneViewOptions.hpp>
 #include <ui/panels/Panel.hpp>
 
 namespace TechEngine {
     class RendererPanel final : public Panel {
     private:
-        ViewMode* m_sceneViewMode = nullptr;
+        SceneViewOptions* m_sceneViewOptions = nullptr;
         const RenderTiming* m_renderTiming = nullptr;
         bool m_showingStats = false;
         RenderTiming m_shownTiming;
@@ -16,7 +16,7 @@ namespace TechEngine {
         double m_nextRefreshTime = 0.0;
 
     public:
-        RendererPanel(ViewMode& sceneViewMode, const RenderTiming& renderTiming);
+        RendererPanel(SceneViewOptions& sceneViewOptions, const RenderTiming& renderTiming);
 
         // As of the last frame the panel was drawn. While it shows them, seconds is how long until the stats take a new sample.
         bool getStatsRefresh(double& seconds) const;
@@ -27,7 +27,9 @@ namespace TechEngine {
         void onDraw(const EditorSnapshot& snapshot) override;
 
     private:
-        void drawDebugSection();
+        void drawSettingsSection(const EditorSnapshot& snapshot);
+
+        void drawDebugSection(const EditorSnapshot& snapshot);
 
         void drawStats();
     };

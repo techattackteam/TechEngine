@@ -27,8 +27,10 @@ using TechEngine::ViewTargets;
 
 static constexpr std::uint64_t SCENE_TOKEN = VIEW_TEXTURE_TOKEN_BIT | 1;
 static constexpr std::uint64_t GAME_TOKEN = VIEW_TEXTURE_TOKEN_BIT | 2;
-// Two textures and the target that joins them.
-static constexpr std::size_t OBJECTS_PER_VIEW = 3;
+// The HDR image, its depth and their target, then the display texture and its target.
+static constexpr std::size_t OBJECTS_PER_VIEW = 5;
+// The window's target has no display texture.
+static constexpr std::size_t OBJECTS_PER_WINDOW = 3;
 
 static PFNGLCHECKNAMEDFRAMEBUFFERSTATUSPROC g_originalFramebufferStatus = nullptr;
 static int g_failingFramebufferChecks = 0;
@@ -112,8 +114,8 @@ TEST_CASE("view targets create one target per sized request, at its size", "[cli
         updateError = targets.update(requests);
         const ViewTarget* scene = targets.findTarget(SCENE_TOKEN);
         const ViewTarget* game = targets.findTarget(GAME_TOKEN);
-        sceneFound = scene != nullptr && scene->target.valid();
-        gameFound = game != nullptr && game->target.valid();
+        sceneFound = scene != nullptr && scene->hdrTarget.valid() && scene->displayTarget.valid();
+        gameFound = game != nullptr && game->hdrTarget.valid() && game->displayTarget.valid();
         if (sceneFound && gameFound) {
             sceneWidth = scene->extent.width;
             sceneHeight = scene->extent.height;
@@ -150,7 +152,7 @@ TEST_CASE("view targets replace a resized view's target and keep an unchanged on
         const std::vector<ViewRequest> after{requestOf(SCENE_TOKEN, 800, 450), requestOf(GAME_TOKEN, 320, 200)};
         beforeError = targets.update(before);
         const ViewTarget* gameBefore = targets.findTarget(GAME_TOKEN);
-        const TechEngine::RenderTargetHandle gameTargetBefore = gameBefore != nullptr ? gameBefore->target : TechEngine::RenderTargetHandle{};
+        const TechEngine::RenderTargetHandle gameTargetBefore = gameBefore != nullptr ? gameBefore->displayTarget : TechEngine::RenderTargetHandle{};
 
         afterError = targets.update(after);
         const ViewTarget* scene = targets.findTarget(SCENE_TOKEN);
@@ -161,7 +163,7 @@ TEST_CASE("view targets replace a resized view's target and keep an unchanged on
         }
         resizedWidth = scene->extent.width;
         resizedHeight = scene->extent.height;
-        unchangedKept = game->target == gameTargetBefore;
+        unchangedKept = game->displayTarget == gameTargetBefore;
         liveObjects = device.getLiveObjectCount();
         error = glGetError();
     });
@@ -222,7 +224,7 @@ TEST_CASE("view targets free a view that is no longer requested, and a zero-size
     CHECK(error == GL_NO_ERROR);
 }
 
-TEST_CASE("view targets name each target's colour texture for ImGui by its token", "[client][render][view][window][gpu]") {
+TEST_CASE("view targets name each target's display texture for ImGui by its token", "[client][render][view][window][gpu]") {
     std::vector<ImGuiViewTexture> textures{ImGuiViewTexture{7, 7}};
     std::vector<ImGuiViewTexture> empty{ImGuiViewTexture{7, 7}};
     std::error_code updateError;
@@ -241,8 +243,8 @@ TEST_CASE("view targets name each target's colour texture for ImGui by its token
         if (!found) {
             return;
         }
-        sceneColor = device.getNativeTexture(scene->color);
-        gameColor = device.getNativeTexture(game->color);
+        sceneColor = device.getNativeTexture(scene->displayColor);
+        gameColor = device.getNativeTexture(game->displayColor);
     });
 
     REQUIRE(loaded);
@@ -321,4 +323,106 @@ TEST_CASE("view targets name no ImGui texture and shut down quietly before they 
 
     CHECK(textures.empty());
     CHECK(targets.findTarget(SCENE_TOKEN) == nullptr);
+    CHECK(targets.getWindowTarget() == nullptr);
+}
+
+static int internalFormatOf(const IRenderDevice& device, const TechEngine::TextureHandle texture) {
+    int format = 0;
+    glGetTextureLevelParameteriv(static_cast<GLuint>(device.getNativeTexture(texture)), 0, GL_TEXTURE_INTERNAL_FORMAT, &format);
+    return format;
+}
+
+TEST_CASE("a view's target draws into a resident Rgba16F image with a depth, and shows an Rgba8 display texture of the same size", "[client][render][view][window][gpu]") {
+    std::error_code updateError;
+    bool found = false;
+    int hdrFormat = 0;
+    int depthFormat = 0;
+    int displayFormat = 0;
+    std::uint64_t hdrHandle = 0;
+    int displayWidth = 0;
+    unsigned int error = GL_NO_ERROR;
+    const bool loaded = runWithTargets("View targets formats test", [&](IRenderDevice& device, ViewTargets& targets) {
+        updateError = targets.update(std::vector<ViewRequest>{requestOf(SCENE_TOKEN, 96, 48)});
+        const ViewTarget* scene = targets.findTarget(SCENE_TOKEN);
+        found = scene != nullptr;
+        if (!found) {
+            return;
+        }
+        hdrFormat = internalFormatOf(device, scene->hdrColor);
+        depthFormat = internalFormatOf(device, scene->depth);
+        displayFormat = internalFormatOf(device, scene->displayColor);
+        hdrHandle = device.getBindlessHandle(scene->hdrColor);
+        glGetTextureLevelParameteriv(static_cast<GLuint>(device.getNativeTexture(scene->displayColor)), 0, GL_TEXTURE_WIDTH, &displayWidth);
+        error = glGetError();
+    });
+
+    REQUIRE(loaded);
+    CHECK_FALSE(updateError);
+    REQUIRE(found);
+    CHECK(hdrFormat == GL_RGBA16F);
+    CHECK(depthFormat == GL_DEPTH_COMPONENT32F);
+    CHECK(displayFormat == GL_RGBA8);
+    CHECK(hdrHandle != 0);
+    CHECK(displayWidth == 96);
+    CHECK(error == GL_NO_ERROR);
+}
+
+TEST_CASE("the window's target has an image and a depth but no display texture, follows the window's size, and a zero size frees it", "[client][render][view][window][gpu]") {
+    std::error_code firstError;
+    std::error_code sameError;
+    std::error_code resizedError;
+    std::error_code zeroError;
+    bool built = false;
+    bool noDisplay = false;
+    bool keptWhenUnchanged = false;
+    int resizedWidth = 0;
+    bool freedAtZero = false;
+    bool rebuilt = false;
+    std::size_t afterBuild = 0;
+    std::size_t afterZero = 1;
+    std::size_t afterShutdown = 1;
+    unsigned int error = GL_NO_ERROR;
+    const bool loaded = runWithTargets("Window target test", [&](IRenderDevice& device, ViewTargets& targets) {
+        firstError = targets.resizeWindowTarget(TechEngine::RenderExtent{320, 240});
+        const ViewTarget* window = targets.getWindowTarget();
+        built = window != nullptr && window->hdrTarget.valid() && window->depth.valid();
+        if (!built) {
+            return;
+        }
+        noDisplay = !window->displayColor.valid() && !window->displayTarget.valid();
+        afterBuild = device.getLiveObjectCount();
+        const TechEngine::RenderTargetHandle before = window->hdrTarget;
+
+        sameError = targets.resizeWindowTarget(TechEngine::RenderExtent{320, 240});
+        keptWhenUnchanged = targets.getWindowTarget() != nullptr && targets.getWindowTarget()->hdrTarget == before;
+
+        resizedError = targets.resizeWindowTarget(TechEngine::RenderExtent{640, 360});
+        resizedWidth = targets.getWindowTarget() != nullptr ? targets.getWindowTarget()->extent.width : 0;
+
+        zeroError = targets.resizeWindowTarget(TechEngine::RenderExtent{0, 360});
+        freedAtZero = targets.getWindowTarget() == nullptr;
+        afterZero = device.getLiveObjectCount();
+
+        const std::error_code rebuildError = targets.resizeWindowTarget(TechEngine::RenderExtent{320, 240});
+        rebuilt = !rebuildError && targets.getWindowTarget() != nullptr;
+        targets.shutdown();
+        afterShutdown = device.getLiveObjectCount();
+        error = glGetError();
+    });
+
+    REQUIRE(loaded);
+    CHECK_FALSE(firstError);
+    REQUIRE(built);
+    CHECK(noDisplay);
+    CHECK(afterBuild == OBJECTS_PER_WINDOW);
+    CHECK_FALSE(sameError);
+    CHECK(keptWhenUnchanged);
+    CHECK_FALSE(resizedError);
+    CHECK(resizedWidth == 640);
+    CHECK_FALSE(zeroError);
+    CHECK(freedAtZero);
+    CHECK(afterZero == 0);
+    CHECK(rebuilt);
+    CHECK(afterShutdown == 0);
+    CHECK(error == GL_NO_ERROR);
 }

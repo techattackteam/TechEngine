@@ -5,6 +5,8 @@
 #include <render/FrameView.hpp>
 #include <render/GeometryBuffers.hpp>
 #include <render/GpuCopies.hpp>
+#include <render/ViewTargets.hpp>
+#include <render/device/GpuZoneSite.hpp>
 #include <render/device/IRenderDevice.hpp>
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -28,13 +30,22 @@ namespace TechEngine {
         float farPlane = 0.0f;
         // 3. block --- 16 bytes ---
         std::uint32_t viewMode = 0;
-        std::uint32_t padding0 = 0;
+        float exposure = 1.0f;
         std::uint32_t padding1 = 0;
         std::uint32_t padding2 = 0;
     };
 
+    struct FinalPassUniforms {
+        // 1. block --- 16 bytes ---
+        std::uint64_t hdrImage = 0;
+        std::uint32_t tonemap = 0;
+        std::uint32_t appliesTonemap = 0;
+    };
+
     // The engine's forward shaders declare these bindings by number, in engine/assets/client/shaders/ForwardCommon.glsl.
     static constexpr std::uint32_t FRAME_UNIFORM_BINDING = 0;
+    // Declared by number in engine/assets/client/shaders/Final.frag.glsl.
+    static constexpr std::uint32_t FINAL_UNIFORM_BINDING = 1;
     static constexpr std::uint32_t MATERIAL_STORAGE_BINDING = 0;
     static constexpr std::uint32_t INSTANCE_WORLD_STORAGE_BINDING = 1;
     static constexpr std::uint32_t DRAW_INSTANCE_STORAGE_BINDING = 2;
@@ -66,6 +77,9 @@ namespace TechEngine {
     // Two triangles, whose corners Grid.vert.glsl makes from gl_VertexID.
     static constexpr std::uint32_t GRID_VERTEX_COUNT = 6;
 
+    // One triangle that covers the view, whose corners Final.vert.glsl makes from gl_VertexID.
+    static constexpr std::uint32_t FINAL_VERTEX_COUNT = 3;
+
     static constexpr const char* SHADER_PREAMBLE = "#version 460 core\n#extension GL_ARB_bindless_texture : require\n";
 
     static constexpr const char* CUTOUT_DEFINE = "#define TE_ALPHA_CUTOUT\n";
@@ -93,6 +107,8 @@ namespace TechEngine {
             if (settingsCopy == nullptr) {
                 return;
             }
+
+            m_settingsTonemap = settingsCopy->tonemap;
             const GpuCopy* shapeShader = copies.findCopy(settingsCopy->shapeShader);
             if (shapeShader != nullptr) {
                 buildPassProgram(shapeShader->vertexShaderSource, shapeShader->fragmentShaderSource, describeShapePipeline(), "shape", m_shapeProgram, m_shapePipeline);
@@ -100,6 +116,10 @@ namespace TechEngine {
             const GpuCopy* gridShader = copies.findCopy(settingsCopy->gridShader);
             if (gridShader != nullptr) {
                 buildPassProgram(gridShader->vertexShaderSource, gridShader->fragmentShaderSource, describeGridPipeline(), "grid", m_gridProgram, m_gridPipeline);
+            }
+            const GpuCopy* finalShader = copies.findCopy(settingsCopy->finalShader);
+            if (finalShader != nullptr) {
+                buildPassProgram(finalShader->vertexShaderSource, finalShader->fragmentShaderSource, describeFinalPipeline(), "final", m_finalProgram, m_finalPipeline);
             }
             const GpuCopy* forwardShader = copies.findCopy(settingsCopy->forwardShader);
             if (forwardShader == nullptr) {
@@ -128,70 +148,95 @@ namespace TechEngine {
     }
 
     void FrameRenderer::draw(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view) {
-        if (m_device == nullptr || view.extent.width == 0 || view.extent.height == 0) {
+        if (m_device == nullptr || view.target == nullptr || view.extent.width == 0 || view.extent.height == 0) {
             return;
         }
+        drawForward(frame, copies, view);
+        drawFinal(frame, view);
+    }
 
-        RenderPassDescription pass{view.target, view.extent, LoadAction::Clear, frame.clearColor, StoreAction::Store, LoadAction::Clear, 1.0F};
-        pass.debugName = view.target.valid() ? "View" : "Window";
+    void FrameRenderer::drawForward(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view) {
+        TE_PROFILER_GPU_SITE(viewZone, "View");
+        TE_PROFILER_GPU_SITE(windowZone, "Window");
+        const bool isWindow = !view.target->displayTarget.valid();
+        RenderPassDescription pass{view.target->hdrTarget, view.extent, LoadAction::Clear, frame.clearColor, StoreAction::Store, LoadAction::Clear, 1.0F};
+        pass.debugName = isWindow ? "Window" : "View";
+        pass.gpuZone = isWindow ? &windowZone : &viewZone;
         m_device->beginRenderPass(pass);
 
         const bool drawsShapes = view.drawShapes && m_shapePipeline.valid() && frame.packet != nullptr;
         const bool drawsGrid = view.drawGrid && m_gridPipeline.valid();
         if (view.camera != nullptr && (m_prepared || drawsShapes || drawsGrid)) {
-            ForwardFrameUniforms uniforms;
-            uniforms.viewProjection = getViewProjection(*view.camera, view.extent);
-            uniforms.cameraPosition = Vec3(view.camera->world[3]);
-            uniforms.farPlane = view.camera->settings.farPlane;
-            uniforms.viewMode = static_cast<std::uint32_t>(view.viewMode);
-            const std::error_code uniformsError = writeStream(m_frameUniforms, std::as_bytes(std::span{&uniforms, 1}));
+            const std::error_code uniformsError = writeViewUniforms(*view.camera, view);
             if (uniformsError) {
                 TE_LOGGER_ERROR("A view was skipped because its uniforms were not written: {0}", uniformsError.message());
-                m_device->endRenderPass();
-                return;
-            }
-            m_device->bindUniformBuffer(FRAME_UNIFORM_BINDING, m_frameUniforms.buffer, 0, sizeof(ForwardFrameUniforms));
-
-            if (m_prepared) {
-                m_device->bindStorageBuffer(INSTANCE_WORLD_STORAGE_BINDING, m_instanceWorlds.buffer, 0, std::span{frame.instanceWorlds}.size_bytes());
-                m_device->bindStorageBuffer(DRAW_INSTANCE_STORAGE_BINDING, m_drawInstances.buffer, 0, std::span{m_drawList.getInstances()}.size_bytes());
-                m_device->bindStorageBuffer(MATERIAL_STORAGE_BINDING, copies.getMaterials().getBuffer(), 0, copies.getMaterials().getBufferSize());
-
-                m_stats.views++;
-                const GeometryBuffers& geometry = copies.getGeometry();
-                const std::array<PipelineHandle, DRAW_BUCKET_COUNT>& pipelines = getPipelines(view.viewMode);
-                for (const DrawBatch& batch: m_drawList.getBatches()) {
-                    m_device->bindPipeline(pipelines[static_cast<std::size_t>(batch.bucket)]);
-                    const GeometryBlock& block = geometry.getBlock(batch.block);
-                    m_device->bindVertexBuffer(POSITION_BINDING, block.positionsBuffer, 0);
-                    m_device->bindVertexBuffer(ATTRIBUTE_BINDING, block.attributesBuffer, 0);
-                    m_device->bindIndexBuffer(block.indexBuffer);
-                    m_device->drawIndexedIndirect(m_commands.buffer, batch.firstCommand * sizeof(IndexedIndirectCommand), batch.commandCount);
+            } else {
+                if (m_prepared) {
+                    drawScene(frame, copies, view.viewMode);
                 }
-            }
-            if (drawsGrid) {
-                drawGrid();
-            }
-            if (drawsShapes) {
-                drawShapes(frame, view.selection);
+                if (drawsGrid) {
+                    drawGrid();
+                }
+                if (drawsShapes) {
+                    drawShapes(frame, view.selection);
+                }
             }
         }
         m_device->endRenderPass();
+    }
+
+    std::error_code FrameRenderer::writeViewUniforms(const PacketCamera& camera, const ViewDraw& view) {
+        ForwardFrameUniforms uniforms;
+        uniforms.viewProjection = getViewProjection(camera, view.extent);
+        uniforms.cameraPosition = Vec3(camera.world[3]);
+        uniforms.farPlane = camera.settings.farPlane;
+        uniforms.viewMode = static_cast<std::uint32_t>(view.viewMode);
+        uniforms.exposure = view.viewMode == ViewMode::Lit ? getExposure(camera.settings.exposure) : 1.0F;
+        const std::error_code writeError = writeStream(m_frameUniforms, std::as_bytes(std::span{&uniforms, 1}));
+        if (writeError) {
+            return writeError;
+        }
+        m_device->bindUniformBuffer(FRAME_UNIFORM_BINDING, m_frameUniforms.buffer, 0, sizeof(ForwardFrameUniforms));
+        return {};
+    }
+
+    void FrameRenderer::drawScene(const FrameView& frame, const GpuCopies& copies, const ViewMode mode) {
+        m_device->bindStorageBuffer(INSTANCE_WORLD_STORAGE_BINDING, m_instanceWorlds.buffer, 0, std::span{frame.instanceWorlds}.size_bytes());
+        m_device->bindStorageBuffer(DRAW_INSTANCE_STORAGE_BINDING, m_drawInstances.buffer, 0, std::span{m_drawList.getInstances()}.size_bytes());
+        m_device->bindStorageBuffer(MATERIAL_STORAGE_BINDING, copies.getMaterials().getBuffer(), 0, copies.getMaterials().getBufferSize());
+
+        m_stats.views++;
+        const GeometryBuffers& geometry = copies.getGeometry();
+        const std::array<PipelineHandle, DRAW_BUCKET_COUNT>& pipelines = getPipelines(mode);
+        for (const DrawBatch& batch: m_drawList.getBatches()) {
+            m_device->bindPipeline(pipelines[static_cast<std::size_t>(batch.bucket)]);
+            const GeometryBlock& block = geometry.getBlock(batch.block);
+            m_device->bindVertexBuffer(POSITION_BINDING, block.positionsBuffer, 0);
+            m_device->bindVertexBuffer(ATTRIBUTE_BINDING, block.attributesBuffer, 0);
+            m_device->bindIndexBuffer(block.indexBuffer);
+            m_device->drawIndexedIndirect(m_commands.buffer, batch.firstCommand * sizeof(IndexedIndirectCommand), batch.commandCount);
+        }
     }
 
     const RenderStats& FrameRenderer::getStats() const {
         return m_stats;
     }
 
+    float FrameRenderer::getExposure(const float ev100) {
+        return 1.0f / (1.2f * std::pow(2.0f, ev100));
+    }
+
     void FrameRenderer::shutdown() {
         if (m_device == nullptr) {
             return;
         }
+        destroyStream(m_finalUniforms);
         destroyStream(m_shapeStream);
         destroyStream(m_commands);
         destroyStream(m_drawInstances);
         destroyStream(m_instanceWorlds);
         destroyStream(m_frameUniforms);
+        destroyPassProgram(m_finalProgram, m_finalPipeline);
         destroyPassProgram(m_gridProgram, m_gridPipeline);
         destroyPassProgram(m_shapeProgram, m_shapePipeline);
         destroyPrograms(m_forwardPrograms);
@@ -199,6 +244,7 @@ namespace TechEngine {
         m_visualizers.clear();
         m_prepared = false;
         m_stats = RenderStats{};
+        m_settingsTonemap = Tonemap::PbrNeutral;
         m_shaderGeneration = 0;
         m_device = nullptr;
     }
@@ -377,6 +423,34 @@ namespace TechEngine {
         m_device->draw(GRID_VERTEX_COUNT, 0);
     }
 
+    void FrameRenderer::drawFinal(const FrameView& frame, const ViewDraw& view) {
+        TE_PROFILER_GPU_SITE(finalZone, "Final");
+        // The clear shows the clear colour until the final shader arrives; the triangle then covers it.
+        RenderPassDescription pass{view.target->displayTarget, view.extent, LoadAction::Clear, frame.clearColor, StoreAction::Store, LoadAction::DontCare, 1.0F};
+        pass.debugName = "Final";
+        pass.gpuZone = &finalZone;
+        m_device->beginRenderPass(pass);
+
+        if (m_finalPipeline.valid()) {
+            FinalPassUniforms uniforms;
+            uniforms.hdrImage = m_device->getBindlessHandle(view.target->hdrColor);
+            uniforms.tonemap = static_cast<std::uint32_t>(view.overridesTonemap ? view.tonemap : m_settingsTonemap);
+            uniforms.appliesTonemap = view.viewMode == ViewMode::Lit ? 1 : 0;
+
+            const std::error_code writeError = writeStream(m_finalUniforms, std::as_bytes(std::span{&uniforms, 1}));
+            if (writeError) {
+                TE_LOGGER_ERROR("The final pass skipped a view because its uniforms were not written: {0}", writeError.message());
+                m_device->endRenderPass();
+                return;
+            }
+            m_device->bindUniformBuffer(FINAL_UNIFORM_BINDING, m_finalUniforms.buffer, 0, sizeof(FinalPassUniforms));
+            m_device->bindPipeline(m_finalPipeline);
+            m_device->draw(FINAL_VERTEX_COUNT, 0);
+        }
+
+        m_device->endRenderPass();
+    }
+
     void FrameRenderer::buildPassProgram(const std::string_view vertexSource, const std::string_view fragmentSource, PipelineDescription description, const char* pass, ProgramHandle& program, PipelineHandle& pipeline) {
         const std::string vertex = std::string(SHADER_PREAMBLE) + std::string(vertexSource);
         const std::string fragment = std::string(SHADER_PREAMBLE) + std::string(fragmentSource);
@@ -444,6 +518,15 @@ namespace TechEngine {
         description.cull = CullMode::None;
         description.depth = DepthState{true, false, CompareOp::Less};
         description.blend = BlendMode::AlphaBlend;
+        return description;
+    }
+
+    PipelineDescription FrameRenderer::describeFinalPipeline() {
+        PipelineDescription description;
+        description.topology = PrimitiveTopology::Triangles;
+        description.cull = CullMode::None;
+        description.depth = DepthState{false, false, CompareOp::Always};
+        description.blend = BlendMode::Opaque;
         return description;
     }
 

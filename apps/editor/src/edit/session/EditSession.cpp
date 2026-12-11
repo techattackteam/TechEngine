@@ -1,4 +1,5 @@
 #include <TechEngine/base/math/Math.hpp>
+#include <TechEngine/core/camera/Camera.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 #include <TechEngine/core/scene/components/Hierarchy.hpp>
@@ -133,6 +134,11 @@ namespace TechEngine {
         out.active = m_active;
         out.selectionSequence = m_selectionSequence;
         collectComponents(scene, registry, out);
+
+        Entity mainCamera;
+        bool warnedNone = true;
+        out.hasMainCamera = Camera::findMainCamera(scene, mainCamera, warnedNone);
+        out.mainCameraExposure = out.hasMainCamera ? scene.getComponent<Camera>(mainCamera).exposure : 0.0f;
         out.editRevision = m_editRevision;
         out.savedRevision = m_savedRevision;
         out.deletePreview = m_deletePreview;

@@ -39,7 +39,9 @@ techengine_module(client
         src/render/ViewSlot.hpp
         src/render/ViewTargets.hpp
         src/render/Visualizers.hpp
+        src/render/device/GlProfile.hpp
         src/render/device/GlRenderDevice.hpp
+        src/render/device/GpuZoneSite.hpp
         src/render/device/IRenderDevice.hpp
         src/render/device/RenderExtent.hpp
         src/render/device/RenderHandle.hpp

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <render/device/GlProfile.hpp>
 #include <render/device/IRenderDevice.hpp>
 #include <render/device/RenderHandle.hpp>
 #include <render/device/RenderSlots.hpp>
@@ -13,6 +14,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <system_error>
@@ -35,6 +37,10 @@ namespace TechEngine {
         BufferHandle m_boundIndexBuffer;
         bool m_inPass = false;
         Window* m_window = nullptr;
+#if defined(TE_PROFILE_ENABLED)
+        // Opened by beginRenderPass and closed by endRenderPass, which never nest.
+        std::optional<::tracy::GpuCtxScope> m_passZone;
+#endif
 
     public:
         GlRenderDevice() = default;

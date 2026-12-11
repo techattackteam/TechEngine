@@ -6,6 +6,7 @@
 #include <TechEngine/core/mesh/Mesh.hpp>
 #include <TechEngine/core/mesh/MeshRenderer.hpp>
 #include <TechEngine/core/renderer/RendererSettings.hpp>
+#include <TechEngine/core/renderer/Tonemap.hpp>
 #include <TechEngine/core/resources/PackReader.hpp>
 #include <TechEngine/core/resources/ResourceCache.hpp>
 #include <TechEngine/core/resources/ResourceHandle.hpp>
@@ -182,10 +183,11 @@ namespace {
         scratch.makeDirectory("assets/server");
     }
 
-    void writeRendererSettings(const ScratchDirectory& scratch) {
+    void writeRendererSettings(const ScratchDirectory& scratch, const TechEngine::Tonemap tonemap = TechEngine::Tonemap::PbrNeutral) {
         scratch.writeFile("project.toml", DEV_MANIFEST_WITH_SETTINGS);
         TechEngine::RendererSettings settings;
         settings.id = DEV_RENDERER_SETTINGS_ID;
+        settings.tonemap = tonemap;
         std::vector<std::byte> bytes;
         settings.write(bytes);
         TechEngineTests::writeBytes(scratch, DEV_RENDERER_SETTINGS_FILE, bytes);
@@ -360,6 +362,41 @@ TEST_CASE("a later launch creates no engine shader and leaves the existing one a
     std::vector<std::byte> forwardAfter;
     REQUIRE(second.files().read(FORWARD_SHADER_PATH, forwardAfter) == std::error_code{});
     CHECK(forwardAfter == forwardBefore);
+    CHECK(fileCount(shaderFolder) == 4);
+    second.shutdown();
+}
+
+TEST_CASE("a later launch re-imports an engine shader whose sources changed since its asset was written, and keeps its id", "[editor][shader][engine][gpu][os]") {
+    static constexpr std::string_view FORWARD_SHADER_PATH = "engine://assets/client/shaders/Forward.teshader";
+    ScratchDirectory scratch{"editorEngineShadersStale"};
+    writeProjectLayout(scratch);
+    writeEngineForwardSources(scratch);
+    const std::filesystem::path exportFolder = scratch.makeDirectory("export");
+    const std::filesystem::path shaderFolder = scratch.root() / "engine" / "assets" / "client" / "shaders";
+
+    std::vector<std::byte> forwardBefore;
+    {
+        EditorProbe first{scratch.root(), exportFolder};
+        first.bootstrap();
+        REQUIRE(first.files().read(FORWARD_SHADER_PATH, forwardBefore) == std::error_code{});
+        first.shutdown();
+    }
+    scratch.writeFile("engine/assets/client/shaders/Forward.frag.glsl", "#include \"ForwardCommon.glsl\"\n// changed\nvoid main() {\n}\n");
+
+    EditorProbe second{scratch.root(), exportFolder};
+    second.bootstrap();
+
+    std::vector<std::byte> forwardAfter;
+    REQUIRE(second.files().read(FORWARD_SHADER_PATH, forwardAfter) == std::error_code{});
+    TechEngine::Shader before;
+    TechEngine::Shader after;
+    REQUIRE(before.read(forwardBefore) == std::error_code{});
+    REQUIRE(after.read(forwardAfter) == std::error_code{});
+    CHECK(after.id == before.id);
+    const bool fragmentChanged = std::ranges::any_of(after.stages, [](const TechEngine::ShaderStageSource& stage) {
+        return stage.stage == TechEngine::ShaderStage::Fragment && stage.source.find("// changed") != std::string::npos;
+    });
+    CHECK(fragmentChanged);
     CHECK(fileCount(shaderFolder) == 4);
     second.shutdown();
 }
@@ -757,6 +794,31 @@ TEST_CASE("the startup load holds the renderer settings project.toml names as a 
     const TechEngine::RendererSettings* settings = editor.resources().resolve(handle);
     REQUIRE(settings != nullptr);
     CHECK(settings->id == DEV_RENDERER_SETTINGS_ID);
+    editor.shutdown();
+}
+
+TEST_CASE("the snapshot carries the tonemap of the renderer settings the project names, and says when none are loaded", "[editor][window][gpu][os]") {
+    ScratchDirectory scratch{"editorSnapshotRendererTonemap"};
+    writeProjectLayout(scratch);
+    bool settingsNamed = true;
+
+    SECTION("the project names settings that hold Reinhard") {
+        writeRendererSettings(scratch, TechEngine::Tonemap::Reinhard);
+    }
+
+    SECTION("the project names no settings") {
+        settingsNamed = false;
+    }
+
+    EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+    editor.bootstrap();
+
+    TechEngine::EditorSnapshot snapshot;
+    REQUIRE(editor.takeSnapshot(snapshot));
+    CHECK(snapshot.hasRendererSettings == settingsNamed);
+    if (settingsNamed) {
+        CHECK(snapshot.rendererTonemap == TechEngine::Tonemap::Reinhard);
+    }
     editor.shutdown();
 }
 

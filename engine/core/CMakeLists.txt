@@ -65,6 +65,7 @@ techengine_module(core
           include/TechEngine/core/mesh/MeshRenderer.hpp
           include/TechEngine/core/model/Model.hpp
           include/TechEngine/core/renderer/RendererSettings.hpp
+          include/TechEngine/core/renderer/Tonemap.hpp
           include/TechEngine/core/resources/AssetRef.hpp
           include/TechEngine/core/resources/BootRecord.hpp
           include/TechEngine/core/resources/PackFormat.hpp

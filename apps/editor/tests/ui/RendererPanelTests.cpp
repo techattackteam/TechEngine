@@ -1,8 +1,8 @@
-#include <TechEngine/client/render/RenderView.hpp>
 #include <TechEngine/core/TimingMetrics.hpp>
 
 #include <edit/snapshot/EditorSnapshot.hpp>
 #include <ui/ImGuiTestContext.hpp>
+#include <ui/SceneViewOptions.hpp>
 #include <ui/panels/RendererPanel.hpp>
 
 #include <catch2/catch_approx.hpp>
@@ -17,9 +17,9 @@ using TechEngineTests::ImGuiTestContext;
 
 struct RendererPanelImGui {
     ImGuiTestContext context;
-    TechEngine::ViewMode viewMode = TechEngine::ViewMode::Lit;
+    TechEngine::SceneViewOptions options;
     TechEngine::RenderTiming timing;
-    RendererPanel panel{viewMode, timing};
+    RendererPanel panel{options, timing};
     TechEngine::EditorSnapshot snapshot;
 
     bool frame() {
