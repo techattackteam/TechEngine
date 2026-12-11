@@ -21,7 +21,9 @@ commit, push, or close the card.
 2. For branch work, compare the whole branch against its merge base with
    `origin/master`, including relevant staged, unstaged, and untracked changes.
    Do not review only the last commit. For an explicit PR or revision, use that
-   target and keep unrelated local changes out.
+   target and keep unrelated local changes out. A change to `projects/dev`'s
+   `Startup.tescene` is expected in any PR, because the editor saves it on every run; do
+   not flag it.
 3. Check the Dashboard's reconciliation stamp. Read the affected system's design
    note, then relevant ADR sections and amendments. Stale or missing documentation
    is uncertainty to resolve against evidence, not permission to invent a design.
@@ -66,13 +68,30 @@ Report acceptance or design gaps separately only when there are any. Finish with
 a short verification statement: what evidence was inspected and what was not run.
 Do not turn static inspection into a claim that a build, test, or demo passed.
 
-If no findings remain, say so briefly. Do not add praise, a diff recap, empty
-sections, or a table repeating every satisfied criterion. Report every actionable
+If no findings remain, say so briefly. Do not add praise, a diff recap outside the PR
+draft below, empty sections, or a table repeating every satisfied criterion. Report every actionable
 finding; keep speculative improvements out of the list.
+
+## Draft the PR description
+
+End the report with a PR description in one fenced `markdown` block, ready to paste. It is
+the only record a PR page keeps, so write it for a reader who never saw the session:
+
+- **Title:** `<card ID>: <card title>`.
+- **What changed:** two to five bullets on behaviour, not a file list.
+- **Decisions:** each call the work took that no artifact had decided (settled at
+  `/card-start`, in the code, or at my request), one line each, linking the design note row
+  that now records it. For a 🤖 Claude card, keep its *Decisions I took* list here.
+- **Verification:** what was built, tested or checked in a window, only as reported in the
+  session, and what is still unverified.
+
+Follow `CLAUDE.md` rule 10: no AI attribution in the draft. Draft it even when findings remain,
+so it can be pasted once they are fixed.
 
 ## Follow-up review
 
-Check the new diff and previously unresolved findings. Follow affected callers
+Check the new diff and previously unresolved findings. Update the PR description draft when
+the revision changes what it says. Follow affected callers
 again when the revision changes their behavior. Mark earlier findings resolved,
 still present, or unverified without repeating their full explanation. Reopen
 untouched areas only when new evidence warrants it.
