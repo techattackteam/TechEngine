@@ -825,6 +825,18 @@ static Mat4 lookingDownFrom(const float height) {
     return glm::translate(Mat4(1.0f), Vec3{0.0f, height, 0.0f}) * glm::rotate(Mat4(1.0f), glm::radians(-90.0f), Vec3{1.0f, 0.0f, 0.0f});
 }
 
+// The view points into packet, so both stay where the caller declared them.
+static void fillGridFrame(FramePacket& packet, FrameView& view) {
+    view = FrameView{};
+    view.packet = &packet;
+    view.clearColor = RED_CLEAR;
+    view.hasCamera = true;
+    view.camera.world = lookingDownFrom(5.0f);
+    view.camera.settings.verticalFieldOfView = 90.0f;
+    view.camera.settings.nearPlane = 0.1f;
+    view.camera.settings.farPlane = GRID_TEST_FAR_PLANE;
+}
+
 TEST_CASE("a view whose record asks for the grid draws it over the frame, and a view that does not only clears", "[client][render][window][gpu][grid]") {
     const TechEngineTests::WindowTerminateGuard scope;
     REQUIRE(TechEngine::Window::initialize() == std::error_code{});
@@ -834,13 +846,7 @@ TEST_CASE("a view whose record asks for the grid draws it over the frame, and a 
     const ForwardRun run = runForward("Grid pass test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
         FramePacket packet;
         FrameView view;
-        view.packet = &packet;
-        view.clearColor = RED_CLEAR;
-        view.hasCamera = true;
-        view.camera.world = lookingDownFrom(5.0f);
-        view.camera.settings.verticalFieldOfView = 90.0f;
-        view.camera.settings.nearPlane = 0.1f;
-        view.camera.settings.farPlane = GRID_TEST_FAR_PLANE;
+        fillGridFrame(packet, view);
         const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
 
         renderer.prepare(view, copies);
@@ -918,13 +924,7 @@ TEST_CASE("a grid shader that fails to compile builds no grid pass and leaks not
 
             FramePacket packet;
             FrameView view;
-            view.packet = &packet;
-            view.clearColor = RED_CLEAR;
-            view.hasCamera = true;
-            view.camera.world = lookingDownFrom(5.0f);
-            view.camera.settings.verticalFieldOfView = 90.0f;
-            view.camera.settings.nearPlane = 0.1f;
-            view.camera.settings.farPlane = GRID_TEST_FAR_PLANE;
+            fillGridFrame(packet, view);
             const TechEngine::ViewDraw gridView{target, TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, &view.camera, false, true};
 
             liveBeforeBuild = device.getLiveObjectCount();
@@ -971,13 +971,7 @@ TEST_CASE("a grid shader reload that fails to compile keeps the previous grid pa
 
             FramePacket packet;
             FrameView view;
-            view.packet = &packet;
-            view.clearColor = RED_CLEAR;
-            view.hasCamera = true;
-            view.camera.world = lookingDownFrom(5.0f);
-            view.camera.settings.verticalFieldOfView = 90.0f;
-            view.camera.settings.nearPlane = 0.1f;
-            view.camera.settings.farPlane = GRID_TEST_FAR_PLANE;
+            fillGridFrame(packet, view);
             const TechEngine::ViewDraw gridView{target, TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, &view.camera, false, true};
 
             renderer.prepare(view, copies);
