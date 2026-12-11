@@ -6,7 +6,7 @@ const uint TONEMAP_PBR_NEUTRAL = 0u;
 const uint TONEMAP_REINHARD = 1u;
 const uint TONEMAP_ACES_FITTED = 2u;
 
-layout(std140, binding = 1) uniform FinalUniforms {
+layout (std140, binding = 1) uniform FinalUniforms {
     uvec2 hdrImage;
     uint tonemap;
     uint appliesTonemap;
@@ -16,7 +16,14 @@ out vec4 outColor;
 
 void main() {
     vec3 color = texelFetch(sampler2D(hdrImage), ivec2(gl_FragCoord.xy), 0).rgb;
-    // TODO(S13-T1): when appliesTonemap is 1, apply the curve that tonemap names: Khronos PBR Neutral, Reinhard on
-    // luminance, or Narkowicz's fit of ACES.
+    if (appliesTonemap == 1u) {
+        if (tonemap == TONEMAP_PBR_NEUTRAL) {
+            color = tonemapPbrNeutral(color);
+        } else if (tonemap == TONEMAP_REINHARD) {
+            color = tonemapReinhard(color);
+        } else if (tonemap == TONEMAP_ACES_FITTED) {
+            color = tonemapAcesFitted(color);
+        }
+    }
     outColor = vec4(linearToSrgb(color), 1.0);
 }

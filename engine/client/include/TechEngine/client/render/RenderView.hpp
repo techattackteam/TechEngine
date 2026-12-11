@@ -1,6 +1,7 @@
 #pragma once
 
 #include <TechEngine/client/render/FramePacket.hpp>
+#include <TechEngine/core/renderer/Tonemap.hpp>
 
 #include <cstdint>
 #include <vector>
@@ -25,6 +26,8 @@ namespace TechEngine {
         bool drawShapes = false;
         bool drawGrid = false;
         ViewMode viewMode = ViewMode::Lit;
+        bool overridesTonemap = false;
+        Tonemap tonemap = Tonemap::PbrNeutral;
         // Whose visualizers the shape pass draws brighter.
         std::vector<Entity> selection;
     };

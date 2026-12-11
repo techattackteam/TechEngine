@@ -1139,3 +1139,65 @@ TEST_CASE("Setting vsync or presenting before start is caught by a check", "[cli
     CHECK(checksAfterVSync == 1);
     CHECK(checksAfterPresent == 2);
 }
+
+TEST_CASE("A pass whose target lost its colour or depth texture is refused by a check, opens no pass and reaches no GL call", "[client][render][window][gpu]") {
+    bool destroyColor = true;
+    SECTION("the colour texture is destroyed") {
+        destroyColor = true;
+    }
+    SECTION("the depth texture is destroyed") {
+        destroyColor = false;
+    }
+
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+    TechEngine::Window window;
+    REQUIRE(window.open(320, 240, "Device lost texture test") == std::error_code{});
+
+    std::error_code setupError;
+    std::size_t firedBefore = 0;
+    std::size_t firedAfterBegin = 0;
+    std::size_t firedAfterEnd = 0;
+    std::size_t firedAfterValidPass = 0;
+    unsigned int error = GL_NO_ERROR;
+    const TechEngineTests::AssertHandlerGuard asserts;
+    const bool loaded = runOnContext(window, [&] {
+        TechEngine::GlRenderDevice device;
+        DeviceTriangleScene scene;
+        scene.create(device, WHITE_FRAGMENT_SOURCE);
+        DeviceTriangleScene other;
+        other.create(device, WHITE_FRAGMENT_SOURCE);
+        setupError = scene.error ? scene.error : other.error;
+        if (setupError) {
+            device.shutdown();
+            return;
+        }
+        device.destroyTexture(destroyColor ? scene.color : scene.depth);
+
+        TechEngine::RenderPassDescription pass;
+        pass.target = scene.target;
+        pass.extent = TechEngine::RenderExtent{TARGET_SIZE, TARGET_SIZE};
+        firedBefore = TechEngineTests::g_fired.size();
+        device.beginRenderPass(pass);
+        firedAfterBegin = TechEngineTests::g_fired.size();
+        // No pass is open, so closing one is a misuse of its own.
+        device.endRenderPass();
+        firedAfterEnd = TechEngineTests::g_fired.size();
+
+        TechEngine::RenderPassDescription valid = pass;
+        valid.target = other.target;
+        device.beginRenderPass(valid);
+        device.endRenderPass();
+        firedAfterValidPass = TechEngineTests::g_fired.size();
+
+        device.shutdown();
+        error = glGetError();
+    });
+
+    REQUIRE(loaded);
+    REQUIRE(setupError == std::error_code{});
+    CHECK(firedAfterBegin == firedBefore + 1);
+    CHECK(firedAfterEnd == firedAfterBegin + 1);
+    CHECK(firedAfterValidPass == firedAfterEnd);
+    CHECK(error == GL_NO_ERROR);
+}

@@ -159,12 +159,17 @@ namespace TechEngine {
                         m_renderer.prepare(frame, copies);
                         const FramebufferSize size = window.framebufferSize();
                         const RenderExtent windowExtent{size.width, size.height};
+                        const std::error_code windowError = targets.resizeWindowTarget(windowExtent);
+                        if (windowError) {
+                            TE_LOGGER_ERROR("The window's render target could not be created, so the window is not drawn: {0}", windowError.message());
+                        }
+
                         const bool viewsDeclared = m_views.read(viewRequests);
                         if (viewsDeclared) {
                             drawViews(frame, copies, viewRequests, targets, windowExtent);
                         } else {
                             const PacketCamera* camera = frame.hasCamera ? &frame.camera : nullptr;
-                            m_renderer.draw(frame, copies, ViewDraw{RenderTargetHandle{}, windowExtent, camera});
+                            m_renderer.draw(frame, copies, ViewDraw{.target = targets.getWindowTarget(), .extent = windowExtent, .camera = camera});
                         }
                         targets.collectImGuiTextures(viewTextures);
                     }
@@ -226,7 +231,7 @@ namespace TechEngine {
         }
         m_viewTargetsFailed = static_cast<bool>(updateError);
 
-        m_renderer.draw(frame, copies, ViewDraw{RenderTargetHandle{}, windowExtent, nullptr});
+        m_renderer.draw(frame, copies, ViewDraw{.target = targets.getWindowTarget(), .extent = windowExtent});
 
         for (const ViewRequest& request: requests) {
             if (!request.visible) {
@@ -238,7 +243,20 @@ namespace TechEngine {
             }
             const PacketCamera* mainCamera = frame.hasCamera ? &frame.camera : nullptr;
             const PacketCamera* camera = request.cameraSource == ViewCameraSource::Pose ? &request.pose : mainCamera;
-            m_renderer.draw(frame, copies, ViewDraw{target->target, target->extent, camera, request.drawShapes, request.drawGrid, request.selection, request.viewMode});
+            m_renderer.draw(
+                frame,
+                copies,
+                ViewDraw{
+                    .target = target,
+                    .extent = target->extent,
+                    .camera = camera,
+                    .drawShapes = request.drawShapes,
+                    .drawGrid = request.drawGrid,
+                    .selection = request.selection,
+                    .viewMode = request.viewMode,
+                    .overridesTonemap = request.overridesTonemap,
+                    .tonemap = request.tonemap,
+                });
         }
     }
 }

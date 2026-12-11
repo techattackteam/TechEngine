@@ -1,5 +1,6 @@
 #pragma once
 
+#include <render/device/GpuZoneSite.hpp>
 #include <render/device/RenderExtent.hpp>
 #include <render/device/RenderHandle.hpp>
 
@@ -22,5 +23,6 @@ namespace TechEngine {
         float clearDepth = 1.0F;
         StoreAction depthStore = StoreAction::DontCare;
         std::string_view debugName{};
+        const GpuZoneSite* gpuZone = nullptr;
     };
 }

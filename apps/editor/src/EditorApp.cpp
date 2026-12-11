@@ -121,6 +121,17 @@ namespace TechEngine {
         const ShaderImporter importer(m_files, [this] {
             return m_assets.generateId();
         });
+        for (const std::string& shaderPath: shaderPaths) {
+            ShaderImportResult reimportResult;
+            const std::error_code reimportError = importer.reimport(shaderPath, reimportResult);
+            if (reimportError) {
+                TE_LOGGER_ERROR("The engine shader {0} keeps its previous version, because its re-import failed: {1}", shaderPath, reimportError.message());
+                continue;
+            }
+            if (!reimportResult.records.empty()) {
+                TE_LOGGER_INFO("Re-imported the engine shader {0}", shaderPath);
+            }
+        }
         ShaderImportResult result;
         const std::error_code importError = importer.importMissing(ENGINE_CLIENT_ASSETS, shaderPaths, result);
         if (importError) {
@@ -226,6 +237,11 @@ namespace TechEngine {
         snapshot.listing = m_assets.getListing();
         m_assets.collectSideFolders(snapshot.sideFolders);
         snapshot.listingRevision = m_assets.getListingRevision();
+        const RendererSettings* rendererSettings = m_resources.resolve(m_rendererSettingsHandle);
+        snapshot.hasRendererSettings = rendererSettings != nullptr;
+        if (rendererSettings != nullptr) {
+            snapshot.rendererTonemap = rendererSettings->tonemap;
+        }
         logSelectedTransform(scene, snapshot);
         m_snapshotSlot.publish(std::move(snapshot));
         wakeMainThread();

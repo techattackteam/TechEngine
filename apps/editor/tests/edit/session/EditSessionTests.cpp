@@ -163,6 +163,32 @@ TEST_CASE("a chain of 1,000 nested entities publishes one row per depth, in orde
     }
 }
 
+TEST_CASE("the snapshot carries the main camera's exposure, and says when the scene has no main camera", "[editor][edit]") {
+    TechEngine::ComponentRegistry registry;
+    registry.registerComponent<TechEngine::Hierarchy>(TechEngine::Hierarchy::tag);
+    registry.registerComponent<Transform>(Transform::tag);
+    registry.registerComponent<TechEngine::Name>(TechEngine::Name::tag);
+    registry.registerComponent<TechEngine::Camera>(TechEngine::Camera::tag);
+    TechEngine::Scene scene(registry);
+    TechEngine::EditSession session;
+    EditorSnapshot empty;
+    EditorSnapshot withCamera;
+    EditorSnapshot withoutMain;
+
+    session.buildSnapshot(scene, registry, empty);
+    const Entity camera = scene.createEntity();
+    scene.addComponent<TechEngine::Camera>(camera);
+    scene.getComponent<TechEngine::Camera>(camera).exposure = 12.5f;
+    session.buildSnapshot(scene, registry, withCamera);
+    scene.getComponent<TechEngine::Camera>(camera).main = false;
+    session.buildSnapshot(scene, registry, withoutMain);
+
+    CHECK_FALSE(empty.hasMainCamera);
+    CHECK(withCamera.hasMainCamera);
+    CHECK(withCamera.mainCameraExposure == 12.5f);
+    CHECK_FALSE(withoutMain.hasMainCamera);
+}
+
 TEST_CASE("the snapshot carries the session's selection and both revisions", "[editor][edit]") {
     EditTestScene edit;
     const Entity a = edit.createNamed("A");

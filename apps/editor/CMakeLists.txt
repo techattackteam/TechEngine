@@ -108,6 +108,7 @@ techengine_app(editor
           src/ui/ImGuiBridge.hpp
           src/ui/PanelsManager.hpp
           src/ui/ShortcutList.hpp
+          src/ui/SceneViewOptions.hpp
           src/ui/TransformSpace.hpp
           src/ui/ViewTextureSwap.hpp
           src/ui/creators/AssetCreator.hpp

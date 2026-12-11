@@ -15,8 +15,8 @@ namespace TechEngine {
     static constexpr ImGuiKeyChord SAVE_CHORD = ImGuiMod_Ctrl | ImGuiKey_S;
 
     PanelsManager::PanelsManager(EditorCommands& commands, ConsoleHistory& consoleHistory, std::function<void()> exportProject, std::function<void()> runProject)
-        : m_commands(&commands), m_exportProject(std::move(exportProject)), m_runProject(std::move(runProject)), m_hierarchy(commands), m_inspector(commands, m_transformSpace), m_sceneView(commands, m_transformSpace, m_sceneViewMode), m_console(consoleHistory),
-          m_assetBrowser(commands), m_renderer(m_sceneViewMode, m_renderTiming) {
+        : m_commands(&commands), m_exportProject(std::move(exportProject)), m_runProject(std::move(runProject)), m_hierarchy(commands), m_inspector(commands, m_transformSpace), m_sceneView(commands, m_transformSpace, m_sceneViewOptions), m_console(consoleHistory),
+          m_assetBrowser(commands), m_renderer(m_sceneViewOptions, m_renderTiming) {
         m_shortcuts.add(SAVE_CHORD, ShortcutScope::Global, [this](const EditorSnapshot&) {
             m_commands->save();
         });

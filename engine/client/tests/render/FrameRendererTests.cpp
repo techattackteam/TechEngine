@@ -1,10 +1,12 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/client/render/FramePacket.hpp>
+#include <TechEngine/client/render/RenderView.hpp>
 #include <TechEngine/core/TimingMetrics.hpp>
 #include <TechEngine/core/light/PointLight.hpp>
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
 #include <TechEngine/core/renderer/RendererSettings.hpp>
+#include <TechEngine/core/renderer/Tonemap.hpp>
 #include <TechEngine/core/resources/AssetRef.hpp>
 #include <TechEngine/core/resources/ResourceHandle.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
@@ -17,20 +19,23 @@
 #include <render/FrameRenderer.hpp>
 #include <render/FrameView.hpp>
 #include <render/GpuCopies.hpp>
+#include <render/ViewTargets.hpp>
 #include <render/device/GlRenderDevice.hpp>
 #include <render/device/IRenderDevice.hpp>
 #include <render/device/RenderExtent.hpp>
 #include <render/device/RenderHandle.hpp>
-#include <render/device/target/RenderTarget.hpp>
-#include <render/device/texture/Texture.hpp>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <glad/gl.h>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <initializer_list>
 #include <ios>
@@ -109,11 +114,16 @@ static constexpr ResourceSlotId SETTINGS_SLOT{20, 0};
 static constexpr ResourceSlotId FORWARD_SHADER_SLOT{21, 0};
 static constexpr ResourceSlotId SHAPE_SHADER_SLOT{22, 0};
 static constexpr ResourceSlotId GRID_SHADER_SLOT{23, 0};
+static constexpr ResourceSlotId FINAL_SHADER_SLOT{24, 0};
 static constexpr ResourceId SETTINGS_ID{0x6101};
 
 static constexpr const char* FORWARD_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Forward.teshader";
 static constexpr const char* SHAPE_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Shape.teshader";
 static constexpr const char* GRID_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Grid.teshader";
+static constexpr const char* FINAL_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Final.teshader";
+
+static constexpr std::uint64_t VIEW_TOKEN = TechEngine::VIEW_TEXTURE_TOKEN_BIT | 1;
+static constexpr std::uint64_t SECOND_VIEW_TOKEN = TechEngine::VIEW_TEXTURE_TOKEN_BIT | 2;
 
 static constexpr std::string_view BLUE_FRAGMENT_SOURCE = "out vec4 outColor;\nvoid main() {\n    outColor = vec4(0.0, 0.0, 1.0, 1.0);\n}\n";
 
@@ -205,6 +215,7 @@ struct RendererShaders {
     Shader forward;
     Shader shape;
     Shader grid;
+    Shader finalPass;
     RendererSettings settings;
 };
 
@@ -212,15 +223,17 @@ static bool readRendererShaders(RendererShaders& out) {
     const bool forwardRead = readEngineShader(FORWARD_SHADER_PATH, out.forward);
     const bool shapeRead = readEngineShader(SHAPE_SHADER_PATH, out.shape);
     const bool gridRead = readEngineShader(GRID_SHADER_PATH, out.grid);
+    const bool finalRead = readEngineShader(FINAL_SHADER_PATH, out.finalPass);
     out.settings.id = SETTINGS_ID;
     out.settings.forwardShader = TechEngine::AssetRef<Shader>{out.forward.id, {}};
     out.settings.shapeShader = TechEngine::AssetRef<Shader>{out.shape.id, {}};
     out.settings.gridShader = TechEngine::AssetRef<Shader>{out.grid.id, {}};
-    return forwardRead && shapeRead && gridRead;
+    out.settings.finalShader = TechEngine::AssetRef<Shader>{out.finalPass.id, {}};
+    return forwardRead && shapeRead && gridRead && finalRead;
 }
 
 static ResourceUploadRecord settingsUpload(const RendererShaders& shaders, const std::uint64_t token) {
-    return uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &shaders.settings, token, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT});
+    return uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &shaders.settings, token, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT});
 }
 
 static ResourceUploadRecord shaderUpload(const ResourceSlotId slot, const Shader& shader, const std::uint64_t token) {
@@ -251,10 +264,20 @@ static void fillFrame(FramePacket& packet, FrameView& view, const Mat4& world, c
     view.camera.settings.farPlane = 10.0f;
 }
 
-static void drawOnce(TechEngine::FrameRenderer& renderer, const FrameView& view, const TechEngine::GpuCopies& copies, const TechEngine::RenderTargetHandle target, const TechEngine::RenderExtent& extent) {
+// Unlit, so the image holds the base colour as it is, with no exposure and no tonemap.
+static void drawOnce(TechEngine::FrameRenderer& renderer, const FrameView& view, const TechEngine::GpuCopies& copies, const TechEngine::ViewTarget& target, const TechEngine::RenderExtent& extent) {
     renderer.prepare(view, copies);
     const TechEngine::PacketCamera* camera = view.hasCamera ? &view.camera : nullptr;
-    renderer.draw(view, copies, TechEngine::ViewDraw{target, extent, camera});
+    renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = extent, .camera = camera, .viewMode = TechEngine::ViewMode::Unlit});
+}
+
+static TechEngine::ViewRequest requestOf(const std::uint64_t token, const int width, const int height) {
+    TechEngine::ViewRequest request;
+    request.token = token;
+    request.width = width;
+    request.height = height;
+    request.visible = true;
+    return request;
 }
 
 static std::size_t countPixels(const Image& image, const unsigned char red, const unsigned char green, const unsigned char blue, const int width = IMAGE_SIZE, const int height = IMAGE_SIZE) {
@@ -294,22 +317,19 @@ static ForwardRun runForward(const char* title, Body&& body, const bool uploadSh
     ForwardRun run;
     RendererShaders shaders;
     run.shadersRead = !uploadShaders || readRendererShaders(shaders);
-    INFO("The engine's shaders are read from " << FORWARD_SHADER_PATH << ", " << SHAPE_SHADER_PATH << " and " << GRID_SHADER_PATH);
+    INFO("The engine's shaders are read from " << FORWARD_SHADER_PATH << ", " << SHAPE_SHADER_PATH << ", " << GRID_SHADER_PATH << " and " << FINAL_SHADER_PATH);
     REQUIRE(run.shadersRead);
     REQUIRE(window.open(320, 240, title) == std::error_code{});
     run.loaded = runOnContext(window, [&] {
         TechEngine::GlRenderDevice device;
         TechEngine::GpuCopies copies;
         TechEngine::FrameRenderer renderer;
-        TechEngine::TextureHandle color;
-        TechEngine::TextureHandle depth;
-        TechEngine::RenderTargetHandle target;
+        TechEngine::ViewTargets targets;
         run.copiesError = copies.initialize(device);
-        const std::error_code colorError = device.createTexture({IMAGE_SIZE, IMAGE_SIZE, 1, TechEngine::GpuTextureFormat::Rgba8}, color);
-        const std::error_code depthError = device.createTexture({IMAGE_SIZE, IMAGE_SIZE, 1, TechEngine::GpuTextureFormat::Depth32F}, depth);
-        const bool texturesCreated = !colorError && !depthError;
-        const bool targetCreated = texturesCreated && !device.createRenderTarget({color, depth}, target);
-        run.initialized = !run.copiesError && targetCreated && run.shadersRead;
+        targets.initialize(device);
+        const std::error_code targetsError = targets.update(std::vector<TechEngine::ViewRequest>{requestOf(VIEW_TOKEN, IMAGE_SIZE, IMAGE_SIZE)});
+        const TechEngine::ViewTarget* target = targets.findTarget(VIEW_TOKEN);
+        run.initialized = !run.copiesError && !targetsError && target != nullptr && run.shadersRead;
         if (run.initialized) {
             renderer.initialize(device);
             if (uploadShaders) {
@@ -318,13 +338,15 @@ static ForwardRun runForward(const char* title, Body&& body, const bool uploadSh
                     shaderUpload(FORWARD_SHADER_SLOT, shaders.forward, FIRST_SHADER_TOKEN + 1),
                     shaderUpload(SHAPE_SHADER_SLOT, shaders.shape, FIRST_SHADER_TOKEN + 2),
                     shaderUpload(GRID_SHADER_SLOT, shaders.grid, FIRST_SHADER_TOKEN + 3),
+                    shaderUpload(FINAL_SHADER_SLOT, shaders.finalPass, FIRST_SHADER_TOKEN + 4),
                 };
                 std::vector<TechEngine::FinishedUpload> finished;
                 copies.apply(records, FIRST_FRAME, finished);
             }
-            body(device, copies, renderer, color, target);
+            body(device, copies, renderer, target->displayColor, *target);
         }
         renderer.shutdown();
+        targets.shutdown();
         copies.shutdown();
         device.shutdown();
         run.error = glGetError();
@@ -359,12 +381,13 @@ TEST_CASE("a forward shader that fails to compile or link builds no program and 
     REQUIRE(shadersRead);
     const ForwardRun run = runForward(
         "Shader failure test",
-        [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+        [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
             const std::vector<ResourceUploadRecord> records{
                 uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
                 uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
                 settingsUpload(shaders, 3),
                 shaderUpload(FORWARD_SHADER_SLOT, shaders.forward, 4),
+                shaderUpload(FINAL_SHADER_SLOT, shaders.finalPass, 5),
             };
             std::vector<TechEngine::FinishedUpload> finished;
             copies.apply(records, FIRST_FRAME, finished);
@@ -381,7 +404,7 @@ TEST_CASE("a forward shader that fails to compile or link builds no program and 
             device.readTexture(color, failed);
             liveAfterFailure = device.getLiveObjectCount();
 
-            copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(FORWARD_SHADER_SLOT, shaders.forward, 5)}, FIRST_FRAME + 1, finished);
+            copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(FORWARD_SHADER_SLOT, shaders.forward, 6)}, FIRST_FRAME + 1, finished);
             drawOnce(renderer, view, copies, target, full);
             device.readTexture(color, rebuilt);
 
@@ -425,10 +448,12 @@ TEST_CASE("the forward pass only clears until the renderer settings and their sh
     std::vector<Image> afterEach(arrivals.size());
     const ForwardRun run = runForward(
         "Shader arrival test",
-        [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+        [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+            // The final shader arrives first, so the arrivals below are what each step waits on.
             const std::vector<ResourceUploadRecord> records{
                 uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
                 uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
+                shaderUpload(FINAL_SHADER_SLOT, shaders.finalPass, 10),
             };
             std::vector<TechEngine::FinishedUpload> finished;
             copies.apply(records, FIRST_FRAME, finished);
@@ -478,7 +503,7 @@ TEST_CASE("a new upload of a forward shader rebuilds the programs from its sourc
             stage.source = std::string(BLUE_FRAGMENT_SOURCE);
         }
     }
-    const ForwardRun run = runForward("Shader rebuild test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+    const ForwardRun run = runForward("Shader rebuild test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         const std::vector<ResourceUploadRecord> records{
             uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
             uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
@@ -541,7 +566,7 @@ TEST_CASE("a forward shader reload that fails to compile or link keeps the previ
             stage.source = std::string(BLUE_FRAGMENT_SOURCE);
         }
     }
-    const ForwardRun run = runForward("Shader reload failure test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+    const ForwardRun run = runForward("Shader reload failure test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         const std::vector<ResourceUploadRecord> records{
             uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
             uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
@@ -595,7 +620,7 @@ TEST_CASE("the forward pass draws base color times its factor through the main c
     Image minimized{};
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
-    const ForwardRun run = runForward("Forward pass test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+    const ForwardRun run = runForward("Forward pass test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         const std::vector<ResourceUploadRecord> records{
             uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
             uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
@@ -650,7 +675,7 @@ TEST_CASE("a mirrored instance of a single-sided mesh is drawn, not culled", "[c
     Image mirrored{};
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
-    const ForwardRun run = runForward("Mirrored instance test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+    const ForwardRun run = runForward("Mirrored instance test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         const std::vector<ResourceUploadRecord> records{
             uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
             uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
@@ -680,7 +705,7 @@ TEST_CASE("a cut-out material discards a texel whose alpha is under its cutoff a
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material under = makeMaterial(DISCARDED_CUTOUT_ID, Vec4{0.0f, 1.0f, 0.0f, 0.2f}, MaterialAlphaMode::Cutout, 0.5f);
     const Material over = makeMaterial(KEPT_CUTOUT_ID, Vec4{0.0f, 1.0f, 0.0f, 0.75f}, MaterialAlphaMode::Cutout, 0.5f);
-    const ForwardRun run = runForward("Cut-out test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+    const ForwardRun run = runForward("Cut-out test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         const std::vector<ResourceUploadRecord> records{
             uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
             uploadOf(DISCARDED_CUTOUT_SLOT, TechEngine::MATERIAL_TYPE_TAG, DISCARDED_CUTOUT_ID, &under, 2),
@@ -716,7 +741,7 @@ TEST_CASE("a null slot material draws record 0's white, and a slot past the inst
     Image meshDefault{};
     const Mesh cube = makeInwardCube(GREEN_ID);
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
-    const ForwardRun run = runForward("Slot fallback test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+    const ForwardRun run = runForward("Slot fallback test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         const std::vector<ResourceUploadRecord> records{
             uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 1),
             uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 2, {GREEN_SLOT}),
@@ -757,7 +782,7 @@ TEST_CASE("one prepared frame draws each view through its own camera and size, a
     bool secondTargetCreated = false;
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
-    const ForwardRun run = runForward("Two views test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+    const ForwardRun run = runForward("Two views test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         const std::vector<ResourceUploadRecord> records{
             uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
             uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
@@ -765,36 +790,36 @@ TEST_CASE("one prepared frame draws each view through its own camera and size, a
         std::vector<TechEngine::FinishedUpload> finished;
         copies.apply(records, FIRST_FRAME, finished);
 
-        TechEngine::TextureHandle secondColor;
-        TechEngine::TextureHandle secondDepth;
-        TechEngine::RenderTargetHandle secondTarget;
-        const std::error_code colorError = device.createTexture({IMAGE_SIZE, IMAGE_SIZE, 1, TechEngine::GpuTextureFormat::Rgba8}, secondColor);
-        const std::error_code depthError = device.createTexture({IMAGE_SIZE, IMAGE_SIZE, 1, TechEngine::GpuTextureFormat::Depth32F}, secondDepth);
-        secondTargetCreated = !colorError && !depthError && !device.createRenderTarget({secondColor, secondDepth}, secondTarget);
+        TechEngine::ViewTargets secondTargets;
+        secondTargets.initialize(device);
+        const std::error_code secondError = secondTargets.update(std::vector<TechEngine::ViewRequest>{requestOf(SECOND_VIEW_TOKEN, IMAGE_SIZE, IMAGE_SIZE)});
+        const TechEngine::ViewTarget* secondTarget = secondTargets.findTarget(SECOND_VIEW_TOKEN);
+        secondTargetCreated = !secondError && secondTarget != nullptr;
         if (!secondTargetCreated) {
+            secondTargets.shutdown();
             return;
         }
+        const TechEngine::TextureHandle secondColor = secondTarget->displayColor;
 
         FramePacket packet;
         FrameView view;
         fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
         TechEngine::PacketCamera shortSighted = view.camera;
         shortSighted.settings.farPlane = 1.0f;
+        const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
 
         renderer.prepare(view, copies);
-        renderer.draw(view, copies, TechEngine::ViewDraw{target, TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, &view.camera});
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Unlit});
         device.readTexture(color, first);
-        renderer.draw(view, copies, TechEngine::ViewDraw{secondTarget, TechEngine::RenderExtent{SMALL_WIDTH, SMALL_HEIGHT}, &view.camera});
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = secondTarget, .extent = TechEngine::RenderExtent{SMALL_WIDTH, SMALL_HEIGHT}, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Unlit});
         device.readTexture(secondColor, second);
         device.readTexture(color, firstAfterSecond);
-        renderer.draw(view, copies, TechEngine::ViewDraw{secondTarget, TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, &shortSighted});
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = secondTarget, .extent = full, .camera = &shortSighted, .viewMode = TechEngine::ViewMode::Unlit});
         device.readTexture(secondColor, clipped);
-        renderer.draw(view, copies, TechEngine::ViewDraw{secondTarget, TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, nullptr});
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = secondTarget, .extent = full, .viewMode = TechEngine::ViewMode::Unlit});
         device.readTexture(secondColor, cleared);
 
-        device.destroyRenderTarget(secondTarget);
-        device.destroyTexture(secondDepth);
-        device.destroyTexture(secondColor);
+        secondTargets.shutdown();
     });
 
     REQUIRE(run.loaded);
@@ -820,7 +845,7 @@ TEST_CASE("the stats record counts a known packet's draw commands, instances, tr
     TechEngine::RenderStats noPacket;
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
-    const ForwardRun run = runForward("Render stats test", [&](TechEngine::IRenderDevice&, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::RenderTargetHandle target) {
+    const ForwardRun run = runForward("Render stats test", [&](TechEngine::IRenderDevice&, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget& target) {
         const std::vector<ResourceUploadRecord> records{
             uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
             uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
@@ -843,9 +868,9 @@ TEST_CASE("the stats record counts a known packet's draw commands, instances, tr
         const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
         renderer.prepare(view, copies);
         prepared = renderer.getStats();
-        renderer.draw(view, copies, TechEngine::ViewDraw{target, full, &view.camera});
-        renderer.draw(view, copies, TechEngine::ViewDraw{target, full, nullptr});
-        renderer.draw(view, copies, TechEngine::ViewDraw{target, full, &view.camera});
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera});
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full});
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera});
         drawn = renderer.getStats();
 
         FrameView empty;
@@ -900,16 +925,16 @@ TEST_CASE("a view whose record asks for the grid draws it over the frame, and a 
 
     Image withGrid{};
     Image withoutGrid{};
-    const ForwardRun run = runForward("Grid pass test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+    const ForwardRun run = runForward("Grid pass test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         FramePacket packet;
         FrameView view;
         fillGridFrame(packet, view);
         const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
 
         renderer.prepare(view, copies);
-        renderer.draw(view, copies, TechEngine::ViewDraw{target, full, &view.camera, false, true});
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .drawGrid = true, .viewMode = TechEngine::ViewMode::Unlit});
         device.readTexture(color, withGrid);
-        renderer.draw(view, copies, TechEngine::ViewDraw{target, full, &view.camera, false, false});
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Unlit});
         device.readTexture(color, withoutGrid);
     });
 
@@ -929,7 +954,7 @@ TEST_CASE("the grid is depth-tested, so a mesh between it and the camera hides i
     Image withoutGrid{};
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
-    const ForwardRun run = runForward("Grid depth test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+    const ForwardRun run = runForward("Grid depth test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         const std::vector<ResourceUploadRecord> records{
             uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
             uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
@@ -947,9 +972,9 @@ TEST_CASE("the grid is depth-tested, so a mesh between it and the camera hides i
         const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
 
         renderer.prepare(view, copies);
-        renderer.draw(view, copies, TechEngine::ViewDraw{target, full, &view.camera, false, true});
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .drawGrid = true, .viewMode = TechEngine::ViewMode::Unlit});
         device.readTexture(color, withGrid);
-        renderer.draw(view, copies, TechEngine::ViewDraw{target, full, &view.camera, false, false});
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Unlit});
         device.readTexture(color, withoutGrid);
     });
 
@@ -975,14 +1000,14 @@ TEST_CASE("a grid shader that fails to compile builds no grid pass and leaks not
     REQUIRE(shadersRead);
     const ForwardRun run = runForward(
         "Grid failure test",
-        [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+        [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
             std::vector<TechEngine::FinishedUpload> finished;
-            copies.apply(std::vector<ResourceUploadRecord>{settingsUpload(shaders, 1), shaderUpload(GRID_SHADER_SLOT, shaders.grid, 2)}, FIRST_FRAME, finished);
+            copies.apply(std::vector<ResourceUploadRecord>{settingsUpload(shaders, 1), shaderUpload(GRID_SHADER_SLOT, shaders.grid, 2), shaderUpload(FINAL_SHADER_SLOT, shaders.finalPass, 3)}, FIRST_FRAME, finished);
 
             FramePacket packet;
             FrameView view;
             fillGridFrame(packet, view);
-            const TechEngine::ViewDraw gridView{target, TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, &view.camera, false, true};
+            const TechEngine::ViewDraw gridView{.target = &target, .extent = TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, .camera = &view.camera, .drawGrid = true, .viewMode = TechEngine::ViewMode::Unlit};
 
             liveBeforeBuild = device.getLiveObjectCount();
             {
@@ -993,7 +1018,7 @@ TEST_CASE("a grid shader that fails to compile builds no grid pass and leaks not
             device.readTexture(color, failed);
             liveAfterFailure = device.getLiveObjectCount();
 
-            copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(GRID_SHADER_SLOT, shaders.grid, 3)}, FIRST_FRAME + 1, finished);
+            copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(GRID_SHADER_SLOT, shaders.grid, 4)}, FIRST_FRAME + 1, finished);
             renderer.prepare(view, copies);
             renderer.draw(view, copies, gridView);
             device.readTexture(color, rebuilt);
@@ -1022,21 +1047,21 @@ TEST_CASE("a grid shader reload that fails to compile keeps the previous grid pa
     REQUIRE(shadersRead);
     const ForwardRun run = runForward(
         "Grid reload failure test",
-        [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+        [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
             std::vector<TechEngine::FinishedUpload> finished;
-            copies.apply(std::vector<ResourceUploadRecord>{settingsUpload(shaders, 1), shaderUpload(GRID_SHADER_SLOT, shaders.grid, 2)}, FIRST_FRAME, finished);
+            copies.apply(std::vector<ResourceUploadRecord>{settingsUpload(shaders, 1), shaderUpload(GRID_SHADER_SLOT, shaders.grid, 2), shaderUpload(FINAL_SHADER_SLOT, shaders.finalPass, 3)}, FIRST_FRAME, finished);
 
             FramePacket packet;
             FrameView view;
             fillGridFrame(packet, view);
-            const TechEngine::ViewDraw gridView{target, TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, &view.camera, false, true};
+            const TechEngine::ViewDraw gridView{.target = &target, .extent = TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, .camera = &view.camera, .drawGrid = true, .viewMode = TechEngine::ViewMode::Unlit};
 
             renderer.prepare(view, copies);
             renderer.draw(view, copies, gridView);
             device.readTexture(color, before);
             liveBefore = device.getLiveObjectCount();
 
-            copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(GRID_SHADER_SLOT, shaders.grid, 3)}, FIRST_FRAME + 1, finished);
+            copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(GRID_SHADER_SLOT, shaders.grid, 4)}, FIRST_FRAME + 1, finished);
             {
                 const FrameShaderFailureScope failureScope{FrameShaderFailure::FragmentCompile};
                 renderer.prepare(view, copies);
@@ -1064,7 +1089,7 @@ TEST_CASE("a view whose record asks for shapes draws the packet's visualizers, t
     Image withSelection{};
     Image withoutShapes{};
     const TechEngine::Entity light{3, 0};
-    const ForwardRun run = runForward("Visualizer test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+    const ForwardRun run = runForward("Visualizer test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         FramePacket packet;
         TechEngine::PacketLight<TechEngine::PointLight> point;
         point.entity = light;
@@ -1082,11 +1107,11 @@ TEST_CASE("a view whose record asks for shapes draws the packet's visualizers, t
         const std::vector<TechEngine::Entity> selection{light};
 
         renderer.prepare(view, copies);
-        renderer.draw(view, copies, TechEngine::ViewDraw{target, full, &view.camera, true, false});
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .drawShapes = true, .viewMode = TechEngine::ViewMode::Unlit});
         device.readTexture(color, withShapes);
-        renderer.draw(view, copies, TechEngine::ViewDraw{target, full, &view.camera, true, false, selection});
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .drawShapes = true, .selection = selection, .viewMode = TechEngine::ViewMode::Unlit});
         device.readTexture(color, withSelection);
-        renderer.draw(view, copies, TechEngine::ViewDraw{target, full, &view.camera, false, false, selection});
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .selection = selection, .viewMode = TechEngine::ViewMode::Unlit});
         device.readTexture(color, withoutShapes);
     });
 
@@ -1102,7 +1127,25 @@ TEST_CASE("a view whose record asks for shapes draws the packet's visualizers, t
     CHECK(countPixels(withoutShapes, 255, 0, 0) == total);
 }
 
-TEST_CASE("a view in Lit or Unlit draws the base colour until the lit pass, and a view that names no mode draws Lit", "[client][render][window][gpu][viewmodes]") {
+// The sRGB encode of a linear value, as an Rgba8 channel.
+static int srgbByte(const float linear) {
+    const float clamped = std::clamp(linear, 0.0f, 1.0f);
+    const float encoded = clamped <= 0.0031308f ? 12.92f * clamped : 1.055f * std::pow(clamped, 1.0f / 2.4f) - 0.055f;
+    return static_cast<int>(std::lround(encoded * 255.0f));
+}
+
+static bool isNear(const unsigned char actual, const int expected) {
+    return std::abs(static_cast<int>(actual) - expected) <= 1;
+}
+
+TEST_CASE("the exposure is 1 / 1.2 at EV100 0, halves with each step, and is 1 / (1.2 * 2^15) at 15", "[client][render]") {
+    CHECK(TechEngine::FrameRenderer::getExposure(0.0f) == Catch::Approx(1.0 / 1.2));
+    CHECK(TechEngine::FrameRenderer::getExposure(15.0f) == Catch::Approx(1.0 / (1.2 * 32768.0)));
+    CHECK(TechEngine::FrameRenderer::getExposure(1.0f) == Catch::Approx(TechEngine::FrameRenderer::getExposure(0.0f) / 2.0));
+    CHECK(TechEngine::FrameRenderer::getExposure(-1.0f) == Catch::Approx(2.0 / 1.2));
+}
+
+TEST_CASE("a view in Unlit draws the base colour, a view in Lit scales it by the camera's exposure before the tonemap, and a view that names no mode draws Lit", "[client][render][window][gpu][viewmodes]") {
     const TechEngineTests::WindowTerminateGuard scope;
     REQUIRE(TechEngine::Window::initialize() == std::error_code{});
 
@@ -1111,7 +1154,7 @@ TEST_CASE("a view in Lit or Unlit draws the base colour until the lit pass, and 
     Image unlit{};
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
-    const ForwardRun run = runForward("Lit and unlit view mode test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+    const ForwardRun run = runForward("Lit and unlit view mode test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         const std::vector<ResourceUploadRecord> records{
             uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
             uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
@@ -1123,12 +1166,13 @@ TEST_CASE("a view in Lit or Unlit draws the base colour until the lit pass, and 
         FramePacket packet;
         FrameView view;
         fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
+        view.camera.settings.exposure = std::log2(1.0f / (1.2f * 0.5f));
         renderer.prepare(view, copies);
-        renderer.draw(view, copies, TechEngine::ViewDraw{.target = target, .extent = full, .camera = &view.camera});
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera});
         device.readTexture(color, unnamed);
-        renderer.draw(view, copies, TechEngine::ViewDraw{.target = target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Lit});
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Lit});
         device.readTexture(color, lit);
-        renderer.draw(view, copies, TechEngine::ViewDraw{.target = target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Unlit});
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Unlit});
         device.readTexture(color, unlit);
     });
 
@@ -1136,22 +1180,25 @@ TEST_CASE("a view in Lit or Unlit draws the base colour until the lit pass, and 
     REQUIRE(run.initialized);
     CHECK(run.error == GL_NO_ERROR);
     const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
-    CHECK(countPixels(lit, 0, 255, 0) == total);
+    CHECK(countPixels(unlit, 0, 255, 0) == total);
+    // PBR Neutral leaves a colour whose brightest channel is under 0.76 as it is, so a half green stays half green.
+    const std::array<unsigned char, 4> centre = pixelAt(lit, IMAGE_SIZE / 2, IMAGE_SIZE / 2);
+    CHECK(centre[0] == 0);
+    CHECK(isNear(centre[1], srgbByte(0.5f)));
+    CHECK(centre[2] == 0);
     const bool unnamedIsLit = unnamed == lit;
     CHECK(unnamedIsLit);
-    const bool unlitIsLit = unlit == lit;
-    CHECK(unlitIsLit);
 }
 
-TEST_CASE("a view in Wireframe draws only its triangles' edges over the clear colour, and the next Lit view fills them again", "[client][render][window][gpu][viewmodes]") {
+TEST_CASE("a view in Wireframe draws only its triangles' edges over the clear colour, and the next Unlit view fills them again", "[client][render][window][gpu][viewmodes]") {
     const TechEngineTests::WindowTerminateGuard scope;
     REQUIRE(TechEngine::Window::initialize() == std::error_code{});
 
     Image wireframe{};
-    Image litAfter{};
+    Image unlitAfter{};
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
-    const ForwardRun run = runForward("Wireframe view mode test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+    const ForwardRun run = runForward("Wireframe view mode test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         const std::vector<ResourceUploadRecord> records{
             uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
             uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
@@ -1164,10 +1211,10 @@ TEST_CASE("a view in Wireframe draws only its triangles' edges over the clear co
         FrameView view;
         fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
         renderer.prepare(view, copies);
-        renderer.draw(view, copies, TechEngine::ViewDraw{.target = target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Wireframe});
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Wireframe});
         device.readTexture(color, wireframe);
-        renderer.draw(view, copies, TechEngine::ViewDraw{.target = target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Lit});
-        device.readTexture(color, litAfter);
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Unlit});
+        device.readTexture(color, unlitAfter);
     });
 
     REQUIRE(run.loaded);
@@ -1180,7 +1227,7 @@ TEST_CASE("a view in Wireframe draws only its triangles' edges over the clear co
     // The face in front of the camera splits along the diagonal through the image's centre, so this pixel is inside a triangle.
     const std::array<unsigned char, 4> inside = pixelAt(wireframe, IMAGE_SIZE / 4, IMAGE_SIZE / 2);
     CHECK(inside == std::array<unsigned char, 4>{255, 0, 0, 255});
-    CHECK(countPixels(litAfter, 0, 255, 0) == total);
+    CHECK(countPixels(unlitAfter, 0, 255, 0) == total);
 }
 
 TEST_CASE("a view in Normals colours each surface by its world normal, not by its material", "[client][render][window][gpu][viewmodes]") {
@@ -1191,7 +1238,7 @@ TEST_CASE("a view in Normals colours each surface by its world normal, not by it
     Image facingRight{};
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
-    const ForwardRun run = runForward("Normals view mode test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
+    const ForwardRun run = runForward("Normals view mode test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         const std::vector<ResourceUploadRecord> records{
             uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
             uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
@@ -1204,12 +1251,12 @@ TEST_CASE("a view in Normals colours each surface by its world normal, not by it
         FrameView view;
         fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
         renderer.prepare(view, copies);
-        renderer.draw(view, copies, TechEngine::ViewDraw{.target = target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Normals});
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Normals});
         device.readTexture(color, facingBack);
 
         TechEngine::PacketCamera turnedRight = view.camera;
         turnedRight.world = glm::rotate(Mat4(1.0f), glm::radians(-90.0f), Vec3{0.0f, 1.0f, 0.0f});
-        renderer.draw(view, copies, TechEngine::ViewDraw{.target = target, .extent = full, .camera = &turnedRight, .viewMode = TechEngine::ViewMode::Normals});
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &turnedRight, .viewMode = TechEngine::ViewMode::Normals});
         device.readTexture(color, facingRight);
     });
 
@@ -1230,4 +1277,108 @@ TEST_CASE("a view in Normals colours each surface by its world normal, not by it
     CHECK(right[1] == right[2]);
     CHECK(right[1] > 0);
     CHECK(right[1] < 255);
+}
+
+using LinearColor = std::array<float, 3>;
+
+static LinearColor pbrNeutral(LinearColor color) {
+    constexpr float START_COMPRESSION = 0.8f - 0.04f;
+    constexpr float DESATURATION = 0.15f;
+    const float lowest = std::min({color[0], color[1], color[2]});
+    const float offset = lowest < 0.08f ? lowest - 6.25f * lowest * lowest : 0.04f;
+    for (float& channel: color) {
+        channel -= offset;
+    }
+    const float peak = std::max({color[0], color[1], color[2]});
+    if (peak < START_COMPRESSION) {
+        return color;
+    }
+    const float remaining = 1.0f - START_COMPRESSION;
+    const float newPeak = 1.0f - remaining * remaining / (peak + remaining - START_COMPRESSION);
+    const float toGrey = 1.0f - 1.0f / (DESATURATION * (peak - newPeak) + 1.0f);
+    for (float& channel: color) {
+        channel = channel * newPeak / peak * (1.0f - toGrey) + newPeak * toGrey;
+    }
+    return color;
+}
+
+static LinearColor reinhardOnLuminance(LinearColor color) {
+    const float luminance = 0.2126f * color[0] + 0.7152f * color[1] + 0.0722f * color[2];
+    for (float& channel: color) {
+        channel /= 1.0f + luminance;
+    }
+    return color;
+}
+
+// Narkowicz's fit as he published it, with no 0.6 scale on its input.
+static LinearColor acesFitted(LinearColor color) {
+    for (float& channel: color) {
+        channel = std::clamp(channel * (2.51f * channel + 0.03f) / (channel * (2.43f * channel + 0.59f) + 0.14f), 0.0f, 1.0f);
+    }
+    return color;
+}
+
+static bool showsColor(const Image& image, const LinearColor& expected) {
+    const std::array<unsigned char, 4> centre = pixelAt(image, IMAGE_SIZE / 2, IMAGE_SIZE / 2);
+    return isNear(centre[0], srgbByte(expected[0])) && isNear(centre[1], srgbByte(expected[1])) && isNear(centre[2], srgbByte(expected[2])) && centre[3] == 255;
+}
+
+TEST_CASE("the final pass writes a Lit view through the settings' tonemap or the view's override and then the sRGB encode, and any other mode through the encode alone", "[client][render][window][gpu][tonemap]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    // The clear is never exposed, so these reach the final pass as they are: one under the knee, one near 1, one far past it.
+    static constexpr std::array<float, 4> HDR_CLEAR{0.18f, 0.9f, 6.0f, 1.0f};
+    static constexpr LinearColor HDR_COLOR{HDR_CLEAR[0], HDR_CLEAR[1], HDR_CLEAR[2]};
+    Image fromSettings{};
+    Image neutral{};
+    Image reinhard{};
+    Image aces{};
+    Image unlit{};
+    Image fromChangedSettings{};
+    RendererShaders shaders;
+    REQUIRE(readRendererShaders(shaders));
+    RendererShaders changed = shaders;
+    changed.settings.tonemap = TechEngine::Tonemap::AcesFitted;
+    const ForwardRun run = runForward(
+        "Final pass test",
+        [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+            std::vector<TechEngine::FinishedUpload> finished;
+            copies.apply(std::vector<ResourceUploadRecord>{settingsUpload(shaders, 1), shaderUpload(FORWARD_SHADER_SLOT, shaders.forward, 2), shaderUpload(FINAL_SHADER_SLOT, shaders.finalPass, 3)}, FIRST_FRAME, finished);
+
+            FramePacket packet;
+            FrameView view;
+            fillGridFrame(packet, view);
+            view.clearColor = HDR_CLEAR;
+            const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
+            const auto drawLit = [&](const bool overrides, const TechEngine::Tonemap tonemap, Image& out) {
+                renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .overridesTonemap = overrides, .tonemap = tonemap});
+                device.readTexture(color, out);
+            };
+
+            renderer.prepare(view, copies);
+            drawLit(false, TechEngine::Tonemap::Reinhard, fromSettings);
+            drawLit(true, TechEngine::Tonemap::PbrNeutral, neutral);
+            drawLit(true, TechEngine::Tonemap::Reinhard, reinhard);
+            drawLit(true, TechEngine::Tonemap::AcesFitted, aces);
+            renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Unlit, .overridesTonemap = true, .tonemap = TechEngine::Tonemap::Reinhard});
+            device.readTexture(color, unlit);
+
+            copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &changed.settings, 4, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT})}, FIRST_FRAME + 1, finished);
+            renderer.prepare(view, copies);
+            drawLit(false, TechEngine::Tonemap::Reinhard, fromChangedSettings);
+        },
+        false);
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    CHECK(showsColor(neutral, pbrNeutral(HDR_COLOR)));
+    CHECK(showsColor(reinhard, reinhardOnLuminance(HDR_COLOR)));
+    CHECK(showsColor(aces, acesFitted(HDR_COLOR)));
+    const bool settingsTonemapIsNeutral = fromSettings == neutral;
+    CHECK(settingsTonemapIsNeutral);
+    CHECK(showsColor(unlit, HDR_COLOR));
+    const bool changedSettingsTonemapIsAces = fromChangedSettings == aces;
+    CHECK(changedSettingsTonemapIsAces);
 }

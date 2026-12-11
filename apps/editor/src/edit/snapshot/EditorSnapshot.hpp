@@ -2,6 +2,7 @@
 
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/base/stringid/StringId.hpp>
+#include <TechEngine/core/renderer/Tonemap.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/ComponentTypeId.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
@@ -85,6 +86,12 @@ namespace TechEngine {
         // The active entity's world values, filled only while components lists Transform.
         TransformRow world;
         std::vector<ComponentChoice> addable;
+        bool hasMainCamera = false;
+        // EV100, read only while hasMainCamera.
+        float mainCameraExposure = 0.0f;
+        // The renderer settings the project names, which an export ships. Read only while hasRendererSettings.
+        bool hasRendererSettings = false;
+        Tonemap rendererTonemap = Tonemap::PbrNeutral;
         // Copies of the asset index and its listing, which main must not read while the simulation thread may rebuild them.
         std::vector<AssetRecord> assets;
         std::vector<ListedEntry> listing;

@@ -1,5 +1,4 @@
 #include "ForwardCommon.glsl"
-#include "ColorSpace.glsl"
 
 in vec2 uv0;
 in vec3 worldNormal;
@@ -27,9 +26,13 @@ void main() {
         return;
     }
 
+    if (viewMode == VIEW_MODE_LIT) {
+        baseColor.rgb *= exposure;
+    }
+
 #ifdef TE_ALPHA_BLENDED
-    outColor = vec4(linearToSrgb(baseColor.rgb), baseColor.a);
+    outColor = vec4(baseColor.rgb, baseColor.a);
 #else
-    outColor = vec4(linearToSrgb(baseColor.rgb), 1.0);
+    outColor = vec4(baseColor.rgb, 1.0);
 #endif
 }

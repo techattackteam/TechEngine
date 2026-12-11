@@ -19,6 +19,8 @@ namespace TechEngine {
         writer.write(forwardShader);
         writer.write(shapeShader);
         writer.write(gridShader);
+        writer.write(finalShader);
+        writer.write(static_cast<std::uint8_t>(tonemap));
     }
 
     std::error_code RendererSettings::read(const std::span<const std::byte> bytes) {
@@ -36,16 +38,20 @@ namespace TechEngine {
         AssetRef<Shader> readForwardShader;
         AssetRef<Shader> readShapeShader;
         AssetRef<Shader> readGridShader;
+        AssetRef<Shader> readFinalShader;
+        std::uint8_t readTonemap = 0;
         reader.read(readId);
         reader.read(readForwardShader);
         reader.read(readShapeShader);
         reader.read(readGridShader);
+        reader.read(readFinalShader);
+        reader.read(readTonemap);
 
         if (!reader.ok()) {
             return reader.error();
         }
 
-        if (readId == 0 || reader.remaining() != 0) {
+        if (readId == 0 || reader.remaining() != 0 || readTonemap >= TONEMAP_COUNT) {
             return ReadError::Malformed;
         }
 
@@ -53,6 +59,8 @@ namespace TechEngine {
         forwardShader = readForwardShader;
         shapeShader = readShapeShader;
         gridShader = readGridShader;
+        finalShader = readFinalShader;
+        tonemap = static_cast<Tonemap>(readTonemap);
         return {};
     }
 
@@ -72,6 +80,9 @@ namespace TechEngine {
         }
         if (settings->gridShader.id != ResourceId{}) {
             dependencies.push_back(settings->gridShader.id);
+        }
+        if (settings->finalShader.id != ResourceId{}) {
+            dependencies.push_back(settings->finalShader.id);
         }
         return {};
     }
