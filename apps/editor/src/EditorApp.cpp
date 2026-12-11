@@ -415,7 +415,7 @@ namespace TechEngine {
         double statsRefresh = 0.0;
         const bool showingStats = m_panels.getRenderStatsRefresh(statsRefresh);
         if (showingStats) {
-            requestMainFrameWithin(statsRefresh);
+            requestMainFrame(statsRefresh);
         }
     }
 

@@ -124,15 +124,11 @@ namespace TechEngine {
         }
     }
 
-    void ClientApp::requestMainFrame() {
-        m_pollNextUpdate = true;
-    }
-
-    void ClientApp::requestMainFrameWithin(const double seconds) {
-        if (seconds <= 0.0) {
+    void ClientApp::requestMainFrame(const double withinSeconds) {
+        if (withinSeconds <= 0.0) {
             m_pollNextUpdate = true;
         } else {
-            m_waitTimeout = seconds;
+            m_waitTimeout = withinSeconds;
         }
     }
 
