@@ -222,16 +222,8 @@ static ResourceUploadRecord settingsUpload(const RendererShaders& shaders, const
     return uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &shaders.settings, token, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT});
 }
 
-static ResourceUploadRecord shaderUpload(const Shader& shader, const std::uint64_t token) {
-    return uploadOf(FORWARD_SHADER_SLOT, TechEngine::SHADER_TYPE_TAG, shader.id, &shader, token);
-}
-
-static ResourceUploadRecord shapeShaderUpload(const Shader& shader, const std::uint64_t token) {
-    return uploadOf(SHAPE_SHADER_SLOT, TechEngine::SHADER_TYPE_TAG, shader.id, &shader, token);
-}
-
-static ResourceUploadRecord gridShaderUpload(const Shader& shader, const std::uint64_t token) {
-    return uploadOf(GRID_SHADER_SLOT, TechEngine::SHADER_TYPE_TAG, shader.id, &shader, token);
+static ResourceUploadRecord shaderUpload(const ResourceSlotId slot, const Shader& shader, const std::uint64_t token) {
+    return uploadOf(slot, TechEngine::SHADER_TYPE_TAG, shader.id, &shader, token);
 }
 
 static ResourceHandle<Material> materialHandle(const ResourceSlotId slot) {
@@ -322,9 +314,9 @@ static ForwardRun runForward(const char* title, Body&& body, const bool uploadSh
             if (uploadShaders) {
                 const std::vector<ResourceUploadRecord> records{
                     settingsUpload(shaders, FIRST_SHADER_TOKEN),
-                    shaderUpload(shaders.forward, FIRST_SHADER_TOKEN + 1),
-                    shapeShaderUpload(shaders.shape, FIRST_SHADER_TOKEN + 2),
-                    gridShaderUpload(shaders.grid, FIRST_SHADER_TOKEN + 3),
+                    shaderUpload(FORWARD_SHADER_SLOT, shaders.forward, FIRST_SHADER_TOKEN + 1),
+                    shaderUpload(SHAPE_SHADER_SLOT, shaders.shape, FIRST_SHADER_TOKEN + 2),
+                    shaderUpload(GRID_SHADER_SLOT, shaders.grid, FIRST_SHADER_TOKEN + 3),
                 };
                 std::vector<TechEngine::FinishedUpload> finished;
                 copies.apply(records, FIRST_FRAME, finished);
@@ -371,7 +363,7 @@ TEST_CASE("a forward shader that fails to compile or link builds no program and 
                 uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
                 uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
                 settingsUpload(shaders, 3),
-                shaderUpload(shaders.forward, 4),
+                shaderUpload(FORWARD_SHADER_SLOT, shaders.forward, 4),
             };
             std::vector<TechEngine::FinishedUpload> finished;
             copies.apply(records, FIRST_FRAME, finished);
@@ -388,7 +380,7 @@ TEST_CASE("a forward shader that fails to compile or link builds no program and 
             device.readTexture(color, failed);
             liveAfterFailure = device.getLiveObjectCount();
 
-            copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(shaders.forward, 5)}, FIRST_FRAME + 1, finished);
+            copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(FORWARD_SHADER_SLOT, shaders.forward, 5)}, FIRST_FRAME + 1, finished);
             drawOnce(renderer, view, copies, target, full);
             device.readTexture(color, rebuilt);
 
@@ -420,11 +412,11 @@ TEST_CASE("the forward pass only clears until the renderer settings and their sh
 
     SECTION("the settings first, then the shader") {
         arrivals.push_back({settingsUpload(shaders, 3)});
-        arrivals.push_back({shaderUpload(shaders.forward, 4)});
+        arrivals.push_back({shaderUpload(FORWARD_SHADER_SLOT, shaders.forward, 4)});
     }
 
     SECTION("the shader first, then the settings") {
-        arrivals.push_back({shaderUpload(shaders.forward, 3)});
+        arrivals.push_back({shaderUpload(FORWARD_SHADER_SLOT, shaders.forward, 3)});
         arrivals.push_back({settingsUpload(shaders, 4)});
     }
 
@@ -501,7 +493,7 @@ TEST_CASE("a new upload of a forward shader rebuilds the programs from its sourc
         device.readTexture(color, before);
         liveBefore = device.getLiveObjectCount();
 
-        copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(blue, 3)}, FIRST_FRAME + 1, finished);
+        copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(FORWARD_SHADER_SLOT, blue, 3)}, FIRST_FRAME + 1, finished);
         drawOnce(renderer, view, copies, target, full);
         device.readTexture(color, after);
         liveAfter = device.getLiveObjectCount();
@@ -564,7 +556,7 @@ TEST_CASE("a forward shader reload that fails to compile or link keeps the previ
         device.readTexture(color, before);
         liveBefore = device.getLiveObjectCount();
 
-        copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(blue, 3)}, FIRST_FRAME + 1, finished);
+        copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(FORWARD_SHADER_SLOT, blue, 3)}, FIRST_FRAME + 1, finished);
         {
             const FrameShaderFailureScope failureScope{failure};
             drawOnce(renderer, view, copies, target, full);
@@ -572,7 +564,7 @@ TEST_CASE("a forward shader reload that fails to compile or link keeps the previ
         device.readTexture(color, kept);
         liveAfterFailure = device.getLiveObjectCount();
 
-        copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(blue, 4)}, FIRST_FRAME + 2, finished);
+        copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(FORWARD_SHADER_SLOT, blue, 4)}, FIRST_FRAME + 2, finished);
         drawOnce(renderer, view, copies, target, full);
         device.readTexture(color, rebuilt);
         liveAfterRebuild = device.getLiveObjectCount();
@@ -920,7 +912,7 @@ TEST_CASE("a grid shader that fails to compile builds no grid pass and leaks not
         "Grid failure test",
         [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
             std::vector<TechEngine::FinishedUpload> finished;
-            copies.apply(std::vector<ResourceUploadRecord>{settingsUpload(shaders, 1), gridShaderUpload(shaders.grid, 2)}, FIRST_FRAME, finished);
+            copies.apply(std::vector<ResourceUploadRecord>{settingsUpload(shaders, 1), shaderUpload(GRID_SHADER_SLOT, shaders.grid, 2)}, FIRST_FRAME, finished);
 
             FramePacket packet;
             FrameView view;
@@ -936,7 +928,7 @@ TEST_CASE("a grid shader that fails to compile builds no grid pass and leaks not
             device.readTexture(color, failed);
             liveAfterFailure = device.getLiveObjectCount();
 
-            copies.apply(std::vector<ResourceUploadRecord>{gridShaderUpload(shaders.grid, 3)}, FIRST_FRAME + 1, finished);
+            copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(GRID_SHADER_SLOT, shaders.grid, 3)}, FIRST_FRAME + 1, finished);
             renderer.prepare(view, copies);
             renderer.draw(view, copies, gridView);
             device.readTexture(color, rebuilt);
@@ -967,7 +959,7 @@ TEST_CASE("a grid shader reload that fails to compile keeps the previous grid pa
         "Grid reload failure test",
         [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::RenderTargetHandle target) {
             std::vector<TechEngine::FinishedUpload> finished;
-            copies.apply(std::vector<ResourceUploadRecord>{settingsUpload(shaders, 1), gridShaderUpload(shaders.grid, 2)}, FIRST_FRAME, finished);
+            copies.apply(std::vector<ResourceUploadRecord>{settingsUpload(shaders, 1), shaderUpload(GRID_SHADER_SLOT, shaders.grid, 2)}, FIRST_FRAME, finished);
 
             FramePacket packet;
             FrameView view;
@@ -979,7 +971,7 @@ TEST_CASE("a grid shader reload that fails to compile keeps the previous grid pa
             device.readTexture(color, before);
             liveBefore = device.getLiveObjectCount();
 
-            copies.apply(std::vector<ResourceUploadRecord>{gridShaderUpload(shaders.grid, 3)}, FIRST_FRAME + 1, finished);
+            copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(GRID_SHADER_SLOT, shaders.grid, 3)}, FIRST_FRAME + 1, finished);
             {
                 const FrameShaderFailureScope failureScope{FrameShaderFailure::FragmentCompile};
                 renderer.prepare(view, copies);
