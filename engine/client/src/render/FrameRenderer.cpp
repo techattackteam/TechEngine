@@ -78,8 +78,13 @@ namespace TechEngine {
 
     void FrameRenderer::prepare(const FrameView& frame, const GpuCopies& copies) {
         m_prepared = false;
+        m_stats = RenderStats{};
         if (m_device == nullptr) {
             return;
+        }
+        if (frame.packet != nullptr) {
+            const FramePacket& packet = *frame.packet;
+            m_stats.lights = static_cast<std::uint32_t>(packet.directionalLights.size() + packet.pointLights.size() + packet.spotLights.size());
         }
 
         if (copies.getShaderGeneration() != m_shaderGeneration) {
@@ -117,6 +122,9 @@ namespace TechEngine {
             return;
         }
         m_prepared = true;
+        m_stats.drawCommands = static_cast<std::uint32_t>(m_drawList.getCommands().size());
+        m_stats.instances = static_cast<std::uint32_t>(m_drawList.getInstances().size());
+        m_stats.triangles = m_drawList.getTriangleCount();
     }
 
     void FrameRenderer::draw(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view) {
@@ -124,7 +132,9 @@ namespace TechEngine {
             return;
         }
 
-        m_device->beginRenderPass(RenderPassDescription{view.target, view.extent, LoadAction::Clear, frame.clearColor, StoreAction::Store, LoadAction::Clear, 1.0F});
+        RenderPassDescription pass{view.target, view.extent, LoadAction::Clear, frame.clearColor, StoreAction::Store, LoadAction::Clear, 1.0F};
+        pass.debugName = view.target.valid() ? "View" : "Window";
+        m_device->beginRenderPass(pass);
 
         const bool drawsShapes = view.drawShapes && m_shapePipeline.valid() && frame.packet != nullptr;
         const bool drawsGrid = view.drawGrid && m_gridPipeline.valid();
@@ -147,6 +157,7 @@ namespace TechEngine {
                 m_device->bindStorageBuffer(DRAW_INSTANCE_STORAGE_BINDING, m_drawInstances.buffer, 0, std::span{m_drawList.getInstances()}.size_bytes());
                 m_device->bindStorageBuffer(MATERIAL_STORAGE_BINDING, copies.getMaterials().getBuffer(), 0, copies.getMaterials().getBufferSize());
 
+                m_stats.views++;
                 const GeometryBuffers& geometry = copies.getGeometry();
                 const std::array<PipelineHandle, DRAW_BUCKET_COUNT>& pipelines = getPipelines(view.viewMode);
                 for (const DrawBatch& batch: m_drawList.getBatches()) {
@@ -168,6 +179,10 @@ namespace TechEngine {
         m_device->endRenderPass();
     }
 
+    const RenderStats& FrameRenderer::getStats() const {
+        return m_stats;
+    }
+
     void FrameRenderer::shutdown() {
         if (m_device == nullptr) {
             return;
@@ -183,6 +198,7 @@ namespace TechEngine {
         m_drawList.clear();
         m_visualizers.clear();
         m_prepared = false;
+        m_stats = RenderStats{};
         m_shaderGeneration = 0;
         m_device = nullptr;
     }
@@ -301,6 +317,7 @@ namespace TechEngine {
             BufferDescription description;
             description.size = std::max(data.size(), stream.capacity * 2);
             description.usage = BufferUsage::Dynamic;
+            description.debugName = stream.debugName;
             BufferHandle buffer;
             const std::error_code createError = m_device->createBuffer(description, buffer);
             if (createError) {

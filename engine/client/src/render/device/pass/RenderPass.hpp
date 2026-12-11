@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string_view>
 
 namespace TechEngine {
     enum class LoadAction : std::uint8_t { Load, Clear, DontCare };
@@ -20,5 +21,6 @@ namespace TechEngine {
         LoadAction depthLoad = LoadAction::Clear;
         float clearDepth = 1.0F;
         StoreAction depthStore = StoreAction::DontCare;
+        std::string_view debugName{};
     };
 }

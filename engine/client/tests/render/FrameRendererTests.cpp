@@ -1,5 +1,6 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/client/render/FramePacket.hpp>
+#include <TechEngine/core/TimingMetrics.hpp>
 #include <TechEngine/core/light/PointLight.hpp>
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
@@ -808,6 +809,70 @@ TEST_CASE("one prepared frame draws each view through its own camera and size, a
     CHECK(countPixels(second, 0, 255, 0, SMALL_WIDTH, SMALL_HEIGHT) == smallArea);
     CHECK(countPixels(clipped, 255, 0, 0) == total);
     CHECK(countPixels(cleared, 255, 0, 0) == total);
+}
+
+TEST_CASE("the stats record counts a known packet's draw commands, instances, triangles and lights, and the views that drew it", "[client][render][window][gpu]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    TechEngine::RenderStats prepared;
+    TechEngine::RenderStats drawn;
+    TechEngine::RenderStats noPacket;
+    const Mesh cube = makeInwardCube(ResourceId{});
+    const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
+    const ForwardRun run = runForward("Render stats test", [&](TechEngine::IRenderDevice&, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::RenderTargetHandle target) {
+        const std::vector<ResourceUploadRecord> records{
+            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
+            uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
+        };
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(records, FIRST_FRAME, finished);
+
+        FramePacket packet;
+        FrameView view;
+        fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
+        const TechEngine::PacketInstance greenCube = packet.instances[0];
+        TechEngine::PacketInstance defaultCube = greenCube;
+        defaultCube.materialCount = 0;
+        packet.instances = {greenCube, greenCube, defaultCube};
+        view.instanceWorlds = {Mat4(1.0f), Mat4(1.0f), Mat4(1.0f)};
+        packet.directionalLights.resize(1);
+        packet.pointLights.resize(2);
+        packet.spotLights.resize(1);
+
+        const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
+        renderer.prepare(view, copies);
+        prepared = renderer.getStats();
+        renderer.draw(view, copies, TechEngine::ViewDraw{target, full, &view.camera});
+        renderer.draw(view, copies, TechEngine::ViewDraw{target, full, nullptr});
+        renderer.draw(view, copies, TechEngine::ViewDraw{target, full, &view.camera});
+        drawn = renderer.getStats();
+
+        FrameView empty;
+        empty.clearColor = RED_CLEAR;
+        drawOnce(renderer, empty, copies, target, full);
+        noPacket = renderer.getStats();
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    const std::uint64_t cubeTriangles = cube.indices.size() / 3;
+    CHECK(prepared.drawCommands == 2);
+    CHECK(prepared.instances == 3);
+    CHECK(prepared.triangles == 3 * cubeTriangles);
+    CHECK(prepared.lights == 4);
+    CHECK(prepared.views == 0);
+    CHECK(drawn.views == 2);
+    CHECK(drawn.drawCommands == prepared.drawCommands);
+    CHECK(drawn.instances == prepared.instances);
+    CHECK(drawn.triangles == prepared.triangles);
+    CHECK(drawn.lights == prepared.lights);
+    CHECK(noPacket.views == 0);
+    CHECK(noPacket.drawCommands == 0);
+    CHECK(noPacket.instances == 0);
+    CHECK(noPacket.triangles == 0);
+    CHECK(noPacket.lights == 0);
 }
 
 // The grid fades out over a fraction of the far plane, so a near one would fade it before the camera's height.

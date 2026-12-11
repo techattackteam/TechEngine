@@ -143,16 +143,16 @@ namespace TechEngine {
     }
 
     std::error_code GeometryBuffers::createBlockBuffers(GeometryBlock& block) {
-        const std::error_code positionError = m_device->createBuffer(BufferDescription{static_cast<std::size_t>(block.capacity.vertices) * 12, BufferUsage::Dynamic, {}}, block.positionsBuffer);
+        const std::error_code positionError = m_device->createBuffer(BufferDescription{static_cast<std::size_t>(block.capacity.vertices) * 12, BufferUsage::Dynamic, {}, "Geometry positions"}, block.positionsBuffer);
         if (positionError) {
             return positionError;
         }
-        const std::error_code attributesError = m_device->createBuffer(BufferDescription{static_cast<std::size_t>(block.capacity.vertices) * 36, BufferUsage::Dynamic, {}}, block.attributesBuffer);
+        const std::error_code attributesError = m_device->createBuffer(BufferDescription{static_cast<std::size_t>(block.capacity.vertices) * 36, BufferUsage::Dynamic, {}, "Geometry attributes"}, block.attributesBuffer);
         if (attributesError) {
             destroyBlockBuffers(block);
             return attributesError;
         }
-        const std::error_code indicesError = m_device->createBuffer(BufferDescription{static_cast<std::size_t>(block.capacity.indices) * 4, BufferUsage::Dynamic, {}}, block.indexBuffer);
+        const std::error_code indicesError = m_device->createBuffer(BufferDescription{static_cast<std::size_t>(block.capacity.indices) * 4, BufferUsage::Dynamic, {}, "Geometry indices"}, block.indexBuffer);
         if (indicesError) {
             destroyBlockBuffers(block);
             return indicesError;

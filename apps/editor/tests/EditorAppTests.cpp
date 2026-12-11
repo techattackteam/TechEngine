@@ -35,6 +35,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <atomic>
@@ -68,6 +69,7 @@ namespace {
         }
 
         using TechEngine::EditorApp::canRun;
+        using TechEngine::EditorApp::mainThreadUpdate;
         using TechEngine::EditorApp::pollRuntime;
         using TechEngine::EditorApp::publishEdits;
         using TechEngine::EditorApp::runProject;
@@ -76,6 +78,7 @@ namespace {
         using TechEngine::EditorApp::simulationTicks;
         using TechEngine::EditorApp::takeSnapshot;
         using TechEngine::EditorApp::waitForImports;
+        using TechEngine::EditorApp::wakeMainThread;
 
         void advanceFrame(double deltaTime) {
             m_simulationThread.advance(deltaTime, [this](const TechEngine::SimulationContext& frame) {
@@ -992,6 +995,28 @@ TEST_CASE("editor updates through a rate sample and shuts down its client", "[ed
 
     editor.shutdown();
     CHECK(editor.shouldClose());
+    editor.shutdown();
+}
+
+TEST_CASE("each main update builds one ImGui frame of the editor's panels", "[editor][window][imgui][gpu][os]") {
+    ScratchDirectory scratch{"editorMainUpdate"};
+    writeProjectLayout(scratch);
+    EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+    editor.bootstrap();
+    REQUIRE(ImGui::GetCurrentContext() != nullptr);
+    const int before = ImGui::GetFrameCount();
+
+    editor.wakeMainThread();
+    editor.mainThreadUpdate();
+    const int afterFirst = ImGui::GetFrameCount();
+    editor.wakeMainThread();
+    editor.mainThreadUpdate();
+    const int afterSecond = ImGui::GetFrameCount();
+
+    CHECK(afterFirst == before + 1);
+    CHECK(afterSecond == before + 2);
+    CHECK(ImGui::FindWindowByName("Renderer") != nullptr);
+    CHECK_FALSE(editor.shouldClose());
     editor.shutdown();
 }
 

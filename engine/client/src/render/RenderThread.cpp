@@ -186,6 +186,7 @@ namespace TechEngine {
                     metrics.sampledAt = completed;
                     rate.advance(metrics.frameInterval, 1);
                     metrics.framesPerSecond = rate.rate();
+                    metrics.stats = m_renderer.getStats();
                     previousFrame = completed;
                     const std::lock_guard lock{m_timingMutex};
                     m_timing = metrics;

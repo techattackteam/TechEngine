@@ -1,5 +1,7 @@
 #pragma once
 
+#include <TechEngine/core/TimingMetrics.hpp>
+
 #include <ui/ShortcutList.hpp>
 #include <ui/TransformSpace.hpp>
 #include <ui/panels/AssetBrowserPanel.hpp>
@@ -28,6 +30,7 @@ namespace TechEngine {
         ShortcutList m_shortcuts;
         TransformSpace m_transformSpace = TransformSpace::Local;
         ViewMode m_sceneViewMode = ViewMode::Lit;
+        RenderTiming m_renderTiming;
         HierarchyPanel m_hierarchy;
         InspectorPanel m_inspector;
         SceneViewPanel m_sceneView;
@@ -36,6 +39,7 @@ namespace TechEngine {
         AssetBrowserPanel m_assetBrowser;
         RendererPanel m_renderer;
         bool m_sceneViewDrawn = false;
+        bool m_rendererDrawn = false;
 
     public:
         PanelsManager(EditorCommands& commands, ConsoleHistory& consoleHistory, std::function<void()> exportProject, std::function<void()> runProject);
@@ -44,12 +48,15 @@ namespace TechEngine {
         void registerSettings();
 
         // Fills `views` with one request per view panel, hidden or not.
-        void draw(const EditorSnapshot& snapshot, bool canRun, std::vector<ViewRequest>& views);
+        void draw(const EditorSnapshot& snapshot, const RenderTiming& renderTiming, bool canRun, std::vector<ViewRequest>& views);
 
         // Both are false while the scene view is hidden, so a hidden panel never keeps the cursor locked.
         bool wantsCursorLocked() const;
 
         bool isSceneCameraMoving() const;
+
+        // False while the Renderer panel does not show its stats.
+        bool getRenderStatsRefresh(double& seconds) const;
 
     private:
         void drawMainMenuBar(bool canRun);

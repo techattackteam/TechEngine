@@ -95,6 +95,7 @@ namespace TechEngine {
         description.size = m_records.size() * sizeof(GpuMaterial);
         description.usage = BufferUsage::Dynamic;
         description.initialData = std::as_bytes(std::span{m_records});
+        description.debugName = "Materials";
         BufferHandle buffer;
         const std::error_code createError = m_device->createBuffer(description, buffer);
         if (createError) {

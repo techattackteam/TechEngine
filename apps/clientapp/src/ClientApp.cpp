@@ -5,7 +5,6 @@
 #include <TechEngine/clientapp/ClientApp.hpp>
 #include <TechEngine/core/renderer/RendererSettings.hpp>
 
-#include <cstdint>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -49,8 +48,11 @@ namespace TechEngine {
     }
 
     void ClientApp::setTitle(std::string title) {
+        if (title == m_title) {
+            return;
+        }
         m_title = std::move(title);
-        applyTitle();
+        m_client.setTitle(m_title);
     }
 
     void ClientApp::setViews(const std::span<const ViewRequest> views) {
@@ -105,22 +107,29 @@ namespace TechEngine {
         if (stopRequested()) {
             return;
         }
+        const double waitTimeout = std::exchange(m_waitTimeout, 0.0);
         if (m_pollNextUpdate) {
             m_pollNextUpdate = false;
             TE_PROFILER_SCOPE("Main.PollEvents");
             m_client.pollEvents();
+        } else if (waitTimeout > 0.0) {
+            TE_PROFILER_SCOPE("Main.WaitEvents");
+            m_client.waitEvents(waitTimeout);
         } else {
             TE_PROFILER_SCOPE("Main.WaitEvents");
             m_client.waitEvents();
         }
-        applyTitle();
         if (m_client.failed()) {
             requestStop();
         }
     }
 
-    void ClientApp::requestMainFrame() {
-        m_pollNextUpdate = true;
+    void ClientApp::requestMainFrame(const double withinSeconds) {
+        if (withinSeconds <= 0.0) {
+            m_pollNextUpdate = true;
+        } else {
+            m_waitTimeout = withinSeconds;
+        }
     }
 
     void ClientApp::wakeMainThread() {
@@ -152,16 +161,5 @@ namespace TechEngine {
     void ClientApp::collectFinishedUploads() {
         m_client.takeFinishedUploads(m_finishedUploads);
         m_resources.finishUploads(m_finishedUploads);
-    }
-
-    void ClientApp::applyTitle() {
-        const auto metrics = timingMetrics();
-        const auto fps = static_cast<std::uint64_t>(metrics.renderingActive ? metrics.render.framesPerSecond : 0.0);
-        const auto tps = static_cast<std::uint64_t>(metrics.simulation.ticksPerSecond);
-        std::string title = m_title + " | FPS: " + std::to_string(fps) + " | TPS: " + std::to_string(tps);
-        if (title != m_appliedTitle) {
-            m_client.setTitle(title);
-            m_appliedTitle = std::move(title);
-        }
     }
 }

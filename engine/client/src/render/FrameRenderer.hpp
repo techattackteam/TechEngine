@@ -2,6 +2,7 @@
 
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/client/render/RenderView.hpp>
+#include <TechEngine/core/TimingMetrics.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 
 #include <render/DrawList.hpp>
@@ -27,6 +28,7 @@ namespace TechEngine {
     struct FrameStreamBuffer {
         BufferHandle buffer;
         std::size_t capacity = 0;
+        std::string_view debugName{};
     };
 
     struct ForwardPrograms {
@@ -53,18 +55,19 @@ namespace TechEngine {
         IRenderDevice* m_device = nullptr;
         ForwardPrograms m_forwardPrograms;
         DrawList m_drawList;
-        FrameStreamBuffer m_frameUniforms;
-        FrameStreamBuffer m_instanceWorlds;
-        FrameStreamBuffer m_drawInstances;
-        FrameStreamBuffer m_commands;
+        FrameStreamBuffer m_frameUniforms{{}, 0, "Frame uniforms"};
+        FrameStreamBuffer m_instanceWorlds{{}, 0, "Instance worlds"};
+        FrameStreamBuffer m_drawInstances{{}, 0, "Draw instances"};
+        FrameStreamBuffer m_commands{{}, 0, "Draw commands"};
         ProgramHandle m_shapeProgram;
         PipelineHandle m_shapePipeline;
         Visualizers m_visualizers;
-        FrameStreamBuffer m_shapeStream;
+        FrameStreamBuffer m_shapeStream{{}, 0, "Shape vertices"};
         ProgramHandle m_gridProgram;
         PipelineHandle m_gridPipeline;
         bool m_prepared = false;
         std::uint64_t m_shaderGeneration = 0;
+        RenderStats m_stats;
 
     public:
         FrameRenderer() = default;
@@ -83,6 +86,9 @@ namespace TechEngine {
         void prepare(const FrameView& frame, const GpuCopies& copies);
 
         void draw(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view);
+
+        // Filled by prepare and the draws after it.
+        const RenderStats& getStats() const;
 
         void shutdown();
 

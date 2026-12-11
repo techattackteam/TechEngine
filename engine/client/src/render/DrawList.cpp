@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <tuple>
 
 namespace TechEngine {
@@ -52,6 +53,14 @@ namespace TechEngine {
 
     const std::vector<DrawBatch>& DrawList::getBatches() const {
         return m_batches;
+    }
+
+    std::uint64_t DrawList::getTriangleCount() const {
+        std::uint64_t triangles = 0;
+        for (const IndexedIndirectCommand& command: m_commands) {
+            triangles += static_cast<std::uint64_t>(command.indexCount / 3) * command.instanceCount;
+        }
+        return triangles;
     }
 
     DrawBucket DrawList::selectBucket(const MaterialAlphaMode alphaMode, const bool doubleSided, const bool mirrored) {
