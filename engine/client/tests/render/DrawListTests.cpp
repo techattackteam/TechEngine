@@ -137,6 +137,26 @@ TEST_CASE("a cleared list keeps nothing from the frame before, and an empty buil
     CHECK(list.getBatches().empty());
 }
 
+TEST_CASE("the triangle count covers every instance of every command, and a rebuild or a clear starts it again", "[client][render][draw]") {
+    DrawList list;
+    list.add(itemOf(0, 5));
+    list.add(itemOf(1, 5));
+    DrawItem single = itemOf(2, 6, 36);
+    single.indexCount = 3;
+    list.add(single);
+
+    list.build();
+    const std::uint64_t built = list.getTriangleCount();
+    list.build();
+    const std::uint64_t rebuilt = list.getTriangleCount();
+    list.clear();
+    const std::uint64_t cleared = list.getTriangleCount();
+
+    CHECK(built == 2 * 12 + 1);
+    CHECK(rebuilt == built);
+    CHECK(cleared == 0);
+}
+
 TEST_CASE("a single-sided material on a mirrored world takes its bucket's twin, and a double-sided one ignores the mirror", "[client][render][draw]") {
     CHECK(DrawList::selectBucket(MaterialAlphaMode::Opaque, false, false) == DrawBucket::Opaque);
     CHECK(DrawList::selectBucket(MaterialAlphaMode::Opaque, false, true) == DrawBucket::OpaqueMirrored);

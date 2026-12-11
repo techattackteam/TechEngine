@@ -13,8 +13,11 @@
 #include <cstdint>
 #include <limits>
 #include <string>
+#include <string_view>
 
 namespace TechEngine {
+    static constexpr std::string_view UNNAMED_PASS = "Render pass";
+
     GlRenderDevice::~GlRenderDevice() {
         TE_CHECK(getLiveObjectCount() == 0, "RenderDevice was not shutdown before destruction");
     }
@@ -27,6 +30,9 @@ namespace TechEngine {
         unsigned int id = 0;
         glCreateBuffers(1, &id);
         glNamedBufferStorage(id, description.size, description.initialData.data(), description.usage == BufferUsage::Dynamic ? GL_DYNAMIC_STORAGE_BIT : 0);
+        if (!description.debugName.empty()) {
+            glObjectLabel(GL_BUFFER, id, static_cast<GLsizei>(description.debugName.size()), description.debugName.data());
+        }
         out = m_buffers.create(GpuBuffer{id, description.size, description.usage});
         return {};
     }
@@ -445,6 +451,8 @@ namespace TechEngine {
             }
         }
 
+        const std::string_view groupName = description.debugName.empty() ? UNNAMED_PASS : description.debugName;
+        glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, 0, static_cast<GLsizei>(groupName.size()), groupName.data());
         glBindFramebuffer(GL_FRAMEBUFFER, renderTarget != nullptr ? renderTarget->framebuffer : 0);
         glViewport(0, 0, extent.width, extent.height);
         glEnable(GL_SCISSOR_TEST);
@@ -472,6 +480,7 @@ namespace TechEngine {
         glDisable(GL_SCISSOR_TEST);
         // Code outside the device, such as ImGui's backend, draws into whatever is bound and never binds the window itself.
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glPopDebugGroup();
         m_inPass = false;
     }
 #pragma endregion

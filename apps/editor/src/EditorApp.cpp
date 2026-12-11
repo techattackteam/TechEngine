@@ -395,7 +395,9 @@ namespace TechEngine {
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
         ImGuizmo::BeginFrame();
-        m_panels.draw(m_snapshot, canRun(), m_viewRequests);
+        RenderTiming timing;
+        renderTiming(timing);
+        m_panels.draw(m_snapshot, timing, canRun(), m_viewRequests);
         setCursorLocked(m_panels.wantsCursorLocked());
         setViews(m_viewRequests);
         drawClosePrompt();

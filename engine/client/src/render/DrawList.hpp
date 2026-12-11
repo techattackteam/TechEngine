@@ -80,6 +80,9 @@ namespace TechEngine {
         // One per bucket and block that has commands, bucket first, so a second block's opaque draws never follow the first block's blended ones.
         const std::vector<DrawBatch>& getBatches() const;
 
+        // Over every instance of every command.
+        std::uint64_t getTriangleCount() const;
+
         static DrawBucket selectBucket(MaterialAlphaMode alphaMode, bool doubleSided, bool mirrored);
 
         static bool isMirrored(const Mat4& world);

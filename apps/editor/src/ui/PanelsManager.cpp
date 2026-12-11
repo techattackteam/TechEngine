@@ -16,7 +16,7 @@ namespace TechEngine {
 
     PanelsManager::PanelsManager(EditorCommands& commands, ConsoleHistory& consoleHistory, std::function<void()> exportProject, std::function<void()> runProject)
         : m_commands(&commands), m_exportProject(std::move(exportProject)), m_runProject(std::move(runProject)), m_hierarchy(commands), m_inspector(commands, m_transformSpace), m_sceneView(commands, m_transformSpace, m_sceneViewMode), m_console(consoleHistory),
-          m_assetBrowser(commands), m_renderer(m_sceneViewMode) {
+          m_assetBrowser(commands), m_renderer(m_sceneViewMode, m_renderTiming) {
         m_shortcuts.add(SAVE_CHORD, ShortcutScope::Global, [this](const EditorSnapshot&) {
             m_commands->save();
         });
@@ -26,7 +26,8 @@ namespace TechEngine {
         m_assetBrowser.registerSettings();
     }
 
-    void PanelsManager::draw(const EditorSnapshot& snapshot, const bool canRun, std::vector<ViewRequest>& views) {
+    void PanelsManager::draw(const EditorSnapshot& snapshot, const RenderTiming& renderTiming, const bool canRun, std::vector<ViewRequest>& views) {
+        m_renderTiming = renderTiming;
         // The menu bar takes its height from the viewport's work area, which the dockspace then fills.
         drawMainMenuBar(canRun);
         m_shortcuts.run(snapshot);

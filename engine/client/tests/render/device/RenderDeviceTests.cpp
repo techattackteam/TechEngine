@@ -25,6 +25,7 @@
 #include <cstring>
 #include <latch>
 #include <span>
+#include <string>
 #include <system_error>
 #include <thread>
 #include <type_traits>
@@ -339,6 +340,77 @@ TEST_CASE("A shader that fails to compile or link returns its own error and crea
     CHECK(afterFailures == 0);
     CHECK(recoveredError == std::error_code{});
     CHECK(afterRecovery == 1);
+    CHECK(error == GL_NO_ERROR);
+}
+
+static std::string labelOfStorageBinding(const std::uint32_t binding) {
+    int buffer = 0;
+    glGetIntegeri_v(GL_SHADER_STORAGE_BUFFER_BINDING, binding, &buffer);
+    std::array<char, 64> text{};
+    int length = 0;
+    glGetObjectLabel(GL_BUFFER, static_cast<unsigned int>(buffer), static_cast<int>(text.size()), &length, text.data());
+    return std::string(text.data(), static_cast<std::size_t>(length));
+}
+
+TEST_CASE("A buffer's debug name becomes its GL label, and each pass opens one debug group that its end closes", "[client][render][window][gpu]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+    TechEngine::Window window;
+    REQUIRE(window.open(320, 240, "Device debug names test") == std::error_code{});
+
+    constexpr std::uint32_t BINDING = 3;
+    std::error_code setupError;
+    std::string namedLabel;
+    std::string unnamedLabel;
+    int depthBefore = -1;
+    int depthInNamedPass = -1;
+    int depthInUnnamedPass = -1;
+    int depthAfter = -1;
+    unsigned int error = GL_NO_ERROR;
+    const bool loaded = runOnContext(window, [&] {
+        TechEngine::GlRenderDevice device;
+        DeviceTriangleScene scene;
+        scene.create(device, WHITE_FRAGMENT_SOURCE);
+        setupError = scene.error;
+        TechEngine::BufferHandle named;
+        if (!setupError) {
+            TechEngine::BufferDescription description;
+            description.size = 64;
+            description.usage = TechEngine::BufferUsage::Dynamic;
+            description.debugName = "Named buffer";
+            setupError = device.createBuffer(description, named);
+        }
+        if (!setupError) {
+            device.bindStorageBuffer(BINDING, named, 0, 64);
+            namedLabel = labelOfStorageBinding(BINDING);
+            device.bindStorageBuffer(BINDING, scene.vertices, 0, sizeof(TRIANGLE_VERTICES));
+            unnamedLabel = labelOfStorageBinding(BINDING);
+
+            TechEngine::RenderPassDescription pass;
+            pass.target = scene.target;
+            pass.extent = TechEngine::RenderExtent{TARGET_SIZE, TARGET_SIZE};
+            pass.debugName = "Named pass";
+            glGetIntegerv(GL_DEBUG_GROUP_STACK_DEPTH, &depthBefore);
+            device.beginRenderPass(pass);
+            glGetIntegerv(GL_DEBUG_GROUP_STACK_DEPTH, &depthInNamedPass);
+            device.endRenderPass();
+            pass.debugName = {};
+            device.beginRenderPass(pass);
+            glGetIntegerv(GL_DEBUG_GROUP_STACK_DEPTH, &depthInUnnamedPass);
+            device.endRenderPass();
+            glGetIntegerv(GL_DEBUG_GROUP_STACK_DEPTH, &depthAfter);
+        }
+        device.shutdown();
+        error = glGetError();
+    });
+
+    REQUIRE(loaded);
+    REQUIRE(setupError == std::error_code{});
+    CHECK(namedLabel == "Named buffer");
+    CHECK(unnamedLabel.empty());
+    CHECK(depthInNamedPass == depthBefore + 1);
+    CHECK(depthInUnnamedPass == depthBefore + 1);
+    CHECK(depthAfter == depthBefore);
     CHECK(error == GL_NO_ERROR);
 }
 
