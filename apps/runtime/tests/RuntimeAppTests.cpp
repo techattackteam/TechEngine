@@ -40,6 +40,7 @@
 
 #include <RuntimeApp.hpp>
 
+#include <GLFW/glfw3.h>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -381,7 +382,11 @@ namespace {
     class RuntimeClientProbe final : public TechEngine::RuntimeApp {
     public:
         using TechEngine::RuntimeApp::init;
+        using TechEngine::RuntimeApp::mainThreadUpdate;
+        using TechEngine::RuntimeApp::nativeWindow;
+        using TechEngine::RuntimeApp::requestMainFrame;
         using TechEngine::RuntimeApp::RuntimeApp;
+        using TechEngine::RuntimeApp::setTitle;
         using TechEngine::RuntimeApp::shouldClose;
         using TechEngine::RuntimeApp::shutdown;
         using TechEngine::RuntimeApp::startClient;
@@ -562,6 +567,43 @@ TEST_CASE("runtime init starts the client, and a second start throws without sto
 
     runtime.shutdown();
     CHECK(runtime.shouldClose());
+}
+
+TEST_CASE("setTitle names the window with the title alone, and setting the same title again keeps it", "[runtime][window][gpu][os]") {
+    const ScratchDirectory scratch{"runtimeSetsTitle"};
+    RuntimeClientProbe runtime{scratch.root()};
+    runtime.init();
+    REQUIRE_FALSE(runtime.shouldClose());
+
+    runtime.setTitle("Renamed");
+    const std::string renamed = glfwGetWindowTitle(runtime.nativeWindow());
+    runtime.mainThreadUpdate();
+    runtime.setTitle("Renamed");
+    const std::string afterUpdate = glfwGetWindowTitle(runtime.nativeWindow());
+
+    CHECK(renamed == "Renamed");
+    CHECK(afterUpdate == "Renamed");
+    runtime.shutdown();
+}
+
+TEST_CASE("a main update with a requested time returns once it passes, with no event, and a plain request polls", "[runtime][window][gpu][os]") {
+    const ScratchDirectory scratch{"runtimeTimedMainUpdate"};
+    RuntimeClientProbe runtime{scratch.root()};
+    runtime.init();
+    REQUIRE_FALSE(runtime.shouldClose());
+
+    runtime.requestMainFrame();
+    runtime.mainThreadUpdate();
+    const auto started = std::chrono::steady_clock::now();
+    runtime.requestMainFrame(0.05);
+    runtime.mainThreadUpdate();
+    const auto waited = std::chrono::steady_clock::now() - started;
+    runtime.requestMainFrame();
+    runtime.mainThreadUpdate();
+
+    CHECK(waited < std::chrono::seconds{5});
+    CHECK_FALSE(runtime.shouldClose());
+    runtime.shutdown();
 }
 
 TEST_CASE("runtime configures no systems and no event types of its own", "[runtime]") {
