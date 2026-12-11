@@ -56,6 +56,7 @@ namespace TechEngine {
     static constexpr std::string_view TRIANGLE_MESH_PATH = "project://assets/client/Triangle.temesh";
     static constexpr std::string_view LAYOUT_FOLDER = "project://editorSettings";
     static constexpr std::string_view LAYOUT_PATH = "project://editorSettings/layout.ini";
+    static constexpr double RENDER_STATS_REFRESH_SECONDS = 0.25;
 
     EditorApp::EditorApp(std::filesystem::path projectRoot, std::filesystem::path engineRoot, std::filesystem::path exportFolder, std::filesystem::path runtimePath)
         : ClientApp(Role::Client, std::string(EDITOR_TITLE)), m_projectRoot(std::move(projectRoot)), m_engineRoot(std::move(engineRoot)), m_exportFolder(std::move(exportFolder)), m_runtimePath(std::move(runtimePath)), m_source(m_files, m_assets),
@@ -411,6 +412,9 @@ namespace TechEngine {
         const bool holdingItem = ImGui::IsAnyItemActive() && ImGui::IsMouseDown(ImGuiMouseButton_Left);
         if (hadInput || inputLeft || holdingItem || m_panels.isSceneCameraMoving()) {
             requestMainFrame();
+        }
+        if (m_panels.isShowingRenderStats()) {
+            requestMainFrameWithin(RENDER_STATS_REFRESH_SECONDS);
         }
     }
 

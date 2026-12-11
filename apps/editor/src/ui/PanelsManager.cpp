@@ -39,7 +39,7 @@ namespace TechEngine {
         const bool gameViewVisible = m_gameView.draw(snapshot);
         m_console.draw(snapshot);
         m_assetBrowser.draw(snapshot);
-        m_renderer.draw(snapshot);
+        m_rendererDrawn = m_renderer.draw(snapshot);
         views.clear();
         views.push_back(m_sceneView.describe(snapshot, m_sceneViewDrawn));
         views.push_back(m_gameView.describe(snapshot, gameViewVisible));
@@ -51,6 +51,10 @@ namespace TechEngine {
 
     bool PanelsManager::isSceneCameraMoving() const {
         return m_sceneViewDrawn && m_sceneView.isCameraMoving();
+    }
+
+    bool PanelsManager::isShowingRenderStats() const {
+        return m_rendererDrawn && m_renderer.isShowingStats();
     }
 
     void PanelsManager::drawMainMenuBar(const bool canRun) {

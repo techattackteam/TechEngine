@@ -11,9 +11,13 @@ namespace TechEngine {
     private:
         ViewMode* m_sceneViewMode = nullptr;
         const RenderTiming* m_renderTiming = nullptr;
+        bool m_showingStats = false;
 
     public:
         RendererPanel(ViewMode& sceneViewMode, const RenderTiming& renderTiming);
+
+        // As of the last frame the panel was drawn.
+        bool isShowingStats() const;
 
     protected:
         void onDraw(const EditorSnapshot& snapshot) override;
@@ -21,6 +25,6 @@ namespace TechEngine {
     private:
         void drawDebugSection();
 
-        void drawStats() const;
+        void drawStats();
     };
 }

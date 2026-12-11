@@ -19,9 +19,9 @@ namespace TechEngine {
     private:
         Client m_client;
         std::string m_title;
-        std::string m_appliedTitle;
         // Main thread only.
         bool m_pollNextUpdate = false;
+        double m_waitTimeout = 0.0;
         // Simulation thread only.
         std::uint64_t m_packetSequence = 0;
         bool m_warnedNoCamera = false;
@@ -66,6 +66,9 @@ namespace TechEngine {
         // Main thread only. Another thread wakes main through wakeMainThread().
         void requestMainFrame();
 
+        // Main thread only. The next update waits at most this long for an event, then runs anyway.
+        void requestMainFrameWithin(double seconds);
+
         void wakeMainThread() override;
 
         bool renderTiming(RenderTiming& out) const override;
@@ -75,8 +78,6 @@ namespace TechEngine {
         bool shouldClose() const override;
 
     private:
-        void applyTitle();
-
         void exchangeUploads();
 
         void collectFinishedUploads();

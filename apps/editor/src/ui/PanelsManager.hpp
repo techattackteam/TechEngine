@@ -39,6 +39,7 @@ namespace TechEngine {
         AssetBrowserPanel m_assetBrowser;
         RendererPanel m_renderer;
         bool m_sceneViewDrawn = false;
+        bool m_rendererDrawn = false;
 
     public:
         PanelsManager(EditorCommands& commands, ConsoleHistory& consoleHistory, std::function<void()> exportProject, std::function<void()> runProject);
@@ -53,6 +54,8 @@ namespace TechEngine {
         bool wantsCursorLocked() const;
 
         bool isSceneCameraMoving() const;
+
+        bool isShowingRenderStats() const;
 
     private:
         void drawMainMenuBar(bool canRun);

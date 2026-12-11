@@ -8,11 +8,16 @@ namespace TechEngine {
     RendererPanel::RendererPanel(ViewMode& sceneViewMode, const RenderTiming& renderTiming) : Panel("Renderer"), m_sceneViewMode(&sceneViewMode), m_renderTiming(&renderTiming) {
     }
 
+    bool RendererPanel::isShowingStats() const {
+        return m_showingStats;
+    }
+
     void RendererPanel::onDraw(const EditorSnapshot& snapshot) {
         drawDebugSection();
     }
 
     void RendererPanel::drawDebugSection() {
+        m_showingStats = false;
         if (!ImGui::CollapsingHeader("Debug", ImGuiTreeNodeFlags_DefaultOpen)) {
             return;
         }
@@ -23,7 +28,8 @@ namespace TechEngine {
         drawStats();
     }
 
-    void RendererPanel::drawStats() const {
+    void RendererPanel::drawStats() {
+        m_showingStats = true;
         const RenderStats& stats = m_renderTiming->stats;
         ImGui::SeparatorText("Stats");
         ImGui::Text("%.0f FPS, %.2f ms a frame", m_renderTiming->framesPerSecond, m_renderTiming->frameInterval * 1000.0);
