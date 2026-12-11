@@ -129,7 +129,11 @@ namespace TechEngine {
     }
 
     void ClientApp::requestMainFrameWithin(const double seconds) {
-        m_waitTimeout = seconds;
+        if (seconds <= 0.0) {
+            m_pollNextUpdate = true;
+        } else {
+            m_waitTimeout = seconds;
+        }
     }
 
     void ClientApp::wakeMainThread() {

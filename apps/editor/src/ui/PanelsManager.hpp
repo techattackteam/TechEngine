@@ -55,7 +55,8 @@ namespace TechEngine {
 
         bool isSceneCameraMoving() const;
 
-        bool isShowingRenderStats() const;
+        // False while the Renderer panel does not show its stats.
+        bool getRenderStatsRefresh(double& seconds) const;
 
     private:
         void drawMainMenuBar(bool canRun);

@@ -53,8 +53,8 @@ namespace TechEngine {
         return m_sceneViewDrawn && m_sceneView.isCameraMoving();
     }
 
-    bool PanelsManager::isShowingRenderStats() const {
-        return m_rendererDrawn && m_renderer.isShowingStats();
+    bool PanelsManager::getRenderStatsRefresh(double& seconds) const {
+        return m_rendererDrawn && m_renderer.getStatsRefresh(seconds);
     }
 
     void PanelsManager::drawMainMenuBar(const bool canRun) {
