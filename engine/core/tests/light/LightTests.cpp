@@ -3,6 +3,7 @@
 #include <TechEngine/core/light/PointLight.hpp>
 #include <TechEngine/core/light/SpotLight.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
+#include <TechEngine/core/scene/ComponentFlag.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
@@ -20,6 +21,7 @@
 #include <system_error>
 #include <vector>
 
+using TechEngine::ComponentFlag;
 using TechEngine::ComponentRegistry;
 using TechEngine::DirectionalLight;
 using TechEngine::Entity;
@@ -68,11 +70,97 @@ TEST_CASE("a scene saves and loads every DirectionalLight field", "[core][light]
     DirectionalLight saved;
     saved.color = Vec3(1.0f, 0.9f, 0.75f);
     saved.illuminance = 100000.0f;
+    saved.angularDiameter = 1.5f;
+    saved.sun = false;
 
     const DirectionalLight light = saveAndLoad(saved);
 
     CHECK(light.color == saved.color);
     CHECK(light.illuminance == saved.illuminance);
+    CHECK(light.angularDiameter == saved.angularDiameter);
+    CHECK(light.sun == saved.sun);
+}
+
+TEST_CASE("a new DirectionalLight is a sun with the real sun's angular diameter", "[core][light]") {
+    const DirectionalLight light;
+
+    CHECK(light.sun);
+    CHECK(light.angularDiameter == 0.53f);
+}
+
+static Entity createChild(Scene& scene, const Entity parent) {
+    const Entity child = scene.createEntity();
+    const bool parented = scene.setParent(child, parent, scene.getChildren(parent).size());
+    REQUIRE(parented);
+    return child;
+}
+
+static void addDirectionalLight(Scene& scene, const Entity entity, const bool sun) {
+    DirectionalLight light;
+    light.sun = sun;
+    scene.addComponent<DirectionalLight>(entity, light);
+}
+
+TEST_CASE("the sun is the first entity in hierarchy order whose DirectionalLight has sun set", "[core][light]") {
+    ComponentRegistry registry;
+    Scene scene(registerLightComponents<DirectionalLight>(registry));
+    const Entity first = scene.createEntity();
+    const Entity second = scene.createEntity();
+    const Entity notSun = createChild(scene, first);
+    const Entity deep = createChild(scene, createChild(scene, first));
+    const Entity laterSibling = createChild(scene, first);
+    addDirectionalLight(scene, notSun, false);
+    addDirectionalLight(scene, laterSibling, true);
+    addDirectionalLight(scene, second, true);
+
+    SECTION("a later child of the first root wins over the second root") {
+        Entity sun;
+        CHECK(ComponentFlag::findFirst(scene, &DirectionalLight::sun, sun));
+        CHECK(sun == laterSibling);
+        CHECK(ComponentFlag::count(scene, &DirectionalLight::sun) == 2);
+    }
+
+    SECTION("a light deeper in an earlier subtree wins over a later sibling of its ancestor") {
+        addDirectionalLight(scene, deep, true);
+
+        Entity sun;
+        CHECK(ComponentFlag::findFirst(scene, &DirectionalLight::sun, sun));
+        CHECK(sun == deep);
+        CHECK(ComponentFlag::count(scene, &DirectionalLight::sun) == 3);
+    }
+
+    SECTION("the only light with sun set wins wherever it sits") {
+        scene.getComponent<DirectionalLight>(laterSibling).sun = false;
+
+        Entity sun;
+        CHECK(ComponentFlag::findFirst(scene, &DirectionalLight::sun, sun));
+        CHECK(sun == second);
+        CHECK(ComponentFlag::count(scene, &DirectionalLight::sun) == 1);
+    }
+}
+
+TEST_CASE("a scene whose directional lights all have sun cleared has no sun, and the out entity is left as it was", "[core][light]") {
+    ComponentRegistry registry;
+    Scene scene(registerLightComponents<DirectionalLight>(registry));
+    const Entity lit = scene.createEntity();
+    addDirectionalLight(scene, lit, false);
+    addDirectionalLight(scene, scene.createEntity(), false);
+
+    Entity sun = lit;
+    CHECK_FALSE(ComponentFlag::findFirst(scene, &DirectionalLight::sun, sun));
+    CHECK(sun == lit);
+    CHECK(ComponentFlag::count(scene, &DirectionalLight::sun) == 0);
+}
+
+TEST_CASE("a scene whose registry has no DirectionalLight type has no sun", "[core][light]") {
+    ComponentRegistry registry;
+    TechEngineTests::registerBuiltInSceneComponents(registry);
+    Scene scene(registry);
+    scene.createEntity();
+
+    Entity sun;
+    CHECK_FALSE(ComponentFlag::findFirst(scene, &DirectionalLight::sun, sun));
+    CHECK(ComponentFlag::count(scene, &DirectionalLight::sun) == 0);
 }
 
 TEST_CASE("a scene saves and loads every PointLight field", "[core][light][scene]") {

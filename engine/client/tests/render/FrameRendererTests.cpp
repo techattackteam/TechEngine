@@ -2,6 +2,7 @@
 #include <TechEngine/client/render/FramePacket.hpp>
 #include <TechEngine/client/render/RenderView.hpp>
 #include <TechEngine/core/TimingMetrics.hpp>
+#include <TechEngine/core/light/DirectionalLight.hpp>
 #include <TechEngine/core/light/PointLight.hpp>
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
@@ -40,6 +41,8 @@
 #include <fstream>
 #include <initializer_list>
 #include <ios>
+#include <numbers>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -112,18 +115,22 @@ static constexpr ResourceId MESH_ID{0x6001};
 static constexpr ResourceId GREEN_ID{0x6002};
 static constexpr ResourceId DISCARDED_CUTOUT_ID{0x6003};
 static constexpr ResourceId KEPT_CUTOUT_ID{0x6004};
+static constexpr ResourceSlotId UNLIT_GREEN_SLOT{5, 0};
+static constexpr ResourceId UNLIT_GREEN_ID{0x6005};
 
 static constexpr ResourceSlotId SETTINGS_SLOT{20, 0};
 static constexpr ResourceSlotId FORWARD_SHADER_SLOT{21, 0};
 static constexpr ResourceSlotId SHAPE_SHADER_SLOT{22, 0};
 static constexpr ResourceSlotId GRID_SHADER_SLOT{23, 0};
 static constexpr ResourceSlotId FINAL_SHADER_SLOT{24, 0};
+static constexpr ResourceSlotId DFG_SHADER_SLOT{25, 0};
 static constexpr ResourceId SETTINGS_ID{0x6101};
 
 static constexpr const char* FORWARD_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Forward.teshader";
 static constexpr const char* SHAPE_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Shape.teshader";
 static constexpr const char* GRID_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Grid.teshader";
 static constexpr const char* FINAL_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Final.teshader";
+static constexpr const char* DFG_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Dfg.teshader";
 
 static constexpr std::uint64_t VIEW_TOKEN = TechEngine::VIEW_TEXTURE_TOKEN_BIT | 1;
 static constexpr std::uint64_t SECOND_VIEW_TOKEN = TechEngine::VIEW_TEXTURE_TOKEN_BIT | 2;
@@ -219,6 +226,7 @@ struct RendererShaders {
     Shader shape;
     Shader grid;
     Shader finalPass;
+    Shader dfg;
     RendererSettings settings;
 };
 
@@ -227,16 +235,18 @@ static bool readRendererShaders(RendererShaders& out) {
     const bool shapeRead = readEngineShader(SHAPE_SHADER_PATH, out.shape);
     const bool gridRead = readEngineShader(GRID_SHADER_PATH, out.grid);
     const bool finalRead = readEngineShader(FINAL_SHADER_PATH, out.finalPass);
+    const bool dfgRead = readEngineShader(DFG_SHADER_PATH, out.dfg);
     out.settings.id = SETTINGS_ID;
     out.settings.forwardShader = TechEngine::AssetRef<Shader>{out.forward.id, {}};
     out.settings.shapeShader = TechEngine::AssetRef<Shader>{out.shape.id, {}};
     out.settings.gridShader = TechEngine::AssetRef<Shader>{out.grid.id, {}};
     out.settings.finalShader = TechEngine::AssetRef<Shader>{out.finalPass.id, {}};
-    return forwardRead && shapeRead && gridRead && finalRead;
+    out.settings.dfgShader = TechEngine::AssetRef<Shader>{out.dfg.id, {}};
+    return forwardRead && shapeRead && gridRead && finalRead && dfgRead;
 }
 
 static ResourceUploadRecord settingsUpload(const RendererShaders& shaders, const std::uint64_t token) {
-    return uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &shaders.settings, token, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT});
+    return uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &shaders.settings, token, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT, DFG_SHADER_SLOT});
 }
 
 static ResourceUploadRecord shaderUpload(const ResourceSlotId slot, const Shader& shader, const std::uint64_t token) {
@@ -320,7 +330,7 @@ static ForwardRun runForward(const char* title, Body&& body, const bool uploadSh
     ForwardRun run;
     RendererShaders shaders;
     run.shadersRead = !uploadShaders || readRendererShaders(shaders);
-    INFO("The engine's shaders are read from " << FORWARD_SHADER_PATH << ", " << SHAPE_SHADER_PATH << ", " << GRID_SHADER_PATH << " and " << FINAL_SHADER_PATH);
+    INFO("The engine's shaders are read from " << FORWARD_SHADER_PATH << ", " << SHAPE_SHADER_PATH << ", " << GRID_SHADER_PATH << ", " << FINAL_SHADER_PATH << " and " << DFG_SHADER_PATH);
     REQUIRE(run.shadersRead);
     REQUIRE(window.open(320, 240, title) == std::error_code{});
     run.loaded = runOnContext(window, [&] {
@@ -342,6 +352,7 @@ static ForwardRun runForward(const char* title, Body&& body, const bool uploadSh
                     shaderUpload(SHAPE_SHADER_SLOT, shaders.shape, FIRST_SHADER_TOKEN + 2),
                     shaderUpload(GRID_SHADER_SLOT, shaders.grid, FIRST_SHADER_TOKEN + 3),
                     shaderUpload(FINAL_SHADER_SLOT, shaders.finalPass, FIRST_SHADER_TOKEN + 4),
+                    shaderUpload(DFG_SHADER_SLOT, shaders.dfg, FIRST_SHADER_TOKEN + 5),
                 };
                 std::vector<TechEngine::FinishedUpload> finished;
                 copies.apply(records, FIRST_FRAME, finished);
@@ -1148,19 +1159,136 @@ TEST_CASE("the exposure is 1 / 1.2 at EV100 0, halves with each step, and is 1 /
     CHECK(TechEngine::FrameRenderer::getExposure(-1.0f) == Catch::Approx(2.0 / 1.2));
 }
 
-TEST_CASE("a view in Unlit draws the base colour, a view in Lit scales it by the camera's exposure before the tonemap, and a view that names no mode draws Lit", "[client][render][window][gpu][viewmodes]") {
+static void addSun(FramePacket& packet, const Mat4& world, const float illuminance) {
+    TechEngine::DirectionalLight light;
+    light.illuminance = illuminance;
+    packet.directionalLights.push_back(TechEngine::PacketLight<TechEngine::DirectionalLight>{.world = world, .light = light});
+    packet.hasSun = true;
+    packet.sun = static_cast<std::uint32_t>(packet.directionalLights.size() - 1);
+}
+
+TEST_CASE("a view in Unlit draws the base colour, a view in Lit lights a lit material only through the sun and draws an unlit material's base colour times the exposure, and a view that names no mode draws Lit", "[client][render][window][gpu][viewmodes]") {
     const TechEngineTests::WindowTerminateGuard scope;
     REQUIRE(TechEngine::Window::initialize() == std::error_code{});
 
     Image unnamed{};
-    Image lit{};
+    Image litWithoutSun{};
     Image unlit{};
+    Image unlitMaterialInLit{};
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
+    Material unlitGreen = makeMaterial(UNLIT_GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
+    unlitGreen.shadingModel = TechEngine::MaterialShadingModel::Unlit;
     const ForwardRun run = runForward("Lit and unlit view mode test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         const std::vector<ResourceUploadRecord> records{
             uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
             uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
+            uploadOf(UNLIT_GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, UNLIT_GREEN_ID, &unlitGreen, 3),
+        };
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(records, FIRST_FRAME, finished);
+
+        const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
+        const float halfExposure = std::log2(1.0f / (1.2f * 0.5f));
+        FramePacket packet;
+        FrameView view;
+        fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
+        view.camera.settings.exposure = halfExposure;
+        renderer.prepare(view, copies);
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera});
+        device.readTexture(color, unnamed);
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Lit});
+        device.readTexture(color, litWithoutSun);
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Unlit});
+        device.readTexture(color, unlit);
+
+        FramePacket sunPacket;
+        FrameView sunView;
+        fillFrame(sunPacket, sunView, Mat4(1.0f), {materialHandle(UNLIT_GREEN_SLOT)}, true);
+        addSun(sunPacket, Mat4(1.0f), 100000.0f);
+        sunView.camera.settings.exposure = halfExposure;
+        renderer.prepare(sunView, copies);
+        renderer.draw(sunView, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &sunView.camera, .viewMode = TechEngine::ViewMode::Lit});
+        device.readTexture(color, unlitMaterialInLit);
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
+    CHECK(countPixels(unlit, 0, 255, 0) == total);
+    CHECK(countPixels(litWithoutSun, 0, 0, 0) == total);
+    const bool unnamedIsLit = unnamed == litWithoutSun;
+    CHECK(unnamedIsLit);
+    // PBR Neutral leaves a colour whose brightest channel is under 0.76 as it is, so a half green stays half green.
+    const std::array<unsigned char, 4> centre = pixelAt(unlitMaterialInLit, IMAGE_SIZE / 2, IMAGE_SIZE / 2);
+    CHECK(centre[0] == 0);
+    CHECK(isNear(centre[1], srgbByte(0.5f)));
+    CHECK(centre[2] == 0);
+}
+
+TEST_CASE("the sun lights a face it shines on head-on more than one it grazes, and leaves a face it shines on from behind black", "[client][render][window][gpu][lit]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    Image headOn{};
+    Image grazing{};
+    Image behind{};
+    const Mesh cube = makeInwardCube(ResourceId{});
+    Material matte = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
+    matte.metallicFactor = 0.0f;
+    matte.roughnessFactor = 1.0f;
+    const ForwardRun run = runForward("Sun direction test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+        const std::vector<ResourceUploadRecord> records{
+            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
+            uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &matte, 2),
+        };
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(records, FIRST_FRAME, finished);
+
+        const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
+        // The camera looks down -Z at the face whose normal is +Z, and a sun with no turn shines down -Z onto it.
+        const auto drawUnder = [&](const float yawDegrees, Image& out) {
+            FramePacket packet;
+            FrameView view;
+            fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
+            addSun(packet, glm::rotate(Mat4(1.0f), glm::radians(yawDegrees), Vec3{0.0f, 1.0f, 0.0f}), std::numbers::pi_v<float>);
+            view.camera.settings.exposure = std::log2(1.0f / 1.2f);
+            renderer.prepare(view, copies);
+            renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Lit});
+            device.readTexture(color, out);
+        };
+        drawUnder(0.0f, headOn);
+        drawUnder(75.0f, grazing);
+        drawUnder(180.0f, behind);
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    const std::array<unsigned char, 4> headOnCentre = pixelAt(headOn, IMAGE_SIZE / 2, IMAGE_SIZE / 2);
+    const std::array<unsigned char, 4> grazingCentre = pixelAt(grazing, IMAGE_SIZE / 2, IMAGE_SIZE / 2);
+    const std::array<unsigned char, 4> behindCentre = pixelAt(behind, IMAGE_SIZE / 2, IMAGE_SIZE / 2);
+    CHECK(headOnCentre[1] > grazingCentre[1]);
+    CHECK(grazingCentre[1] > 0);
+    const bool behindIsBlack = behindCentre == std::array<unsigned char, 4>{0, 0, 0, 255};
+    CHECK(behindIsBlack);
+}
+
+TEST_CASE("a mirror metal reflecting a bright sun head-on writes the half-float maximum into the image, and no pixel holds infinity", "[client][render][window][gpu][lit]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    static constexpr float HALF_FLOAT_MAX = 65504.0f;
+    std::vector<float> image(static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE * 4);
+    const Mesh cube = makeInwardCube(ResourceId{});
+    Material mirror = makeMaterial(GREEN_ID, Vec4{1.0f, 1.0f, 1.0f, 1.0f});
+    mirror.metallicFactor = 1.0f;
+    mirror.roughnessFactor = 0.0f;
+    const ForwardRun run = runForward("Half-float clamp test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget& target) {
+        const std::vector<ResourceUploadRecord> records{
+            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
+            uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &mirror, 2),
         };
         std::vector<TechEngine::FinishedUpload> finished;
         copies.apply(records, FIRST_FRAME, finished);
@@ -1169,28 +1297,142 @@ TEST_CASE("a view in Unlit draws the base colour, a view in Lit scales it by the
         FramePacket packet;
         FrameView view;
         fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
-        view.camera.settings.exposure = std::log2(1.0f / (1.2f * 0.5f));
+        addSun(packet, Mat4(1.0f), 150000.0f);
         renderer.prepare(view, copies);
-        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera});
-        device.readTexture(color, unnamed);
         renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Lit});
-        device.readTexture(color, lit);
-        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Unlit});
-        device.readTexture(color, unlit);
+        device.readTexture(target.hdrColor, std::as_writable_bytes(std::span{image}));
     });
 
     REQUIRE(run.loaded);
     REQUIRE(run.initialized);
     CHECK(run.error == GL_NO_ERROR);
-    const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
-    CHECK(countPixels(unlit, 0, 255, 0) == total);
-    // PBR Neutral leaves a colour whose brightest channel is under 0.76 as it is, so a half green stays half green.
-    const std::array<unsigned char, 4> centre = pixelAt(lit, IMAGE_SIZE / 2, IMAGE_SIZE / 2);
-    CHECK(centre[0] == 0);
-    CHECK(isNear(centre[1], srgbByte(0.5f)));
-    CHECK(centre[2] == 0);
-    const bool unnamedIsLit = unnamed == lit;
-    CHECK(unnamedIsLit);
+    std::size_t overflowing = 0;
+    for (const float value: image) {
+        if (!std::isfinite(value) || value > HALF_FLOAT_MAX) {
+            overflowing++;
+        }
+    }
+    CHECK(overflowing == 0);
+    const std::size_t centre = (static_cast<std::size_t>(IMAGE_SIZE / 2) * IMAGE_SIZE + IMAGE_SIZE / 2) * 4;
+    CHECK(image[centre] == HALF_FLOAT_MAX);
+}
+
+static constexpr int DFG_TABLE_SIZE = 128;
+// The table is a Monte Carlo estimate stored in half floats, so it matches the integral to within its sampling noise.
+static constexpr double DFG_TOLERANCE = 0.02;
+
+struct DfgTexel {
+    double scale = 0.0;
+    double bias = 0.0;
+    double diffuse = 0.0;
+};
+
+static double ggxDistribution(const double NoH, const double alpha) {
+    const double alpha2 = alpha * alpha;
+    const double denominator = NoH * NoH * (alpha2 - 1.0) + 1.0;
+    return alpha2 / (std::numbers::pi * denominator * denominator);
+}
+
+static double smithVisibility(const double NoV, const double NoL, const double alpha) {
+    const double alpha2 = alpha * alpha;
+    const double viewTerm = NoL * std::sqrt(NoV * NoV * (1.0 - alpha2) + alpha2);
+    const double lightTerm = NoV * std::sqrt(NoL * NoL * (1.0 - alpha2) + alpha2);
+    return 0.5 / (viewTerm + lightTerm);
+}
+
+static double chanGloss(const double alpha) {
+    return std::clamp(std::log2(2.0 / (alpha * alpha) - 1.0) / 18.0, 0.0, 1.0);
+}
+
+static double chanDiffuse(const double NoV, const double NoL, const double NoH, const double LoH, const double gloss) {
+    const double rough = LoH + std::pow(1.0 - LoH, 5.0);
+    const double smooth = std::lerp(1.0, 0.25, std::pow(1.0 - NoL, 5.0)) * std::lerp(1.0, 0.25, std::pow(1.0 - NoV, 5.0));
+    const double blend = std::clamp(2.2 * gloss - 0.5, 0.0, 1.0);
+    const double retroScale = 34.5 * gloss * gloss - 59.0 * gloss + 24.5;
+    const double retroFalloff = std::max(73.2 * gloss - 21.2, 8.9);
+    return std::lerp(rough, smooth, blend) + retroScale * std::exp2(-retroFalloff * std::sqrt(NoH)) * LoH;
+}
+
+// A plain grid over the hemisphere, not importance sampling, so a mistake shared with the shader's estimator cannot pass.
+static DfgTexel integrateDfg(const double NoV, const double roughness) {
+    constexpr int THETA_STEPS = 1024;
+    constexpr int PHI_STEPS = 256;
+    const double alpha = roughness * roughness;
+    const double gloss = chanGloss(alpha);
+    const glm::dvec3 view{std::sqrt(1.0 - NoV * NoV), 0.0, NoV};
+    const double thetaStep = std::numbers::pi / 2.0 / THETA_STEPS;
+    const double phiStep = 2.0 * std::numbers::pi / PHI_STEPS;
+    DfgTexel texel;
+    for (int t = 0; t < THETA_STEPS; t++) {
+        const double theta = (t + 0.5) * thetaStep;
+        const double solidAngle = std::sin(theta) * thetaStep * phiStep;
+        for (int p = 0; p < PHI_STEPS; p++) {
+            const double phi = (p + 0.5) * phiStep;
+            const glm::dvec3 direction{std::sin(theta) * std::cos(phi), std::sin(theta) * std::sin(phi), std::cos(theta)};
+
+            // The specular, with direction as the half vector, around which the lobe is centred.
+            const double VoH = glm::dot(view, direction);
+            const glm::dvec3 reflected = 2.0 * VoH * direction - view;
+            if (VoH > 0.0 && reflected.z > 0.0) {
+                const double reflectedNoL = reflected.z;
+                const double fresnel = std::pow(1.0 - VoH, 5.0);
+                // A half vector's solid angle maps to 4 VoH times as much solid angle of the light direction.
+                const double weight = ggxDistribution(direction.z, alpha) * smithVisibility(NoV, reflectedNoL, alpha) * reflectedNoL * 4.0 * VoH * solidAngle;
+                texel.scale += weight * (1.0 - fresnel);
+                texel.bias += weight * fresnel;
+            }
+
+            // The diffuse, with direction as the light.
+            const double NoL = direction.z;
+            const glm::dvec3 halfVector = glm::normalize(direction + view);
+            texel.diffuse += chanDiffuse(NoV, NoL, halfVector.z, glm::dot(direction, halfVector), gloss) * NoL * solidAngle / std::numbers::pi;
+        }
+    }
+    return texel;
+}
+
+TEST_CASE("the DFG table holds the specular's scale and bias and Chan's diffuse, each matching a grid integral over the hemisphere", "[client][render][window][gpu][dfg]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    std::vector<float> table(static_cast<std::size_t>(DFG_TABLE_SIZE) * DFG_TABLE_SIZE * 4);
+    bool tableMade = false;
+    const ForwardRun run = runForward("DFG table test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget&) {
+        renderer.prepare(FrameView{}, copies);
+        const TechEngine::TextureHandle dfg = renderer.getDfgTable();
+        tableMade = dfg.valid();
+        if (tableMade) {
+            device.readTexture(dfg, std::as_writable_bytes(std::span{table}));
+        }
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    REQUIRE(tableMade);
+
+    std::size_t outsideOne = 0;
+    for (std::size_t texel = 0; texel < table.size(); texel += 4) {
+        const float ess = table[texel] + table[texel + 1];
+        if (!(ess > 0.0f && ess <= 1.0f + static_cast<float>(DFG_TOLERANCE))) {
+            outsideOne++;
+        }
+    }
+    CHECK(outsideOne == 0);
+
+    // A texel's value belongs to its centre.
+    for (const int row: {38, 76, 127}) {
+        for (const int column: {31, 63, 115}) {
+            const double NoV = (column + 0.5) / DFG_TABLE_SIZE;
+            const double roughness = (row + 0.5) / DFG_TABLE_SIZE;
+            const DfgTexel expected = integrateDfg(NoV, roughness);
+            const std::size_t at = (static_cast<std::size_t>(row) * DFG_TABLE_SIZE + static_cast<std::size_t>(column)) * 4;
+            INFO("NoV " << NoV << ", roughness " << roughness);
+            CHECK(table[at] == Catch::Approx(expected.scale).margin(DFG_TOLERANCE));
+            CHECK(table[at + 1] == Catch::Approx(expected.bias).margin(DFG_TOLERANCE));
+            CHECK(table[at + 2] == Catch::Approx(expected.diffuse).margin(DFG_TOLERANCE));
+        }
+    }
 }
 
 TEST_CASE("a view in Wireframe draws only its triangles' edges over the clear colour, and the next Unlit view fills them again", "[client][render][window][gpu][viewmodes]") {
@@ -1369,7 +1611,8 @@ TEST_CASE("the final pass writes a Lit view through the settings' tonemap or the
             renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Unlit, .overridesTonemap = true, .tonemap = TechEngine::Tonemap::Reinhard});
             device.readTexture(color, unlit);
 
-            copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &changed.settings, 4, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT})}, FIRST_FRAME + 1, finished);
+            copies.apply(
+                std::vector<ResourceUploadRecord>{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &changed.settings, 4, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT, DFG_SHADER_SLOT})}, FIRST_FRAME + 1, finished);
             renderer.prepare(view, copies);
             drawLit(false, TechEngine::Tonemap::Reinhard, fromChangedSettings);
         },

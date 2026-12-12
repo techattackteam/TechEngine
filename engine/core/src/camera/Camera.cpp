@@ -1,5 +1,6 @@
 #include <TechEngine/base/diagnostics/Log.hpp>
 #include <TechEngine/core/camera/Camera.hpp>
+#include <TechEngine/core/scene/ComponentFlag.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -12,50 +13,14 @@ namespace TechEngine {
         return glm::perspective(glm::radians(verticalFieldOfView), aspect, nearPlane, farPlane);
     }
 
-    bool Camera::findMainCameraBelow(const Scene& scene, const Entity entity, Entity& camera) {
-        if (scene.hasComponent<Camera>(entity) && scene.getComponent<Camera>(entity).main) {
-            camera = entity;
-            return true;
-        }
-        for (const Entity child: scene.getChildren(entity)) {
-            if (findMainCameraBelow(scene, child, camera)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     bool Camera::findMainCamera(const Scene& scene, Entity& camera, bool& warnedNone) {
-        std::size_t mainCount = 0;
-        Entity firstFound;
-        if (scene.isRegistered(componentTypeId<Camera>())) {
-            auto query = scene.query<Write<>, Read<Camera>>();
-            query.each([&](const Entity entity, const Camera& candidate) {
-                if (!candidate.main) {
-                    return;
-                }
-                if (mainCount == 0) {
-                    firstFound = entity;
-                }
-                mainCount++;
-            });
-        }
-
-        if (mainCount == 0) {
+        const bool found = ComponentFlag::findFirst(scene, &Camera::main, camera);
+        if (!found) {
             if (!warnedNone) {
                 TE_LOGGER_WARN("No entity has a Camera with main set");
                 warnedNone = true;
             }
             return false;
-        }
-
-        camera = firstFound;
-        if (mainCount > 1) {
-            for (const Entity root: scene.getRoots()) {
-                if (findMainCameraBelow(scene, root, camera)) {
-                    break;
-                }
-            }
         }
         warnedNone = false;
         return true;
@@ -79,16 +44,6 @@ namespace TechEngine {
     }
 
     std::size_t Camera::countMainCameras(const Scene& scene) {
-        if (!scene.isRegistered(componentTypeId<Camera>())) {
-            return 0;
-        }
-        std::size_t count = 0;
-        auto query = scene.query<Write<>, Read<Camera>>();
-        query.each([&](const Entity, const Camera& camera) {
-            if (camera.main) {
-                count++;
-            }
-        });
-        return count;
+        return ComponentFlag::count(scene, &Camera::main);
     }
 }

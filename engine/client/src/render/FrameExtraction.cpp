@@ -5,6 +5,7 @@
 #include <TechEngine/core/light/PointLight.hpp>
 #include <TechEngine/core/light/SpotLight.hpp>
 #include <TechEngine/core/mesh/MeshRenderer.hpp>
+#include <TechEngine/core/scene/ComponentFlag.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 #include <TechEngine/core/scene/components/Transform.hpp>
 
@@ -68,10 +69,17 @@ namespace TechEngine {
         }
     }
 
+    void FrameExtraction::extractSun(const Scene& scene, FramePacket& out) {
+        out.hasSun = false;
+        out.sun = 0;
+        // TODO(S13-T4): ComponentFlag::findFirst on DirectionalLight::sun, then the index of that entity in out.directionalLights.
+    }
+
     void FrameExtraction::extractFramePacket(const Scene& scene, bool& warnedNoCamera, FramePacket& out) {
         extractInstances(scene, out);
         extractCameras(scene, warnedNoCamera, out);
         extractLights(scene, out.directionalLights);
+        extractSun(scene, out);
         extractLights(scene, out.pointLights);
         extractLights(scene, out.spotLights);
     }

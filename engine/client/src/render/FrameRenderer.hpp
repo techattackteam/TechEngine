@@ -73,6 +73,10 @@ namespace TechEngine {
         ProgramHandle m_finalProgram;
         PipelineHandle m_finalPipeline;
         FrameStreamBuffer m_finalUniforms{{}, 0, "Final uniforms"};
+        ProgramHandle m_dfgProgram;
+        PipelineHandle m_dfgPipeline;
+        TextureHandle m_dfgTable;
+        RenderTargetHandle m_dfgTarget;
         Tonemap m_settingsTonemap = Tonemap::PbrNeutral;
         bool m_prepared = false;
         std::uint64_t m_shaderGeneration = 0;
@@ -99,6 +103,9 @@ namespace TechEngine {
         // Filled by prepare and the draws after it.
         const RenderStats& getStats() const;
 
+        // Null until the DFG shader has arrived and its pass has run.
+        TextureHandle getDfgTable() const;
+
         void shutdown();
 
         static float getExposure(float ev100);
@@ -123,7 +130,7 @@ namespace TechEngine {
 
         void drawForward(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view);
 
-        std::error_code writeViewUniforms(const PacketCamera& camera, const ViewDraw& view);
+        std::error_code writeViewUniforms(const FrameView& frame, const PacketCamera& camera, const ViewDraw& view);
 
         // Only inside a forward pass whose view uniforms are bound.
         void drawScene(const FrameView& frame, const GpuCopies& copies, ViewMode mode);
@@ -134,6 +141,9 @@ namespace TechEngine {
 
         // Writes the view's HDR image to its display texture, or to the window for the window's target.
         void drawFinal(const FrameView& frame, const ViewDraw& view);
+
+        // Outside any render pass. Creates the table on its first run and redraws it on each later one.
+        void renderDfgTable();
 
         // For a pass with one program and one pipeline. A failure logs and keeps the pass's previous program and pipeline, or
         // leaves neither when there were none, and the other passes keep theirs.
@@ -147,7 +157,7 @@ namespace TechEngine {
 
         static PipelineDescription describeGridPipeline();
 
-        static PipelineDescription describeFinalPipeline();
+        static PipelineDescription describeFullscreenPipeline();
 
         static Mat4 getViewProjection(const PacketCamera& camera, const RenderExtent& extent);
     };

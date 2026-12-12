@@ -371,6 +371,76 @@ TEST_CASE("an entity holding two light kinds appears once in each kind's list", 
     CHECK(packet.spotLights.front().entity == both);
 }
 
+static void addDirectionalLight(Scene& scene, const Entity entity, const bool sun, const float illuminance) {
+    DirectionalLight light;
+    light.sun = sun;
+    light.illuminance = illuminance;
+    scene.addComponent<DirectionalLight>(entity, light);
+}
+
+TEST_CASE("a packet's sun indexes the first directional light in hierarchy order whose sun is set", "[client][extraction][light]") {
+    ComponentRegistry registry;
+    Scene scene(registerFrameComponents(registry));
+    const Entity first = scene.createEntity();
+    const Entity notSun = scene.createEntity();
+    const Entity laterRoot = scene.createEntity();
+    const Entity child = createChild(scene, first);
+    addDirectionalLight(scene, notSun, false, 5.0f);
+    addDirectionalLight(scene, laterRoot, true, 20.0f);
+    addDirectionalLight(scene, child, true, 100000.0f);
+
+    FramePacket packet;
+    bool warnedNoCamera = false;
+    TechEngine::FrameExtraction::extractFramePacket(scene, warnedNoCamera, packet);
+
+    REQUIRE(packet.directionalLights.size() == 3);
+    REQUIRE(packet.hasSun);
+    REQUIRE(packet.sun < packet.directionalLights.size());
+    const PacketLight<DirectionalLight>& sun = packet.directionalLights[packet.sun];
+    CHECK(sun.entity == child);
+    CHECK(sun.light.illuminance == 100000.0f);
+    CHECK(sun.world == scene.getComponent<Transform>(child).getWorldMatrix());
+}
+
+TEST_CASE("a scene with no directional light set as sun gives a packet with no sun, even when the packet had one", "[client][extraction][light]") {
+    ComponentRegistry registry;
+    Scene scene(registerFrameComponents(registry));
+    addDirectionalLight(scene, scene.createEntity(), false, 10.0f);
+    addDirectionalLight(scene, scene.createEntity(), false, 10.0f);
+
+    FramePacket packet;
+    packet.hasSun = true;
+    packet.sun = 5;
+    bool warnedNoCamera = false;
+    TechEngine::FrameExtraction::extractFramePacket(scene, warnedNoCamera, packet);
+
+    CHECK(packet.directionalLights.size() == 2);
+    CHECK_FALSE(packet.hasSun);
+    CHECK(packet.sun == 0);
+}
+
+TEST_CASE("extracting again moves the packet's sun when the flagged light changes", "[client][extraction][light]") {
+    ComponentRegistry registry;
+    Scene scene(registerFrameComponents(registry));
+    const Entity morning = scene.createEntity();
+    const Entity evening = scene.createEntity();
+    addDirectionalLight(scene, morning, true, 100000.0f);
+    addDirectionalLight(scene, evening, false, 400.0f);
+
+    FramePacket packet;
+    bool warnedNoCamera = false;
+    TechEngine::FrameExtraction::extractFramePacket(scene, warnedNoCamera, packet);
+    REQUIRE(packet.hasSun);
+    CHECK(packet.directionalLights[packet.sun].entity == morning);
+
+    scene.getComponent<DirectionalLight>(morning).sun = false;
+    scene.getComponent<DirectionalLight>(evening).sun = true;
+    TechEngine::FrameExtraction::extractFramePacket(scene, warnedNoCamera, packet);
+
+    REQUIRE(packet.hasSun);
+    CHECK(packet.directionalLights[packet.sun].entity == evening);
+}
+
 TEST_CASE("a scene whose registry has no camera or light types gives empty lists", "[client][extraction][light][camera]") {
     ComponentRegistry registry;
     Scene scene(registerSceneComponents(registry));
@@ -382,6 +452,7 @@ TEST_CASE("a scene whose registry has no camera or light types gives empty lists
     CHECK(packet.cameras.empty());
     CHECK_FALSE(packet.hasMainCamera);
     CHECK(packet.directionalLights.empty());
+    CHECK_FALSE(packet.hasSun);
     CHECK(packet.pointLights.empty());
     CHECK(packet.spotLights.empty());
 }

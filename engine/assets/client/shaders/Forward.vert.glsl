@@ -6,6 +6,7 @@ layout(location = 2) in vec4 inTangent;
 layout(location = 3) in vec2 inUv0;
 
 out vec2 uv0;
+out vec3 worldPosition;
 out vec3 worldNormal;
 out vec4 worldTangent;
 flat out uint materialRecord;
@@ -22,5 +23,7 @@ void main() {
         worldTangent = vec4(world3 * inTangent.xyz, inTangent.w);
     }
     materialRecord = drawInstance.y;
-    gl_Position = viewProjection * instanceWorlds[drawInstance.x] * vec4(inPosition, 1.0);
+    vec4 world = instanceWorlds[drawInstance.x] * vec4(inPosition, 1.0);
+    worldPosition = world.xyz;
+    gl_Position = viewProjection * world;
 }

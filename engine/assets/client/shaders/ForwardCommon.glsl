@@ -1,5 +1,6 @@
-// The binding numbers are also constants in engine/client/src/render/FrameRenderer.cpp, and the view modes are the
-// values of ViewMode in engine/client/include/TechEngine/client/render/RenderView.hpp; change both together.
+// The binding numbers and FrameUniforms' layout are also in engine/client/src/render/FrameRenderer.cpp, the view modes are
+// the values of ViewMode in engine/client/include/TechEngine/client/render/RenderView.hpp, and the shading models are the
+// values of MaterialShadingModel in engine/core/include/TechEngine/core/material/Material.hpp; change both together.
 
 const uint VIEW_MODE_LIT = 0u;
 const uint VIEW_MODE_UNLIT = 1u;
@@ -8,6 +9,9 @@ const uint VIEW_MODE_NORMALS = 3u;
 const uint VIEW_MODE_ROUGHNESS = 4u;
 const uint VIEW_MODE_METALLIC = 5u;
 const uint VIEW_MODE_OCCLUSION = 6u;
+
+const uint SHADING_MODEL_LIT = 0u;
+const uint SHADING_MODEL_UNLIT = 1u;
 
 struct GpuMaterial {
     vec4 baseColorFactor;
@@ -30,6 +34,12 @@ layout(std140, binding = 0) uniform FrameUniforms {
     float farPlane;
     uint viewMode;
     float exposure;
+    // Zero until the DFG pass has run, and a zero handle must not be sampled.
+    uvec2 dfgTable;
+    vec3 toSun;
+    uint hasSun;
+    vec3 sunIlluminance;
+    float sunAngularRadius;
 };
 
 layout(std430, binding = 0) readonly buffer Materials {

@@ -31,8 +31,13 @@ namespace TechEngine {
         // 3. block --- 16 bytes ---
         std::uint32_t viewMode = 0;
         float exposure = 1.0f;
-        std::uint32_t padding1 = 0;
-        std::uint32_t padding2 = 0;
+        std::uint64_t dfgTable = 0;
+        // 4. block --- 16 bytes ---
+        Vec3 toSun = Vec3(0.0f);
+        std::uint32_t hasSun = 0;
+        // 5. block --- 16 bytes ---
+        Vec3 sunIlluminance = Vec3(0.0f);
+        float sunAngularRadius = 0.0f;
     };
 
     struct FinalPassUniforms {
@@ -77,8 +82,10 @@ namespace TechEngine {
     // Two triangles, whose corners Grid.vert.glsl makes from gl_VertexID.
     static constexpr std::uint32_t GRID_VERTEX_COUNT = 6;
 
-    // One triangle that covers the view, whose corners Final.vert.glsl makes from gl_VertexID.
-    static constexpr std::uint32_t FINAL_VERTEX_COUNT = 3;
+    // One triangle that covers the target, whose corners Final.vert.glsl and Dfg.vert.glsl make from gl_VertexID.
+    static constexpr std::uint32_t FULLSCREEN_VERTEX_COUNT = 3;
+
+    static constexpr int DFG_TABLE_SIZE = 128;
 
     static constexpr const char* SHADER_PREAMBLE = "#version 460 core\n#extension GL_ARB_bindless_texture : require\n";
 
@@ -119,7 +126,12 @@ namespace TechEngine {
             }
             const GpuCopy* finalShader = copies.findCopy(settingsCopy->finalShader);
             if (finalShader != nullptr) {
-                buildPassProgram(finalShader->vertexShaderSource, finalShader->fragmentShaderSource, describeFinalPipeline(), "final", m_finalProgram, m_finalPipeline);
+                buildPassProgram(finalShader->vertexShaderSource, finalShader->fragmentShaderSource, describeFullscreenPipeline(), "final", m_finalProgram, m_finalPipeline);
+            }
+            const GpuCopy* dfgShader = copies.findCopy(settingsCopy->dfgShader);
+            if (dfgShader != nullptr) {
+                buildPassProgram(dfgShader->vertexShaderSource, dfgShader->fragmentShaderSource, describeFullscreenPipeline(), "DFG", m_dfgProgram, m_dfgPipeline);
+                renderDfgTable();
             }
             const GpuCopy* forwardShader = copies.findCopy(settingsCopy->forwardShader);
             if (forwardShader == nullptr) {
@@ -167,7 +179,7 @@ namespace TechEngine {
         const bool drawsShapes = view.drawShapes && m_shapePipeline.valid() && frame.packet != nullptr;
         const bool drawsGrid = view.drawGrid && m_gridPipeline.valid();
         if (view.camera != nullptr && (m_prepared || drawsShapes || drawsGrid)) {
-            const std::error_code uniformsError = writeViewUniforms(*view.camera, view);
+            const std::error_code uniformsError = writeViewUniforms(frame, *view.camera, view);
             if (uniformsError) {
                 TE_LOGGER_ERROR("A view was skipped because its uniforms were not written: {0}", uniformsError.message());
             } else {
@@ -185,13 +197,15 @@ namespace TechEngine {
         m_device->endRenderPass();
     }
 
-    std::error_code FrameRenderer::writeViewUniforms(const PacketCamera& camera, const ViewDraw& view) {
+    std::error_code FrameRenderer::writeViewUniforms(const FrameView& frame, const PacketCamera& camera, const ViewDraw& view) {
         ForwardFrameUniforms uniforms;
         uniforms.viewProjection = getViewProjection(camera, view.extent);
         uniforms.cameraPosition = Vec3(camera.world[3]);
         uniforms.farPlane = camera.settings.farPlane;
         uniforms.viewMode = static_cast<std::uint32_t>(view.viewMode);
         uniforms.exposure = view.viewMode == ViewMode::Lit ? getExposure(camera.settings.exposure) : 1.0F;
+        uniforms.dfgTable = m_dfgTable.valid() ? m_device->getBindlessHandle(m_dfgTable) : 0;
+        // TODO(S13-T4): from frame.packet's sun, when it has one: toSun from its world matrix (it shines along local -Z), lux times colour, and half its angular diameter in radians.
         const std::error_code writeError = writeStream(m_frameUniforms, std::as_bytes(std::span{&uniforms, 1}));
         if (writeError) {
             return writeError;
@@ -222,6 +236,10 @@ namespace TechEngine {
         return m_stats;
     }
 
+    TextureHandle FrameRenderer::getDfgTable() const {
+        return m_dfgTable;
+    }
+
     float FrameRenderer::getExposure(const float ev100) {
         return 1.0f / (1.2f * std::pow(2.0f, ev100));
     }
@@ -236,6 +254,15 @@ namespace TechEngine {
         destroyStream(m_drawInstances);
         destroyStream(m_instanceWorlds);
         destroyStream(m_frameUniforms);
+        if (m_dfgTarget.valid()) {
+            m_device->destroyRenderTarget(m_dfgTarget);
+            m_dfgTarget = {};
+        }
+        if (m_dfgTable.valid()) {
+            m_device->destroyTexture(m_dfgTable);
+            m_dfgTable = {};
+        }
+        destroyPassProgram(m_dfgProgram, m_dfgPipeline);
         destroyPassProgram(m_finalProgram, m_finalPipeline);
         destroyPassProgram(m_gridProgram, m_gridPipeline);
         destroyPassProgram(m_shapeProgram, m_shapePipeline);
@@ -445,10 +472,16 @@ namespace TechEngine {
             }
             m_device->bindUniformBuffer(FINAL_UNIFORM_BINDING, m_finalUniforms.buffer, 0, sizeof(FinalPassUniforms));
             m_device->bindPipeline(m_finalPipeline);
-            m_device->draw(FINAL_VERTEX_COUNT, 0);
+            m_device->draw(FULLSCREEN_VERTEX_COUNT, 0);
         }
 
         m_device->endRenderPass();
+    }
+
+    void FrameRenderer::renderDfgTable() {
+        TE_PROFILER_GPU_SITE(dfgZone, "DFG");
+        // TODO(S13-T4): on the first run, an Rgba16F texture of DFG_TABLE_SIZE squared, clamped and linearly filtered, its render target, and makeTextureResident.
+        // Then a pass on m_dfgTarget with dfgZone, which draws FULLSCREEN_VERTEX_COUNT vertices through m_dfgPipeline when it is valid.
     }
 
     void FrameRenderer::buildPassProgram(const std::string_view vertexSource, const std::string_view fragmentSource, PipelineDescription description, const char* pass, ProgramHandle& program, PipelineHandle& pipeline) {
@@ -523,7 +556,7 @@ namespace TechEngine {
         return description;
     }
 
-    PipelineDescription FrameRenderer::describeFinalPipeline() {
+    PipelineDescription FrameRenderer::describeFullscreenPipeline() {
         PipelineDescription description;
         description.topology = PrimitiveTopology::Triangles;
         description.cull = CullMode::None;

@@ -44,9 +44,6 @@ namespace TechEngine {
         static bool setMainCamera(Scene& scene, Entity camera, std::vector<Entity>& cleared);
 
         static std::size_t countMainCameras(const Scene& scene);
-
-    private:
-        static bool findMainCameraBelow(const Scene& scene, Entity entity, Entity& camera);
     };
 
 }
