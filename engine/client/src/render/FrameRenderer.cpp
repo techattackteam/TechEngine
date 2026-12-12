@@ -489,10 +489,12 @@ namespace TechEngine {
     PipelineDescription FrameRenderer::describePipeline(const DrawBucket bucket, const ProgramHandle forward, const ProgramHandle cutout, const ProgramHandle blended, const FillMode fill) {
         PipelineDescription description;
         description.vertexLayout = VertexLayout{GEOMETRY_ATTRIBUTES, GEOMETRY_BINDINGS};
-        const bool isCutout = bucket == DrawBucket::Cutout || bucket == DrawBucket::CutoutMirrored || bucket == DrawBucket::CutoutDoubleSided;
-        const bool isBlended = bucket == DrawBucket::Blended || bucket == DrawBucket::BlendedMirrored || bucket == DrawBucket::BlendedDoubleSided;
-        const bool isMirrored = bucket == DrawBucket::OpaqueMirrored || bucket == DrawBucket::CutoutMirrored || bucket == DrawBucket::BlendedMirrored;
-        const bool isDoubleSided = bucket == DrawBucket::OpaqueDoubleSided || bucket == DrawBucket::CutoutDoubleSided || bucket == DrawBucket::BlendedDoubleSided;
+        const bool isCutout = bucket == DrawBucket::Cutout || bucket == DrawBucket::CutoutMirrored || bucket == DrawBucket::CutoutDoubleSided || bucket == DrawBucket::CutoutDoubleSidedMirrored;
+        const bool isBlended = bucket == DrawBucket::Blended || bucket == DrawBucket::BlendedMirrored || bucket == DrawBucket::BlendedDoubleSided || bucket == DrawBucket::BlendedDoubleSidedMirrored;
+        const bool isMirrored = bucket == DrawBucket::OpaqueMirrored || bucket == DrawBucket::CutoutMirrored || bucket == DrawBucket::BlendedMirrored || bucket == DrawBucket::OpaqueDoubleSidedMirrored || bucket == DrawBucket::CutoutDoubleSidedMirrored ||
+                                bucket == DrawBucket::BlendedDoubleSidedMirrored;
+        const bool isDoubleSided = bucket == DrawBucket::OpaqueDoubleSided || bucket == DrawBucket::CutoutDoubleSided || bucket == DrawBucket::BlendedDoubleSided || bucket == DrawBucket::OpaqueDoubleSidedMirrored || bucket == DrawBucket::CutoutDoubleSidedMirrored ||
+                                   bucket == DrawBucket::BlendedDoubleSidedMirrored;
         description.program = isCutout ? cutout : (isBlended ? blended : forward);
         description.cull = isDoubleSided ? CullMode::None : CullMode::Back;
         description.frontFace = isMirrored ? FrontFace::Clockwise : FrontFace::CounterClockwise;

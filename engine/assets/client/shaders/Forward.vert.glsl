@@ -7,6 +7,7 @@ layout(location = 3) in vec2 inUv0;
 
 out vec2 uv0;
 out vec3 worldNormal;
+out vec4 worldTangent;
 flat out uint materialRecord;
 
 void main() {
@@ -15,6 +16,11 @@ void main() {
 
     mat3 world3 = mat3(instanceWorlds[drawInstance.x]);
     worldNormal = transpose(inverse(world3)) * inNormal;
+    if (determinant(world3) < 0.0) {
+        worldTangent = vec4(world3 * inTangent.xyz, -inTangent.w);
+    } else {
+        worldTangent = vec4(world3 * inTangent.xyz, inTangent.w);
+    }
     materialRecord = drawInstance.y;
     gl_Position = viewProjection * instanceWorlds[drawInstance.x] * vec4(inPosition, 1.0);
 }

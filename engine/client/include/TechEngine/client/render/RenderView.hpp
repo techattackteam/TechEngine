@@ -12,7 +12,7 @@ namespace TechEngine {
     enum class ViewCameraSource : std::uint8_t { MainCamera, Pose };
 
     // The forward shaders compare these values as numbers, in engine/assets/client/shaders/ForwardCommon.glsl; change both together.
-    enum class ViewMode : std::uint8_t { Lit, Unlit, Wireframe, Normals };
+    enum class ViewMode : std::uint8_t { Lit, Unlit, Wireframe, Normals, Roughness, Metallic, Occlusion };
 
     struct ViewRequest {
         // Carries VIEW_TEXTURE_TOKEN_BIT; main passes it to ImGui::Image as the view's texture.

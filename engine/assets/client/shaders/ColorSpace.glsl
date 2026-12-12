@@ -4,6 +4,12 @@ vec3 linearToSrgb(vec3 linear) {
     return mix(lower, upper, step(vec3(0.0031308), linear));
 }
 
+vec3 srgbToLinear(vec3 srgb) {
+    vec3 lower = srgb / 12.92;
+    vec3 upper = pow((srgb + 0.055) / 1.055, vec3(2.4));
+    return mix(lower, upper, step(vec3(0.04045), srgb));
+}
+
 vec3 tonemapPbrNeutral(vec3 color) {
     float startCompression = 0.76;
     float desaturation = 0.15;

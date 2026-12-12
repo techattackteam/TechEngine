@@ -110,6 +110,7 @@ TEST_CASE("batches run in bucket order before block order, so every blended draw
     list.add(itemOf(2, 1, 0, DrawBucket::CutoutDoubleSided, 0));
     list.add(itemOf(3, 1, 0, DrawBucket::OpaqueMirrored, 0));
     list.add(itemOf(4, 1, 0, DrawBucket::Opaque, 0));
+    list.add(itemOf(5, 1, 0, DrawBucket::BlendedDoubleSidedMirrored, 0));
 
     list.build();
 
@@ -119,8 +120,8 @@ TEST_CASE("batches run in bucket order before block order, so every blended draw
         buckets.push_back(batch.bucket);
         blocks.push_back(batch.block);
     }
-    CHECK(buckets == std::vector<DrawBucket>{DrawBucket::Opaque, DrawBucket::Opaque, DrawBucket::OpaqueMirrored, DrawBucket::CutoutDoubleSided, DrawBucket::Blended});
-    CHECK(blocks == std::vector<std::uint32_t>{0, 1, 0, 0, 0});
+    CHECK(buckets == std::vector<DrawBucket>{DrawBucket::Opaque, DrawBucket::Opaque, DrawBucket::OpaqueMirrored, DrawBucket::CutoutDoubleSided, DrawBucket::Blended, DrawBucket::BlendedDoubleSidedMirrored});
+    CHECK(blocks == std::vector<std::uint32_t>{0, 1, 0, 0, 0, 0});
 }
 
 TEST_CASE("a cleared list keeps nothing from the frame before, and an empty build has no batch", "[client][render][draw]") {
@@ -157,17 +158,19 @@ TEST_CASE("the triangle count covers every instance of every command, and a rebu
     CHECK(cleared == 0);
 }
 
-TEST_CASE("a single-sided material on a mirrored world takes its bucket's twin, and a double-sided one ignores the mirror", "[client][render][draw]") {
+TEST_CASE("a material on a mirrored world takes its bucket's mirrored twin, double-sided or not", "[client][render][draw]") {
     CHECK(DrawList::selectBucket(MaterialAlphaMode::Opaque, false, false) == DrawBucket::Opaque);
     CHECK(DrawList::selectBucket(MaterialAlphaMode::Opaque, false, true) == DrawBucket::OpaqueMirrored);
     CHECK(DrawList::selectBucket(MaterialAlphaMode::Opaque, true, false) == DrawBucket::OpaqueDoubleSided);
-    CHECK(DrawList::selectBucket(MaterialAlphaMode::Opaque, true, true) == DrawBucket::OpaqueDoubleSided);
+    CHECK(DrawList::selectBucket(MaterialAlphaMode::Opaque, true, true) == DrawBucket::OpaqueDoubleSidedMirrored);
     CHECK(DrawList::selectBucket(MaterialAlphaMode::Cutout, false, false) == DrawBucket::Cutout);
     CHECK(DrawList::selectBucket(MaterialAlphaMode::Cutout, false, true) == DrawBucket::CutoutMirrored);
-    CHECK(DrawList::selectBucket(MaterialAlphaMode::Cutout, true, true) == DrawBucket::CutoutDoubleSided);
+    CHECK(DrawList::selectBucket(MaterialAlphaMode::Cutout, true, false) == DrawBucket::CutoutDoubleSided);
+    CHECK(DrawList::selectBucket(MaterialAlphaMode::Cutout, true, true) == DrawBucket::CutoutDoubleSidedMirrored);
     CHECK(DrawList::selectBucket(MaterialAlphaMode::Blended, false, false) == DrawBucket::Blended);
     CHECK(DrawList::selectBucket(MaterialAlphaMode::Blended, false, true) == DrawBucket::BlendedMirrored);
-    CHECK(DrawList::selectBucket(MaterialAlphaMode::Blended, true, true) == DrawBucket::BlendedDoubleSided);
+    CHECK(DrawList::selectBucket(MaterialAlphaMode::Blended, true, false) == DrawBucket::BlendedDoubleSided);
+    CHECK(DrawList::selectBucket(MaterialAlphaMode::Blended, true, true) == DrawBucket::BlendedDoubleSidedMirrored);
 }
 
 TEST_CASE("a world with one or three negative scales is mirrored, and a rotation, a translation or two negative scales are not", "[client][render][draw]") {
