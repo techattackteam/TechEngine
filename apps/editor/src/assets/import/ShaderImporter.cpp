@@ -37,11 +37,12 @@ namespace TechEngine {
     };
 
     // A RendererSettings shader field with no row here is written null.
-    static constexpr std::array<RendererShaderField, 4> RENDERER_SHADER_FIELDS{{
+    static constexpr std::array<RendererShaderField, 5> RENDERER_SHADER_FIELDS{{
         {"Forward", &RendererSettings::forwardShader},
         {"Shape", &RendererSettings::shapeShader},
         {"Grid", &RendererSettings::gridShader},
         {"Final", &RendererSettings::finalShader},
+        {"Dfg", &RendererSettings::dfgShader},
     }};
 
     ShaderImporter::ShaderImporter(FileAccess& files, std::function<ResourceId()> generateId) : m_files(&files), m_generateId(std::move(generateId)) {

@@ -284,6 +284,7 @@ namespace TechEngine {
         copy.shapeShader = {};
         copy.gridShader = {};
         copy.finalShader = {};
+        copy.dfgShader = {};
         copy.tonemap = settings.tonemap;
         std::size_t dependency = 0;
         const auto takeSlot = [&](const AssetRef<Shader>& shader, ResourceSlotId& out) {
@@ -301,6 +302,7 @@ namespace TechEngine {
         takeSlot(settings.shapeShader, copy.shapeShader);
         takeSlot(settings.gridShader, copy.gridShader);
         takeSlot(settings.finalShader, copy.finalShader);
+        takeSlot(settings.dfgShader, copy.dfgShader);
         m_shaderGeneration++;
     }
 

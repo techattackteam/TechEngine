@@ -5,9 +5,11 @@
 #include <TechEngine/core/light/PointLight.hpp>
 #include <TechEngine/core/light/SpotLight.hpp>
 #include <TechEngine/core/mesh/MeshRenderer.hpp>
+#include <TechEngine/core/scene/ComponentFlag.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 #include <TechEngine/core/scene/components/Transform.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -68,10 +70,28 @@ namespace TechEngine {
         }
     }
 
+    void FrameExtraction::extractSun(const Scene& scene, FramePacket& out) {
+        out.hasSun = false;
+        out.sunIndex = 0;
+        Entity sunEntity;
+        const bool found = ComponentFlag::findFirst(scene, &DirectionalLight::sun, sunEntity);
+        if (!found) {
+            return;
+        }
+        for (std::size_t i = 0; i < out.directionalLights.size(); i++) {
+            if (out.directionalLights[i].entity == sunEntity) {
+                out.hasSun = true;
+                out.sunIndex = static_cast<std::uint32_t>(i);
+                return;
+            }
+        }
+    }
+
     void FrameExtraction::extractFramePacket(const Scene& scene, bool& warnedNoCamera, FramePacket& out) {
         extractInstances(scene, out);
         extractCameras(scene, warnedNoCamera, out);
         extractLights(scene, out.directionalLights);
+        extractSun(scene, out);
         extractLights(scene, out.pointLights);
         extractLights(scene, out.spotLights);
     }

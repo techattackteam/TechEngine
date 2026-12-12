@@ -78,6 +78,7 @@ techengine_module(core
           include/TechEngine/core/resources/ResourceUploadRecord.hpp
           include/TechEngine/core/resources/Side.hpp
           include/TechEngine/core/scene/Access.hpp
+          include/TechEngine/core/scene/ComponentFlag.hpp
           include/TechEngine/core/scene/ComponentRegistry.hpp
           include/TechEngine/core/scene/ComponentStorage.hpp
           include/TechEngine/core/scene/ComponentTypeId.hpp

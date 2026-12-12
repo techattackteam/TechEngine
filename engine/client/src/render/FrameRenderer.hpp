@@ -60,21 +60,34 @@ namespace TechEngine {
         IRenderDevice* m_device = nullptr;
         ForwardPrograms m_forwardPrograms;
         DrawList m_drawList;
+
         FrameStreamBuffer m_frameUniforms{{}, 0, "Frame uniforms"};
         FrameStreamBuffer m_instanceWorlds{{}, 0, "Instance worlds"};
         FrameStreamBuffer m_drawInstances{{}, 0, "Draw instances"};
         FrameStreamBuffer m_commands{{}, 0, "Draw commands"};
+
         ProgramHandle m_shapeProgram;
         PipelineHandle m_shapePipeline;
+
         Visualizers m_visualizers;
         FrameStreamBuffer m_shapeStream{{}, 0, "Shape vertices"};
+
         ProgramHandle m_gridProgram;
         PipelineHandle m_gridPipeline;
+
         ProgramHandle m_finalProgram;
         PipelineHandle m_finalPipeline;
+
         FrameStreamBuffer m_finalUniforms{{}, 0, "Final uniforms"};
+
+        ProgramHandle m_dfgProgram;
+        PipelineHandle m_dfgPipeline;
+        TextureHandle m_dfgTable;
+        RenderTargetHandle m_dfgTarget;
+
         Tonemap m_settingsTonemap = Tonemap::PbrNeutral;
         bool m_prepared = false;
+
         std::uint64_t m_shaderGeneration = 0;
         RenderStats m_stats;
 
@@ -98,6 +111,9 @@ namespace TechEngine {
 
         // Filled by prepare and the draws after it.
         const RenderStats& getStats() const;
+
+        // Null until the DFG shader has arrived and its pass has run.
+        TextureHandle getDfgTable() const;
 
         void shutdown();
 
@@ -123,7 +139,7 @@ namespace TechEngine {
 
         void drawForward(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view);
 
-        std::error_code writeViewUniforms(const PacketCamera& camera, const ViewDraw& view);
+        std::error_code writeViewUniforms(const FrameView& frame, const PacketCamera& camera, const ViewDraw& view);
 
         // Only inside a forward pass whose view uniforms are bound.
         void drawScene(const FrameView& frame, const GpuCopies& copies, ViewMode mode);
@@ -134,6 +150,8 @@ namespace TechEngine {
 
         // Writes the view's HDR image to its display texture, or to the window for the window's target.
         void drawFinal(const FrameView& frame, const ViewDraw& view);
+
+        void renderDfgTable();
 
         // For a pass with one program and one pipeline. A failure logs and keeps the pass's previous program and pipeline, or
         // leaves neither when there were none, and the other passes keep theirs.
@@ -147,7 +165,7 @@ namespace TechEngine {
 
         static PipelineDescription describeGridPipeline();
 
-        static PipelineDescription describeFinalPipeline();
+        static PipelineDescription describeFullscreenPipeline();
 
         static Mat4 getViewProjection(const PacketCamera& camera, const RenderExtent& extent);
     };

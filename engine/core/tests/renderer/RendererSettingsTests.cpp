@@ -37,6 +37,7 @@ static constexpr ResourceId FORWARD_SHADER_ID{0x7265736500000002};
 static constexpr ResourceId SHAPE_SHADER_ID{0x7265736500000003};
 static constexpr ResourceId GRID_SHADER_ID{0x7265736500000004};
 static constexpr ResourceId FINAL_SHADER_ID{0x7265736500000005};
+static constexpr ResourceId DFG_SHADER_ID{0x7265736500000006};
 
 // Not the default tonemap, so a round trip that drops it fails.
 static RendererSettings makeSettings() {
@@ -46,6 +47,7 @@ static RendererSettings makeSettings() {
     settings.shapeShader = AssetRef<Shader>{SHAPE_SHADER_ID, {}};
     settings.gridShader = AssetRef<Shader>{GRID_SHADER_ID, {}};
     settings.finalShader = AssetRef<Shader>{FINAL_SHADER_ID, {}};
+    settings.dfgShader = AssetRef<Shader>{DFG_SHADER_ID, {}};
     settings.tonemap = TechEngine::Tonemap::Reinhard;
     return settings;
 }
@@ -79,7 +81,7 @@ public:
     }
 };
 
-TEST_CASE("renderer settings naming a forward, a shape, a grid and a final shader and a tonemap write and read back equal", "[core][renderer]") {
+TEST_CASE("renderer settings naming a forward, a shape, a grid, a final and a DFG shader and a tonemap write and read back equal", "[core][renderer]") {
     const RendererSettings written = makeSettings();
     RendererSettings loaded;
 
@@ -126,7 +128,7 @@ TEST_CASE("read rejects renderer settings bytes that break the container and lea
         expected = ReadError::Truncated;
     }
 
-    SECTION("bytes cut inside the final shader") {
+    SECTION("bytes cut inside the DFG shader") {
         bytes = writeSettings(makeSettings());
         bytes.resize(bytes.size() - 2);
         expected = ReadError::Truncated;
@@ -136,6 +138,20 @@ TEST_CASE("read rejects renderer settings bytes that break the container and lea
         bytes = writeSettings(makeSettings());
         bytes.back() = std::byte{TechEngine::TONEMAP_COUNT};
         expected = ReadError::Malformed;
+    }
+
+    SECTION("a version 4 settings asset, which named no DFG shader") {
+        std::vector<std::byte> older;
+        Writer writer{older};
+        writer.writeHeader(TechEngine::BlobKind{TechEngine::RENDERER_SETTINGS_KIND.magic, 4});
+        writer.write(SETTINGS_ID.value());
+        writer.write(FORWARD_SHADER_ID.value());
+        writer.write(SHAPE_SHADER_ID.value());
+        writer.write(GRID_SHADER_ID.value());
+        writer.write(FINAL_SHADER_ID.value());
+        writer.write(static_cast<std::uint8_t>(TechEngine::Tonemap::PbrNeutral));
+        bytes = std::move(older);
+        expected = ReadError::BadVersion;
     }
 
     SECTION("a version 3 settings asset, which named no final shader and no tonemap") {
@@ -212,7 +228,7 @@ TEST_CASE("read rejects renderer settings bytes that break the container and lea
     CHECK(loaded == RendererSettings{});
 }
 
-TEST_CASE("the renderer settings loader names its forward, shape, grid and final shaders, in that order", "[core][renderer][resources]") {
+TEST_CASE("the renderer settings loader names its forward, shape, grid, final and DFG shaders, in that order", "[core][renderer][resources]") {
     const RendererSettings written = makeSettings();
     RendererSettings payload;
     std::vector<ResourceId> dependencies{ResourceId{0x7265736500000099}};
@@ -220,7 +236,7 @@ TEST_CASE("the renderer settings loader names its forward, shape, grid and final
     REQUIRE(RendererSettings::loadPayload(writeSettings(written), &payload, dependencies) == std::error_code{});
 
     CHECK(payload == written);
-    CHECK(dependencies == std::vector<ResourceId>{FORWARD_SHADER_ID, SHAPE_SHADER_ID, GRID_SHADER_ID, FINAL_SHADER_ID});
+    CHECK(dependencies == std::vector<ResourceId>{FORWARD_SHADER_ID, SHAPE_SHADER_ID, GRID_SHADER_ID, FINAL_SHADER_ID, DFG_SHADER_ID});
 }
 
 TEST_CASE("the renderer settings loader leaves out a shader that is not set and keeps the others in order", "[core][renderer][resources]") {
@@ -231,7 +247,7 @@ TEST_CASE("the renderer settings loader leaves out a shader that is not set and 
 
     REQUIRE(RendererSettings::loadPayload(writeSettings(written), &payload, dependencies) == std::error_code{});
 
-    CHECK(dependencies == std::vector<ResourceId>{SHAPE_SHADER_ID, GRID_SHADER_ID, FINAL_SHADER_ID});
+    CHECK(dependencies == std::vector<ResourceId>{SHAPE_SHADER_ID, GRID_SHADER_ID, FINAL_SHADER_ID, DFG_SHADER_ID});
 }
 
 TEST_CASE("the renderer settings loader names no dependency when no shader is set", "[core][renderer][resources]") {
@@ -240,6 +256,7 @@ TEST_CASE("the renderer settings loader names no dependency when no shader is se
     written.shapeShader = {};
     written.gridShader = {};
     written.finalShader = {};
+    written.dfgShader = {};
     RendererSettings payload;
     std::vector<ResourceId> dependencies{ResourceId{0x7265736500000099}};
 
@@ -267,6 +284,7 @@ TEST_CASE("a cache loads renderer settings together with the shaders they name",
     harness.source.addAsset(SHAPE_SHADER_ID, writeShaderNamed(SHAPE_SHADER_ID));
     harness.source.addAsset(GRID_SHADER_ID, writeShaderNamed(GRID_SHADER_ID));
     harness.source.addAsset(FINAL_SHADER_ID, writeShaderNamed(FINAL_SHADER_ID));
+    harness.source.addAsset(DFG_SHADER_ID, writeShaderNamed(DFG_SHADER_ID));
     ResourceHandle<RendererSettings> handle;
 
     REQUIRE(harness.cache.request(SETTINGS_ID, handle) == std::error_code{});
@@ -282,6 +300,7 @@ TEST_CASE("a cache loads renderer settings together with the shaders they name",
     CHECK(settings->shapeShader.id == SHAPE_SHADER_ID);
     CHECK(settings->gridShader.id == GRID_SHADER_ID);
     CHECK(settings->finalShader.id == FINAL_SHADER_ID);
+    CHECK(settings->dfgShader.id == DFG_SHADER_ID);
     CHECK(settings->tonemap == TechEngine::Tonemap::Reinhard);
 
     harness.cache.release(handle);
@@ -296,6 +315,7 @@ TEST_CASE("a shader the renderer settings name that does not load fails the load
     harness.source.addAsset(SHAPE_SHADER_ID, writeShaderNamed(SHAPE_SHADER_ID));
     harness.source.addAsset(GRID_SHADER_ID, writeShaderNamed(GRID_SHADER_ID));
     harness.source.addAsset(FINAL_SHADER_ID, writeShaderNamed(FINAL_SHADER_ID));
+    harness.source.addAsset(DFG_SHADER_ID, writeShaderNamed(DFG_SHADER_ID));
     ResourceHandle<RendererSettings> handle;
 
     REQUIRE(harness.cache.request(SETTINGS_ID, handle) == std::error_code{});
