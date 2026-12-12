@@ -21,7 +21,6 @@ namespace TechEngine {
         template<typename Light>
         static void extractLights(const Scene& scene, std::vector<PacketLight<Light>>& out);
 
-        // After the directional lights, because the sun is an index into them.
         static void extractSun(const Scene& scene, FramePacket& out);
 
         static void extractInstances(const Scene& scene, FramePacket& out);
