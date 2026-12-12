@@ -16,15 +16,18 @@ namespace TechEngine {
         Opaque,
         OpaqueMirrored,
         OpaqueDoubleSided,
+        OpaqueDoubleSidedMirrored,
         Cutout,
         CutoutMirrored,
         CutoutDoubleSided,
+        CutoutDoubleSidedMirrored,
         Blended,
         BlendedMirrored,
         BlendedDoubleSided,
+        BlendedDoubleSidedMirrored,
     };
 
-    inline constexpr std::size_t DRAW_BUCKET_COUNT = 9;
+    inline constexpr std::size_t DRAW_BUCKET_COUNT = 12;
 
     struct DrawItem {
         std::uint32_t block = 0;

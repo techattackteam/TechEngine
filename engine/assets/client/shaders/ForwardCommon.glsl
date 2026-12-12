@@ -5,6 +5,9 @@ const uint VIEW_MODE_LIT = 0u;
 const uint VIEW_MODE_UNLIT = 1u;
 const uint VIEW_MODE_WIREFRAME = 2u;
 const uint VIEW_MODE_NORMALS = 3u;
+const uint VIEW_MODE_ROUGHNESS = 4u;
+const uint VIEW_MODE_METALLIC = 5u;
+const uint VIEW_MODE_OCCLUSION = 6u;
 
 struct GpuMaterial {
     vec4 baseColorFactor;

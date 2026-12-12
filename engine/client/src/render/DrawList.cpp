@@ -67,11 +67,11 @@ namespace TechEngine {
         if (doubleSided) {
             switch (alphaMode) {
                 case MaterialAlphaMode::Opaque:
-                    return DrawBucket::OpaqueDoubleSided;
+                    return mirrored ? DrawBucket::OpaqueDoubleSidedMirrored : DrawBucket::OpaqueDoubleSided;
                 case MaterialAlphaMode::Cutout:
-                    return DrawBucket::CutoutDoubleSided;
+                    return mirrored ? DrawBucket::CutoutDoubleSidedMirrored : DrawBucket::CutoutDoubleSided;
                 case MaterialAlphaMode::Blended:
-                    return DrawBucket::BlendedDoubleSided;
+                    return mirrored ? DrawBucket::BlendedDoubleSidedMirrored : DrawBucket::BlendedDoubleSided;
             }
         }
 

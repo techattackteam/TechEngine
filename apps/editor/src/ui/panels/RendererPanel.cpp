@@ -50,7 +50,7 @@ namespace TechEngine {
             return;
         }
         int selected = static_cast<int>(m_sceneViewOptions->viewMode);
-        if (ImGui::Combo("Scene view mode", &selected, "Lit\0Unlit\0Wireframe\0Normals\0")) {
+        if (ImGui::Combo("Scene view mode", &selected, "Lit\0Unlit\0Wireframe\0Normals\0Roughness\0Metallic\0Occlusion\0")) {
             m_sceneViewOptions->viewMode = static_cast<ViewMode>(selected);
         }
         // With no settings loaded, render falls back to PBR Neutral, the Tonemap default.

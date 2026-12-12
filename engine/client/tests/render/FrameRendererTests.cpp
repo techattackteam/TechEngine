@@ -13,6 +13,7 @@
 #include <TechEngine/core/resources/ResourceUploadRecord.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/core/shader/Shader.hpp>
+#include <TechEngine/core/texture/Texture.hpp>
 #include <TechEngine/platform/window/Window.hpp>
 #include <TechEngine/testing/WindowTerminateGuard.hpp>
 
@@ -60,6 +61,8 @@ using TechEngine::ResourceSlotId;
 using TechEngine::ResourceUploadKind;
 using TechEngine::ResourceUploadRecord;
 using TechEngine::Shader;
+using TechEngine::Texture;
+using TechEngine::TextureFormat;
 using TechEngine::Vec3;
 using TechEngine::Vec4;
 
@@ -1384,4 +1387,270 @@ TEST_CASE("the final pass writes a Lit view through the settings' tonemap or the
     CHECK(showsColor(unlit, HDR_COLOR));
     const bool changedSettingsTonemapIsAces = fromChangedSettings == aces;
     CHECK(changedSettingsTonemapIsAces);
+}
+
+static bool showsData(const Image& image, const LinearColor& expected) {
+    const std::array<unsigned char, 4> centre = pixelAt(image, IMAGE_SIZE / 2, IMAGE_SIZE / 2);
+    const auto byteOf = [](const float value) {
+        return static_cast<int>(std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f));
+    };
+    return isNear(centre[0], byteOf(expected[0])) && isNear(centre[1], byteOf(expected[1])) && isNear(centre[2], byteOf(expected[2])) && centre[3] == 255;
+}
+
+using Block = std::array<std::byte, 16>;
+
+static Texture solidTexture(const ResourceId id, const TextureFormat format, const Block& block) {
+    Texture texture;
+    texture.id = id;
+    texture.format = format;
+    texture.width = 4;
+    texture.height = 4;
+    const std::uint32_t levels = Texture::mipCount(texture.width, texture.height);
+    for (std::uint32_t level = 0; level < levels; level++) {
+        texture.mips.emplace_back(block.begin(), block.end());
+    }
+    return texture;
+}
+
+static Block solidBc5Block(const std::uint8_t red, const std::uint8_t green) {
+    Block block{};
+    block[0] = std::byte{red};
+    block[1] = std::byte{red};
+    block[8] = std::byte{green};
+    block[9] = std::byte{green};
+    return block;
+}
+
+static void writeBits(Block& block, std::uint32_t& position, const std::uint32_t value, const std::uint32_t count) {
+    for (std::uint32_t i = 0; i < count; i++) {
+        if (((value >> i) & 1U) != 0) {
+            block[position / 8] |= std::byte{static_cast<std::uint8_t>(1U << (position % 8))};
+        }
+        position++;
+    }
+}
+
+// Mode 6 keeps 7 bits a channel and one shared low bit an endpoint, set to 1 here, so every channel must be odd.
+static Block solidBc7Block(const std::array<std::uint8_t, 4>& rgba) {
+    Block block{};
+    std::uint32_t position = 0;
+    writeBits(block, position, 1U << 6, 7);
+    for (const std::uint8_t channel: rgba) {
+        writeBits(block, position, channel >> 1U, 7);
+        writeBits(block, position, channel >> 1U, 7);
+    }
+    writeBits(block, position, 1, 1);
+    writeBits(block, position, 1, 1);
+    return block;
+}
+
+static constexpr ResourceSlotId FACTORS_SLOT{40, 0};
+static constexpr ResourceSlotId PACKED_SLOT{41, 0};
+static constexpr ResourceSlotId PACKED_NO_STRENGTH_SLOT{42, 0};
+static constexpr ResourceSlotId PACKED_TEXTURE_SLOT{43, 0};
+static constexpr ResourceId FACTORS_ID{0x6201};
+static constexpr ResourceId PACKED_ID{0x6202};
+static constexpr ResourceId PACKED_NO_STRENGTH_ID{0x6203};
+static constexpr ResourceId PACKED_TEXTURE_ID{0x6204};
+
+template<typename Body>
+static ForwardRun runMaterialViews(const char* title, const std::vector<ResourceUploadRecord>& textures, const std::vector<ResourceUploadRecord>& materials, const Mesh& cube, Body&& body) {
+    return runForward(title, [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(std::vector<ResourceUploadRecord>{uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1)}, FIRST_FRAME, finished);
+        copies.apply(textures, FIRST_FRAME, finished);
+        copies.apply(materials, FIRST_FRAME, finished);
+        const auto drawIn = [&](const ResourceSlotId material, const Mat4& world, const TechEngine::ViewMode mode, Image& out) {
+            FramePacket packet;
+            FrameView view;
+            fillFrame(packet, view, world, {materialHandle(material)}, true);
+            renderer.prepare(view, copies);
+            renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, .camera = &view.camera, .viewMode = mode});
+            device.readTexture(color, out);
+        };
+        body(drawIn);
+    });
+}
+
+TEST_CASE("the Roughness, Metallic and Occlusion views show the material's factor as a grey whose byte is the value, and Occlusion shows white with no packed map whatever its strength", "[client][render][window][gpu][viewmodes]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    Image roughness{};
+    Image metallic{};
+    Image occlusion{};
+    const Mesh cube = makeInwardCube(ResourceId{});
+    Material factors = makeMaterial(FACTORS_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
+    factors.roughnessFactor = 0.25f;
+    factors.metallicFactor = 0.75f;
+    factors.occlusionStrength = 0.5f;
+    const ForwardRun run = runMaterialViews("Material factor view test", {}, {uploadOf(FACTORS_SLOT, TechEngine::MATERIAL_TYPE_TAG, FACTORS_ID, &factors, 2)}, cube, [&](const auto& drawIn) {
+        drawIn(FACTORS_SLOT, Mat4(1.0f), TechEngine::ViewMode::Roughness, roughness);
+        drawIn(FACTORS_SLOT, Mat4(1.0f), TechEngine::ViewMode::Metallic, metallic);
+        drawIn(FACTORS_SLOT, Mat4(1.0f), TechEngine::ViewMode::Occlusion, occlusion);
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    CHECK(showsData(roughness, {0.25f, 0.25f, 0.25f}));
+    CHECK(showsData(metallic, {0.75f, 0.75f, 0.75f}));
+    CHECK(showsData(occlusion, {1.0f, 1.0f, 1.0f}));
+}
+
+TEST_CASE("the packed map's green and blue scale roughness and metallic by their factors, and its red sets occlusion through the strength, so a strength of 0 leaves it white", "[client][render][window][gpu][viewmodes]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    constexpr std::uint8_t OCCLUSION_BYTE = 63;
+    constexpr std::uint8_t ROUGHNESS_BYTE = 191;
+    constexpr std::uint8_t METALLIC_BYTE = 127;
+    Image roughness{};
+    Image metallic{};
+    Image occlusion{};
+    Image noStrength{};
+    const Mesh cube = makeInwardCube(ResourceId{});
+    const Texture packedMap = solidTexture(PACKED_TEXTURE_ID, TextureFormat::Bc7Unorm, solidBc7Block({OCCLUSION_BYTE, ROUGHNESS_BYTE, METALLIC_BYTE, 255}));
+    Material packed = makeMaterial(PACKED_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
+    packed.roughnessFactor = 0.5f;
+    packed.metallicFactor = 1.0f;
+    packed.occlusionStrength = 0.5f;
+    packed.occlusionRoughnessMetallicTexture.id = PACKED_TEXTURE_ID;
+    Material noStrengthMaterial = packed;
+    noStrengthMaterial.id = PACKED_NO_STRENGTH_ID;
+    noStrengthMaterial.occlusionStrength = 0.0f;
+    const std::vector<ResourceUploadRecord> textures{uploadOf(PACKED_TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, PACKED_TEXTURE_ID, &packedMap, 2)};
+    const std::vector<ResourceUploadRecord> materials{
+        uploadOf(PACKED_SLOT, TechEngine::MATERIAL_TYPE_TAG, PACKED_ID, &packed, 3, {PACKED_TEXTURE_SLOT}),
+        uploadOf(PACKED_NO_STRENGTH_SLOT, TechEngine::MATERIAL_TYPE_TAG, PACKED_NO_STRENGTH_ID, &noStrengthMaterial, 4, {PACKED_TEXTURE_SLOT}),
+    };
+    const ForwardRun run = runMaterialViews("Packed map view test", textures, materials, cube, [&](const auto& drawIn) {
+        drawIn(PACKED_SLOT, Mat4(1.0f), TechEngine::ViewMode::Roughness, roughness);
+        drawIn(PACKED_SLOT, Mat4(1.0f), TechEngine::ViewMode::Metallic, metallic);
+        drawIn(PACKED_SLOT, Mat4(1.0f), TechEngine::ViewMode::Occlusion, occlusion);
+        drawIn(PACKED_NO_STRENGTH_SLOT, Mat4(1.0f), TechEngine::ViewMode::Occlusion, noStrength);
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    const float expectedRoughness = 0.5f * ROUGHNESS_BYTE / 255.0f;
+    const float expectedMetallic = 1.0f * METALLIC_BYTE / 255.0f;
+    const float expectedOcclusion = 1.0f + 0.5f * (OCCLUSION_BYTE / 255.0f - 1.0f);
+    CHECK(showsData(roughness, {expectedRoughness, expectedRoughness, expectedRoughness}));
+    CHECK(showsData(metallic, {expectedMetallic, expectedMetallic, expectedMetallic}));
+    CHECK(showsData(occlusion, {expectedOcclusion, expectedOcclusion, expectedOcclusion}));
+    CHECK(showsData(noStrength, {1.0f, 1.0f, 1.0f}));
+}
+
+static constexpr ResourceSlotId FLAT_NORMAL_SLOT{50, 0};
+static constexpr ResourceSlotId TANGENT_NORMAL_SLOT{51, 0};
+static constexpr ResourceSlotId BITANGENT_NORMAL_SLOT{52, 0};
+static constexpr ResourceSlotId UNSCALED_NORMAL_SLOT{53, 0};
+static constexpr ResourceSlotId FLAT_MAP_SLOT{54, 0};
+static constexpr ResourceSlotId TANGENT_MAP_SLOT{55, 0};
+static constexpr ResourceSlotId BITANGENT_MAP_SLOT{56, 0};
+static constexpr ResourceSlotId HALF_TANGENT_MAP_SLOT{57, 0};
+static constexpr ResourceId FLAT_NORMAL_ID{0x6301};
+static constexpr ResourceId TANGENT_NORMAL_ID{0x6302};
+static constexpr ResourceId BITANGENT_NORMAL_ID{0x6303};
+static constexpr ResourceId UNSCALED_NORMAL_ID{0x6304};
+static constexpr ResourceId FLAT_MAP_ID{0x6305};
+static constexpr ResourceId TANGENT_MAP_ID{0x6306};
+static constexpr ResourceId BITANGENT_MAP_ID{0x6307};
+static constexpr ResourceId HALF_TANGENT_MAP_ID{0x6308};
+
+static Material normalMapped(const ResourceId id, const ResourceId map, const float scale) {
+    Material material = makeMaterial(id, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
+    material.normalTexture.id = map;
+    material.normalScale = scale;
+    return material;
+}
+
+// The inward cube has no tangents, so its upload gives every vertex +X with a sign of +1, and the face in front of the camera
+// has a normal of +Z: X in the map turns toward +X and Y toward +Y.
+TEST_CASE("the Normals view shows the mapped normal: X turns it toward the tangent and Y toward the bitangent, a flat map or a scale of 0 leaves the vertex normal, and a mirrored instance turns X with the mirror but keeps Y", "[client][render][window][gpu][viewmodes]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    Image flat{};
+    Image towardTangent{};
+    Image towardBitangent{};
+    Image unscaled{};
+    Image mirroredTangent{};
+    Image mirroredBitangent{};
+    const Mesh cube = makeInwardCube(ResourceId{});
+    const Texture flatMap = solidTexture(FLAT_MAP_ID, TextureFormat::Bc5Unorm, solidBc5Block(128, 128));
+    const Texture tangentMap = solidTexture(TANGENT_MAP_ID, TextureFormat::Bc5Unorm, solidBc5Block(255, 128));
+    const Texture bitangentMap = solidTexture(BITANGENT_MAP_ID, TextureFormat::Bc5Unorm, solidBc5Block(128, 255));
+    // A fully tilted texel rebuilds Z as 0, so only a half tilt still has a normal left once a scale of 0 removes X.
+    const Texture halfTangentMap = solidTexture(HALF_TANGENT_MAP_ID, TextureFormat::Bc5Unorm, solidBc5Block(191, 128));
+    const Material flatMaterial = normalMapped(FLAT_NORMAL_ID, FLAT_MAP_ID, 1.0f);
+    const Material tangentMaterial = normalMapped(TANGENT_NORMAL_ID, TANGENT_MAP_ID, 1.0f);
+    const Material bitangentMaterial = normalMapped(BITANGENT_NORMAL_ID, BITANGENT_MAP_ID, 1.0f);
+    const Material unscaledMaterial = normalMapped(UNSCALED_NORMAL_ID, HALF_TANGENT_MAP_ID, 0.0f);
+    const std::vector<ResourceUploadRecord> textures{
+        uploadOf(FLAT_MAP_SLOT, TechEngine::TEXTURE_TYPE_TAG, FLAT_MAP_ID, &flatMap, 2),
+        uploadOf(TANGENT_MAP_SLOT, TechEngine::TEXTURE_TYPE_TAG, TANGENT_MAP_ID, &tangentMap, 3),
+        uploadOf(BITANGENT_MAP_SLOT, TechEngine::TEXTURE_TYPE_TAG, BITANGENT_MAP_ID, &bitangentMap, 4),
+        uploadOf(HALF_TANGENT_MAP_SLOT, TechEngine::TEXTURE_TYPE_TAG, HALF_TANGENT_MAP_ID, &halfTangentMap, 5),
+    };
+    const std::vector<ResourceUploadRecord> materials{
+        uploadOf(FLAT_NORMAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, FLAT_NORMAL_ID, &flatMaterial, 6, {FLAT_MAP_SLOT}),
+        uploadOf(TANGENT_NORMAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, TANGENT_NORMAL_ID, &tangentMaterial, 7, {TANGENT_MAP_SLOT}),
+        uploadOf(BITANGENT_NORMAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, BITANGENT_NORMAL_ID, &bitangentMaterial, 8, {BITANGENT_MAP_SLOT}),
+        uploadOf(UNSCALED_NORMAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, UNSCALED_NORMAL_ID, &unscaledMaterial, 9, {HALF_TANGENT_MAP_SLOT}),
+    };
+    const Mat4 mirror = glm::scale(Mat4(1.0f), Vec3{-1.0f, 1.0f, 1.0f});
+    const ForwardRun run = runMaterialViews("Normal map view test", textures, materials, cube, [&](const auto& drawIn) {
+        drawIn(FLAT_NORMAL_SLOT, Mat4(1.0f), TechEngine::ViewMode::Normals, flat);
+        drawIn(TANGENT_NORMAL_SLOT, Mat4(1.0f), TechEngine::ViewMode::Normals, towardTangent);
+        drawIn(BITANGENT_NORMAL_SLOT, Mat4(1.0f), TechEngine::ViewMode::Normals, towardBitangent);
+        drawIn(UNSCALED_NORMAL_SLOT, Mat4(1.0f), TechEngine::ViewMode::Normals, unscaled);
+        drawIn(TANGENT_NORMAL_SLOT, mirror, TechEngine::ViewMode::Normals, mirroredTangent);
+        drawIn(BITANGENT_NORMAL_SLOT, mirror, TechEngine::ViewMode::Normals, mirroredBitangent);
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    CHECK(showsData(flat, {0.5f, 0.5f, 1.0f}));
+    CHECK(showsData(towardTangent, {1.0f, 0.5f, 0.5f}));
+    CHECK(showsData(towardBitangent, {0.5f, 1.0f, 0.5f}));
+    CHECK(showsData(unscaled, {0.5f, 0.5f, 1.0f}));
+    CHECK(showsData(mirroredTangent, {0.0f, 0.5f, 0.5f}));
+    CHECK(showsData(mirroredBitangent, {0.5f, 1.0f, 0.5f}));
+}
+
+static constexpr ResourceSlotId DOUBLE_SIDED_SLOT{58, 0};
+static constexpr ResourceId DOUBLE_SIDED_ID{0x6309};
+
+// Pushed back 6, the inward cube's +Z face sits 3 in front of the camera and shows its back, whose stored normal points away.
+TEST_CASE("a double-sided material's normal faces the camera from either side of a face, on a mirrored instance too", "[client][render][window][gpu][viewmodes]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    Image frontSide{};
+    Image backSide{};
+    Image mirroredFrontSide{};
+    Image mirroredBackSide{};
+    const Mesh cube = makeInwardCube(ResourceId{});
+    Material doubleSided = makeMaterial(DOUBLE_SIDED_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
+    doubleSided.doubleSided = true;
+    const Mat4 mirror = glm::scale(Mat4(1.0f), Vec3{-1.0f, 1.0f, 1.0f});
+    const Mat4 pushedBack = glm::translate(Mat4(1.0f), Vec3{0.0f, 0.0f, -6.0f});
+    const ForwardRun run = runMaterialViews("Double-sided normal test", {}, {uploadOf(DOUBLE_SIDED_SLOT, TechEngine::MATERIAL_TYPE_TAG, DOUBLE_SIDED_ID, &doubleSided, 2)}, cube, [&](const auto& drawIn) {
+        drawIn(DOUBLE_SIDED_SLOT, Mat4(1.0f), TechEngine::ViewMode::Normals, frontSide);
+        drawIn(DOUBLE_SIDED_SLOT, pushedBack, TechEngine::ViewMode::Normals, backSide);
+        drawIn(DOUBLE_SIDED_SLOT, mirror, TechEngine::ViewMode::Normals, mirroredFrontSide);
+        drawIn(DOUBLE_SIDED_SLOT, pushedBack * mirror, TechEngine::ViewMode::Normals, mirroredBackSide);
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    CHECK(showsData(frontSide, {0.5f, 0.5f, 1.0f}));
+    CHECK(showsData(backSide, {0.5f, 0.5f, 1.0f}));
+    CHECK(showsData(mirroredFrontSide, {0.5f, 0.5f, 1.0f}));
+    CHECK(showsData(mirroredBackSide, {0.5f, 0.5f, 1.0f}));
 }

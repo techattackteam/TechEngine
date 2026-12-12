@@ -126,7 +126,7 @@ TEST_CASE("the scene view's record follows the editor's scene view mode as it ch
     const TechEngine::GameViewPanel gameView;
     CHECK(imgui.describe().viewMode == TechEngine::ViewMode::Lit);
 
-    for (const TechEngine::ViewMode mode: {TechEngine::ViewMode::Unlit, TechEngine::ViewMode::Wireframe, TechEngine::ViewMode::Normals, TechEngine::ViewMode::Lit}) {
+    for (const TechEngine::ViewMode mode: {TechEngine::ViewMode::Unlit, TechEngine::ViewMode::Wireframe, TechEngine::ViewMode::Normals, TechEngine::ViewMode::Roughness, TechEngine::ViewMode::Metallic, TechEngine::ViewMode::Occlusion, TechEngine::ViewMode::Lit}) {
         imgui.options.viewMode = mode;
         imgui.frame();
         CHECK(imgui.describe().viewMode == mode);
