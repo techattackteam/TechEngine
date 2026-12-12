@@ -60,25 +60,34 @@ namespace TechEngine {
         IRenderDevice* m_device = nullptr;
         ForwardPrograms m_forwardPrograms;
         DrawList m_drawList;
+
         FrameStreamBuffer m_frameUniforms{{}, 0, "Frame uniforms"};
         FrameStreamBuffer m_instanceWorlds{{}, 0, "Instance worlds"};
         FrameStreamBuffer m_drawInstances{{}, 0, "Draw instances"};
         FrameStreamBuffer m_commands{{}, 0, "Draw commands"};
+
         ProgramHandle m_shapeProgram;
         PipelineHandle m_shapePipeline;
+
         Visualizers m_visualizers;
         FrameStreamBuffer m_shapeStream{{}, 0, "Shape vertices"};
+
         ProgramHandle m_gridProgram;
         PipelineHandle m_gridPipeline;
+
         ProgramHandle m_finalProgram;
         PipelineHandle m_finalPipeline;
+
         FrameStreamBuffer m_finalUniforms{{}, 0, "Final uniforms"};
+
         ProgramHandle m_dfgProgram;
         PipelineHandle m_dfgPipeline;
         TextureHandle m_dfgTable;
         RenderTargetHandle m_dfgTarget;
+
         Tonemap m_settingsTonemap = Tonemap::PbrNeutral;
         bool m_prepared = false;
+
         std::uint64_t m_shaderGeneration = 0;
         RenderStats m_stats;
 
@@ -142,7 +151,6 @@ namespace TechEngine {
         // Writes the view's HDR image to its display texture, or to the window for the window's target.
         void drawFinal(const FrameView& frame, const ViewDraw& view);
 
-        // Outside any render pass. Creates the table on its first run and redraws it on each later one.
         void renderDfgTable();
 
         // For a pass with one program and one pipeline. A failure logs and keeps the pass's previous program and pipeline, or

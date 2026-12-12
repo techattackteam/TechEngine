@@ -480,8 +480,40 @@ namespace TechEngine {
 
     void FrameRenderer::renderDfgTable() {
         TE_PROFILER_GPU_SITE(dfgZone, "DFG");
-        // TODO(S13-T4): on the first run, an Rgba16F texture of DFG_TABLE_SIZE squared, clamped and linearly filtered, its render target, and makeTextureResident.
-        // Then a pass on m_dfgTarget with dfgZone, which draws FULLSCREEN_VERTEX_COUNT vertices through m_dfgPipeline when it is valid.
+        if (!m_dfgPipeline.valid()) {
+            return;
+        }
+        if (!m_dfgTable.valid()) {
+            TextureDescription description;
+            description.width = DFG_TABLE_SIZE;
+            description.height = DFG_TABLE_SIZE;
+            description.format = GpuTextureFormat::Rgba16F;
+            description.wrapU = GpuTextureWrap::Clamp;
+            description.wrapV = GpuTextureWrap::Clamp;
+            description.filter = GpuTextureFilter::Linear;
+            const std::error_code createError = m_device->createTexture(description, m_dfgTable);
+            if (createError) {
+                TE_LOGGER_ERROR("Failed to create the DFG table texture: {0}", createError.message());
+                return;
+            }
+            m_device->makeTextureResident(m_dfgTable);
+            const RenderTargetDescription pass = RenderTargetDescription{m_dfgTable, TextureHandle{}};
+            m_device->createRenderTarget(pass, m_dfgTarget);
+            if (!m_dfgTarget.valid()) {
+                TE_LOGGER_ERROR("Failed to create the DFG table render target");
+                m_device->destroyTexture(m_dfgTable);
+                m_dfgTable = {};
+                return;
+            }
+        }
+
+        RenderPassDescription pass{m_dfgTarget, RenderExtent{DFG_TABLE_SIZE, DFG_TABLE_SIZE}, LoadAction::Clear, {0, 0, 0, 1}, StoreAction::Store, LoadAction::DontCare, 1.0F};
+        pass.debugName = "DFG";
+        pass.gpuZone = &dfgZone;
+        m_device->beginRenderPass(pass);
+        m_device->bindPipeline(m_dfgPipeline);
+        m_device->draw(FULLSCREEN_VERTEX_COUNT, 0);
+        m_device->endRenderPass();
     }
 
     void FrameRenderer::buildPassProgram(const std::string_view vertexSource, const std::string_view fragmentSource, PipelineDescription description, const char* pass, ProgramHandle& program, PipelineHandle& pipeline) {
