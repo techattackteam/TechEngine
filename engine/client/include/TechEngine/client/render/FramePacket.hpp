@@ -57,7 +57,7 @@ namespace TechEngine {
         std::vector<PacketSceneCamera> cameras;
         bool hasSun = false;
         // An index into directionalLights, read only when hasSun is set.
-        std::uint32_t sun = 0;
+        std::uint32_t sunIndex = 0;
         std::vector<PacketLight<DirectionalLight>> directionalLights;
         std::vector<PacketLight<PointLight>> pointLights;
         std::vector<PacketLight<SpotLight>> spotLights;

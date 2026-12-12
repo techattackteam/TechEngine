@@ -15,20 +15,65 @@ out vec4 outColor;
 const float HALF_FLOAT_MAX = 65504.0;
 
 vec3 sunSpecularDirection(vec3 reflected) {
-    // TODO(S13-T4): the point of the sun's disk nearest the reflected view, or the reflected view when it falls inside the disk.
-    return toSun;
+    float reflectedToSun = clamp(dot(reflected, toSun), -1.0, 1.0);
+    float diskCosine = cos(sunAngularRadius);
+    if (reflectedToSun >= diskCosine) {
+        return reflected;
+    }
+
+    vec3 tangent = reflected - reflectedToSun * toSun;
+    float tangentLengthSquared = dot(tangent, tangent);
+    if (tangentLengthSquared <= 1e-8) {
+        vec3 referenceAxis = abs(toSun.y) < 0.999 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+        tangent = normalize(cross(toSun, referenceAxis));
+    } else {
+        tangent *= inversesqrt(tangentLengthSquared);
+    }
+
+    return diskCosine * toSun + sin(sunAngularRadius) * tangent;
 }
 
 vec3 lightSun(ShadingInputs shading, vec3 toView, vec3 dfg) {
-    // TODO(S13-T4): Chan's diffuse toward toSun and GGX's specular toward sunSpecularDirection, the specular scaled by
-    // 1 + F0 (1 / Ess - 1) with Ess = dfg.r + dfg.g, both times sunIlluminance and NoL.
-    return vec3(0.0);
+    vec3 N = shading.normal;
+    float NoL = dot(N, toSun);
+    if (NoL <= 0.0) {
+        return vec3(0.0);
+    }
+    float NoV = clamp(dot(N, toView), 1e-4, 1.0);
+    float alpha = shading.roughness * shading.roughness;
+
+    vec3 H = normalize(toView + toSun);
+    float NoH = clamp(dot(N, H), 0.0, 1.0);
+    float LoH = clamp(dot(toSun, H), 0.0, 1.0);
+    vec3 diffuse = shading.diffuseAlbedo / PI * diffuseChan(NoV, NoL, NoH, LoH, glossFromAlpha(alpha));
+
+    vec3 specularDirection = sunSpecularDirection(reflect(-toView, N));
+    vec3 specularHalf = normalize(toView + specularDirection);
+    float specularNoL = clamp(dot(N, specularDirection), 0.0, 1.0);
+    float specularNoH = clamp(dot(N, specularHalf), 0.0, 1.0);
+    float specularVoH = clamp(dot(toView, specularHalf), 0.0, 1.0);
+    vec3 specular = distributionGgx(specularNoH, alpha) * visibilitySmithGgxCorrelated(NoV, specularNoL, alpha) * fresnelSchlick(shading.f0, shading.f90, specularVoH);
+
+    float singleScatter = dfg.r + dfg.g;
+    specular *= 1.0 + shading.f0 * (1.0 / singleScatter - 1.0);
+
+    return (diffuse + specular) * sunIlluminance * NoL;
 }
 
 vec3 lightSurface(ShadingInputs shading) {
-    // TODO(S13-T4): the view direction from cameraPosition, the DFG read (no compensation while dfgTable is zero), and
-    // emissive plus the sun times a visibility of 1 when hasSun is set.
-    return vec3(0.0);
+    vec3 toView = normalize(cameraPosition - worldPosition);
+    float NoV = clamp(dot(shading.normal, toView), 0.0, 1.0);
+    vec3 dfg = vec3(1.0, 0.0, 1.0);
+    if (dfgTable != uvec2(0)) {
+        dfg = textureLod(sampler2D(dfgTable), vec2(NoV, shading.roughness), 0.0).rgb;
+    }
+
+    vec3 color = shading.emissive;
+    if (hasSun != 0u) {
+        float sunVisibility = 1.0;
+        color += sunVisibility * lightSun(shading, toView, dfg);
+    }
+    return color;
 }
 
 bool getShownData(SurfaceInputs surface, out vec3 data) {

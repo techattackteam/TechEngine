@@ -9,6 +9,7 @@
 #include <TechEngine/core/scene/Scene.hpp>
 #include <TechEngine/core/scene/components/Transform.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -71,20 +72,18 @@ namespace TechEngine {
 
     void FrameExtraction::extractSun(const Scene& scene, FramePacket& out) {
         out.hasSun = false;
-        out.sun = 0;
-        if (scene.isRegistered(componentTypeId<DirectionalLight>())) {
-            auto query = scene.query<Write<>, Read<DirectionalLight>>();
-            query.each([&](const Entity entity, const DirectionalLight& directionalLight) {
-                if (directionalLight.sun) {
-                    out.hasSun = true;
-                    for (std::size_t i = 0; i < out.directionalLights.size(); i++) {
-                        if (out.directionalLights[i].entity == entity) {
-                            out.sun = static_cast<std::uint32_t>(i);
-                            break;
-                        }
-                    }
-                }
-            });
+        out.sunIndex = 0;
+        Entity sunEntity;
+        const bool found = ComponentFlag::findFirst(scene, &DirectionalLight::sun, sunEntity);
+        if (!found) {
+            return;
+        }
+        for (std::size_t i = 0; i < out.directionalLights.size(); i++) {
+            if (out.directionalLights[i].entity == sunEntity) {
+                out.hasSun = true;
+                out.sunIndex = static_cast<std::uint32_t>(i);
+                return;
+            }
         }
     }
 

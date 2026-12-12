@@ -395,8 +395,8 @@ TEST_CASE("a packet's sun indexes the first directional light in hierarchy order
 
     REQUIRE(packet.directionalLights.size() == 3);
     REQUIRE(packet.hasSun);
-    REQUIRE(packet.sun < packet.directionalLights.size());
-    const PacketLight<DirectionalLight>& sun = packet.directionalLights[packet.sun];
+    REQUIRE(packet.sunIndex < packet.directionalLights.size());
+    const PacketLight<DirectionalLight>& sun = packet.directionalLights[packet.sunIndex];
     CHECK(sun.entity == child);
     CHECK(sun.light.illuminance == 100000.0f);
     CHECK(sun.world == scene.getComponent<Transform>(child).getWorldMatrix());
@@ -410,13 +410,13 @@ TEST_CASE("a scene with no directional light set as sun gives a packet with no s
 
     FramePacket packet;
     packet.hasSun = true;
-    packet.sun = 5;
+    packet.sunIndex = 5;
     bool warnedNoCamera = false;
     TechEngine::FrameExtraction::extractFramePacket(scene, warnedNoCamera, packet);
 
     CHECK(packet.directionalLights.size() == 2);
     CHECK_FALSE(packet.hasSun);
-    CHECK(packet.sun == 0);
+    CHECK(packet.sunIndex == 0);
 }
 
 TEST_CASE("extracting again moves the packet's sun when the flagged light changes", "[client][extraction][light]") {
@@ -431,14 +431,14 @@ TEST_CASE("extracting again moves the packet's sun when the flagged light change
     bool warnedNoCamera = false;
     TechEngine::FrameExtraction::extractFramePacket(scene, warnedNoCamera, packet);
     REQUIRE(packet.hasSun);
-    CHECK(packet.directionalLights[packet.sun].entity == morning);
+    CHECK(packet.directionalLights[packet.sunIndex].entity == morning);
 
     scene.getComponent<DirectionalLight>(morning).sun = false;
     scene.getComponent<DirectionalLight>(evening).sun = true;
     TechEngine::FrameExtraction::extractFramePacket(scene, warnedNoCamera, packet);
 
     REQUIRE(packet.hasSun);
-    CHECK(packet.directionalLights[packet.sun].entity == evening);
+    CHECK(packet.directionalLights[packet.sunIndex].entity == evening);
 }
 
 TEST_CASE("a scene whose registry has no camera or light types gives empty lists", "[client][extraction][light][camera]") {

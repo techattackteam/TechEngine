@@ -11,9 +11,8 @@ float distributionGgx(float NoH, float alpha) {
 
 float visibilitySmithGgxCorrelated(float NoV, float NoL, float alpha) {
     float alphaPowered = alpha * alpha;
-    float a2 = alphaPowered;
-    float viewTerm = NoL * sqrt(NoV * NoV * (1 - a2) + a2);
-    float lightTerm = NoV * sqrt(NoL * NoL * (1 - a2) + a2);
+    float viewTerm = NoL * sqrt(NoV * NoV * (1 - alphaPowered) + alphaPowered);
+    float lightTerm = NoV * sqrt(NoL * NoL * (1 - alphaPowered) + alphaPowered);
     float V = 0.5 / (viewTerm + lightTerm);
     return V;
 }
@@ -28,13 +27,13 @@ float glossFromAlpha(float alpha) {
 
 // Without the albedo and the 1 / PI, so the DFG table's blue channel integrates the same function the lights use.
 float diffuseChan(float NoV, float NoL, float NoH, float LoH, float gloss) {
-    float roughEnd = LoH + pow(1 - LoH, 5);                                           // Fd0, the rough end
-    float smoothEnd = mix(1.0f, 0.25f, pow(1 - NoL, 5)) * mix(1.0f, 0.25f, pow(1 - NoV, 5));  // Fd1, the smooth end
+    float roughEnd = LoH + pow(1 - LoH, 5);
+    float smoothEnd = mix(1.0, 0.25, pow(1 - NoL, 5)) * mix(1.0, 0.25, pow(1 - NoV, 5));
     float blend = clamp(2.2 * gloss - 0.5, 0, 1);
 
     float A = 34.5 * gloss * gloss - 59 * gloss + 24.5;
     float B = max(73.2 * gloss - 21.2, 8.9);
 
-    float Fd = mix(roughEnd, smoothEnd, blend) + A * exp2(-B * sqrt(NoH)) * LoH;// the last term is the retroreflective bump
+    float Fd = mix(roughEnd, smoothEnd, blend) + A * exp2(-B * sqrt(NoH)) * LoH;
     return Fd;
 }

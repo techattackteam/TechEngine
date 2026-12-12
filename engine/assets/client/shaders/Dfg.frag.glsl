@@ -2,6 +2,7 @@
 
 // The table's size is also DFG_TABLE_SIZE in engine/client/src/render/FrameRenderer.cpp; change both together.
 const float DFG_TABLE_SIZE = 128.0;
+const uint SAMPLE_COUNT = 1024u;
 
 out vec4 outColor;
 
@@ -21,7 +22,7 @@ vec3 importanceSampleGgx(vec2 point, float alpha) {
 }
 
 void main() {
-    int N = 1024;
+    outColor = vec4(0.0, 0.0, 0.0, 1.0);
     // A texel's value belongs to its centre, so a linear read at (NoV, roughness) needs no remapping.
     float NoV = gl_FragCoord.x / DFG_TABLE_SIZE;
     float roughness = gl_FragCoord.y / DFG_TABLE_SIZE;
@@ -29,9 +30,8 @@ void main() {
     float alpha = roughness * roughness;
     vec3 V = vec3(sqrt(1 - NoV * NoV), 0, NoV);
 
-    // Red and green are the scale and bias of the specular's Fresnel, so that the specular's integral over the hemisphere is
-    for (uint i = 0; i < N; i++) {
-        vec3 H = importanceSampleGgx(hammersley(i, N), alpha);
+    for (uint i = 0u; i < SAMPLE_COUNT; i++) {
+        vec3 H = importanceSampleGgx(hammersley(i, SAMPLE_COUNT), alpha);
         vec3 L = 2 * dot(V, H) * H - V;
         float NoL = L.z, NoH = H.z, VoH = max(dot(V, H), 0);
         if (NoL > 0) {
@@ -42,10 +42,9 @@ void main() {
         }
     }
 
-    // Blue is the diffuse's integral over the hemisphere, so that Lambert would give exactly 1.
     float gloss = glossFromAlpha(alpha);
-    for (int i = 0; i < N; i++) {
-        vec2 point = hammersley(uint(i), uint(N));
+    for (uint i = 0u; i < SAMPLE_COUNT; i++) {
+        vec2 point = hammersley(i, SAMPLE_COUNT);
         float phi = 2 * PI * point.x;
         float cosTheta = sqrt(1 - point.y);
         float sinTheta = sqrt(point.y);
@@ -53,5 +52,5 @@ void main() {
         vec3 H = normalize(V + L);
         outColor.b += diffuseChan(NoV, L.z, H.z, dot(L, H), gloss);
     }
-    outColor = vec4(outColor.r / float(N), outColor.g / float(N), outColor.b / float(N), 1.0);
+    outColor = vec4(outColor.rgb / float(SAMPLE_COUNT), 1.0);
 }

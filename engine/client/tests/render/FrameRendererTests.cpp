@@ -1164,7 +1164,7 @@ static void addSun(FramePacket& packet, const Mat4& world, const float illuminan
     light.illuminance = illuminance;
     packet.directionalLights.push_back(TechEngine::PacketLight<TechEngine::DirectionalLight>{.world = world, .light = light});
     packet.hasSun = true;
-    packet.sun = static_cast<std::uint32_t>(packet.directionalLights.size() - 1);
+    packet.sunIndex = static_cast<std::uint32_t>(packet.directionalLights.size() - 1);
 }
 
 TEST_CASE("a view in Unlit draws the base colour, a view in Lit lights a lit material only through the sun and draws an unlit material's base colour times the exposure, and a view that names no mode draws Lit", "[client][render][window][gpu][viewmodes]") {

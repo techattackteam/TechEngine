@@ -205,7 +205,15 @@ namespace TechEngine {
         uniforms.viewMode = static_cast<std::uint32_t>(view.viewMode);
         uniforms.exposure = view.viewMode == ViewMode::Lit ? getExposure(camera.settings.exposure) : 1.0F;
         uniforms.dfgTable = m_dfgTable.valid() ? m_device->getBindlessHandle(m_dfgTable) : 0;
-        // TODO(S13-T4): from frame.packet's sun, when it has one: toSun from its world matrix (it shines along local -Z), lux times colour, and half its angular diameter in radians.
+
+        if (frame.packet != nullptr && frame.packet->hasSun && frame.packet->sunIndex < frame.packet->directionalLights.size()) {
+            const PacketLight<DirectionalLight>& sun = frame.packet->directionalLights[frame.packet->sunIndex];
+            uniforms.toSun = glm::normalize(Vec3(sun.world[2]));
+            uniforms.sunIlluminance = sun.light.illuminance * Vec3(sun.light.color);
+            uniforms.sunAngularRadius = glm::radians(sun.light.angularDiameter) * 0.5F;
+            uniforms.hasSun = 1;
+        }
+
         const std::error_code writeError = writeStream(m_frameUniforms, std::as_bytes(std::span{&uniforms, 1}));
         if (writeError) {
             return writeError;
@@ -497,10 +505,9 @@ namespace TechEngine {
                 return;
             }
             m_device->makeTextureResident(m_dfgTable);
-            const RenderTargetDescription pass = RenderTargetDescription{m_dfgTable, TextureHandle{}};
-            m_device->createRenderTarget(pass, m_dfgTarget);
-            if (!m_dfgTarget.valid()) {
-                TE_LOGGER_ERROR("Failed to create the DFG table render target");
+            const std::error_code targetError = m_device->createRenderTarget(RenderTargetDescription{m_dfgTable, TextureHandle{}}, m_dfgTarget);
+            if (targetError) {
+                TE_LOGGER_ERROR("Failed to create the DFG table render target: {0}", targetError.message());
                 m_device->destroyTexture(m_dfgTable);
                 m_dfgTable = {};
                 return;
