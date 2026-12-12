@@ -16,7 +16,7 @@ struct GpuMaterial {
     float normalScale;
     uvec2 textureHandles[4];
     uint shadingModel;
-    uint padding0;
+    float specular;
     uint padding1;
     uint padding2;
 };

@@ -20,7 +20,8 @@ namespace TechEngine {
         // Base color, packed ORM, normal and emissive. Each handle is two words, low word first, the order sampler2D(uvec2) reads.
         std::array<std::uint32_t, 2 * MATERIAL_TEXTURE_INPUT_COUNT> textureHandles{};
         std::uint32_t shadingModel = 0;
-        std::array<std::uint32_t, 3> padding{};
+        float specular = 0.0f;
+        std::array<std::uint32_t, 2> padding{};
 
         void setTextureHandle(std::size_t input, std::uint64_t bindlessHandle);
 
@@ -30,4 +31,5 @@ namespace TechEngine {
     static_assert(sizeof(GpuMaterial) == 96, "a material record is 96 bytes in the shader's std430 buffer");
     static_assert(offsetof(GpuMaterial, textureHandles) == 48, "the texture handles start at byte 48 of a record");
     static_assert(offsetof(GpuMaterial, shadingModel) == 80, "the shading model sits at byte 80 of a record");
+    static_assert(offsetof(GpuMaterial, specular) == 84, "the specular value sits at byte 84 of a record");
 }

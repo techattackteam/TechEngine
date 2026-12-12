@@ -71,6 +71,7 @@ static Material makeTexturedMaterial() {
     material.normalTexture = textureRef(NORMAL_ID);
     material.emissiveFactor = Vec3(4.0f, 2.0f, 1.0f);
     material.emissiveTexture = textureRef(EMISSIVE_ID);
+    material.specular = 0.75f;
     return material;
 }
 
@@ -112,6 +113,7 @@ static std::vector<std::byte> writeRawMaterial(const RawMaterial& raw) {
         writer.write(0.0f);
     }
     writer.write(std::uint64_t{0});
+    writer.write(0.5f);
     return bytes;
 }
 
@@ -185,6 +187,29 @@ TEST_CASE("a default material round-trips with the default factors", "[core][mat
     CHECK(loaded == Material{});
 }
 
+TEST_CASE("a version 2 material round-trips its specular value", "[core][material]") {
+    for (const float specular: {0.0f, 0.25f, 1.0f}) {
+        Material written = makeTexturedMaterial();
+        written.specular = specular;
+
+        Material loaded;
+        REQUIRE(loaded.read(writeMaterial(written)) == std::error_code{});
+        CHECK(loaded.specular == specular);
+        CHECK(loaded == written);
+    }
+}
+
+TEST_CASE("a material that sets no specular writes and reads back 0.5", "[core][material]") {
+    Material written;
+    written.id = MATERIAL_ASSET_ID;
+
+    Material loaded;
+    loaded.specular = 0.0f;
+    REQUIRE(loaded.read(writeMaterial(written)) == std::error_code{});
+
+    CHECK(loaded.specular == 0.5f);
+}
+
 TEST_CASE("every shading model, alpha mode and sidedness round-trips", "[core][material]") {
     const std::vector<MaterialShadingModel> shadingModels{MaterialShadingModel::Lit, MaterialShadingModel::Unlit};
     const std::vector<MaterialAlphaMode> alphaModes{MaterialAlphaMode::Opaque, MaterialAlphaMode::Cutout, MaterialAlphaMode::Blended};
@@ -255,13 +280,13 @@ TEST_CASE("read rejects bytes that break the container and leaves the material u
     std::vector<std::byte> bytes;
     std::error_code expected;
 
-    SECTION("bytes after the emissive texture") {
+    SECTION("bytes after the specular value") {
         bytes = writeMaterial(makeTexturedMaterial());
         bytes.push_back(std::byte{0});
         expected = ReadError::Malformed;
     }
 
-    SECTION("bytes cut inside the emissive texture") {
+    SECTION("bytes cut inside the specular value") {
         bytes = writeMaterial(makeTexturedMaterial());
         bytes.resize(bytes.size() - 1);
         expected = ReadError::Truncated;
@@ -277,6 +302,16 @@ TEST_CASE("read rejects bytes that break the container and leaves the material u
         full.resize(prefix.size());
         bytes = std::move(full);
         expected = ReadError::Truncated;
+    }
+
+    SECTION("a version 1 material, which held no specular value") {
+        const std::vector<std::byte> current = writeMaterial(makeTexturedMaterial());
+        std::vector<std::byte> older;
+        Writer writer{older};
+        writer.writeHeader(TechEngine::BlobKind{TechEngine::MATERIAL_KIND.magic, 1});
+        older.insert(older.end(), current.begin() + TechEngine::BLOB_HEADER_SIZE, current.end() - sizeof(float));
+        bytes = std::move(older);
+        expected = ReadError::BadVersion;
     }
 
     SECTION("a version 0 material") {

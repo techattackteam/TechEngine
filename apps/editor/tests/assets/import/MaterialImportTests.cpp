@@ -549,6 +549,21 @@ TEST_CASE("an image that cannot be read is logged, its input stays empty and the
     CHECK_FALSE(fixture.exists("assets/client/Wall/Textures"));
 }
 
+TEST_CASE("import writes a specular of 0.5, even when the glTF material carries its specular and ior extensions", "[editor][assets][import][materials][os]") {
+    MaterialImportFixture fixture{"materialsSpecular"};
+    fixture.scratch.writeFile(
+        "assets/client/Kit.gltf",
+        materialsGltf(
+            2,
+            R"("extensionsUsed":["KHR_materials_specular","KHR_materials_ior"],)"
+            R"("materials":[{"name":"Coated","extensions":{"KHR_materials_specular":{"specularFactor":0.2},"KHR_materials_ior":{"ior":1.3}}},)"
+            R"({"name":"Plain"}])"));
+    fixture.importFile("Kit.gltf");
+
+    CHECK(fixture.materialNamed("Coated").specular == 0.5f);
+    CHECK(fixture.materialNamed("Plain").specular == 0.5f);
+}
+
 TEST_CASE("an OBJ material maps its diffuse colour, opacity and emissive, and is not metal", "[editor][assets][import][materials][os]") {
     MaterialImportFixture fixture{"materialsObj"};
     fixture.scratch.writeFile("assets/client/Quad.mtl", "newmtl Red\nKd 1 0 0\nd 0.5\nKe 0.1 0.2 0.3\n");

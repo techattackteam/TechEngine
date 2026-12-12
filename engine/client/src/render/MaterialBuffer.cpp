@@ -87,6 +87,7 @@ namespace TechEngine {
         material.normalScale = 1.0F;
         material.emissiveFactor = Vec3{0.0F, 0.0F, 0.0F};
         material.shadingModel = static_cast<std::uint32_t>(MaterialShadingModel::Lit);
+        material.specular = 0.5F;
         return material;
     }
 

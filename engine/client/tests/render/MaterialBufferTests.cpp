@@ -111,7 +111,7 @@ TEST_CASE("freeing record 0, a record never handed out, or a record twice fires 
     REQUIRE(materials.allocate() == record + 1);
 }
 
-TEST_CASE("the default material is white, lit, fully rough and not metallic, with no textures", "[client][render][material]") {
+TEST_CASE("the default material is white, lit, fully rough, not metallic and at the default specular, with no textures", "[client][render][material]") {
     const GpuMaterial material = MaterialBuffer::getDefaultMaterial();
 
     REQUIRE(material.albedo == Vec4{1.0F, 1.0F, 1.0F, 1.0F});
@@ -121,6 +121,7 @@ TEST_CASE("the default material is white, lit, fully rough and not metallic, wit
     REQUIRE(material.metallicFactor == 0.0F);
     REQUIRE(material.normalScale == 1.0F);
     REQUIRE(material.shadingModel == 0);
+    REQUIRE(material.specular == 0.5F);
     for (const std::uint32_t word: material.textureHandles) {
         REQUIRE(word == 0);
     }

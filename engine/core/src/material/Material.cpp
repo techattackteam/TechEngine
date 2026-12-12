@@ -37,6 +37,7 @@ namespace TechEngine {
         writer.write(emissiveFactor.g);
         writer.write(emissiveFactor.b);
         writer.write(emissiveTexture);
+        writer.write(specular);
     }
 
     std::error_code Material::read(const std::span<const std::byte> bytes) {
@@ -74,6 +75,7 @@ namespace TechEngine {
         reader.read(readMaterial.emissiveFactor.g);
         reader.read(readMaterial.emissiveFactor.b);
         reader.read(readMaterial.emissiveTexture);
+        reader.read(readMaterial.specular);
         if (!reader.ok()) {
             return reader.error();
         }
