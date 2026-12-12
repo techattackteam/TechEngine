@@ -16,7 +16,7 @@
 namespace TechEngine {
     struct Texture;
 
-    inline constexpr BlobKind MATERIAL_KIND{0x414D4554, 1};
+    inline constexpr BlobKind MATERIAL_KIND{0x414D4554, 2};
 
     inline constexpr StringId MATERIAL_TYPE_TAG{"TechEngine.Material"};
 
@@ -41,19 +41,27 @@ namespace TechEngine {
         MaterialSurface surface = MaterialSurface::Standard;
         MaterialShadingModel shadingModel = MaterialShadingModel::Lit;
         MaterialAlphaMode alphaMode = MaterialAlphaMode::Opaque;
+
         float alphaCutoff = 0.5f;
         bool doubleSided = false;
+
         Vec4 baseColorFactor = Vec4(1.0f);
         AssetRef<Texture> baseColorTexture;
+
         float occlusionStrength = 1.0f;
         float roughnessFactor = 1.0f;
         float metallicFactor = 1.0f;
+
         // Occlusion in red, roughness in green, metallic in blue.
         AssetRef<Texture> occlusionRoughnessMetallicTexture;
+
         float normalScale = 1.0f;
         AssetRef<Texture> normalTexture;
+
         Vec3 emissiveFactor = Vec3(0.0f);
         AssetRef<Texture> emissiveTexture;
+
+        float specular = 0.5f;
 
         void write(std::vector<std::byte>& out) const;
 

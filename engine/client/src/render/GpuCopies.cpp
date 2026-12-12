@@ -246,6 +246,8 @@ namespace TechEngine {
         gpuMaterial.metallicFactor = material.metallicFactor;
         gpuMaterial.normalScale = material.normalScale;
         gpuMaterial.shadingModel = static_cast<std::uint32_t>(material.shadingModel);
+        gpuMaterial.specular = material.specular;
+
         copy.alphaMode = material.alphaMode;
         copy.doubleSided = material.doubleSided;
         resolveTextureSlots(material, record.dependencies, copy.textureSlots);

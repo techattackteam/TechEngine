@@ -718,6 +718,7 @@ static Material makeMaterial() {
     material.metallicFactor = 0.625F;
     material.normalScale = 1.5F;
     material.emissiveFactor = Vec3{2.0F, 3.0F, 4.0F};
+    material.specular = 0.25F;
     return material;
 }
 
@@ -801,6 +802,7 @@ TEST_CASE("each material writes its 96-byte record with the handles of the input
     CHECK(record.metallicFactor == material.metallicFactor);
     CHECK(record.normalScale == material.normalScale);
     CHECK(record.shadingModel == static_cast<std::uint32_t>(TechEngine::MaterialShadingModel::Unlit));
+    CHECK(record.specular == material.specular);
     CHECK(packedHandle != 0);
     CHECK(emissiveHandle != 0);
     CHECK(handleAt(record, BASE_COLOR_INPUT) == 0);
