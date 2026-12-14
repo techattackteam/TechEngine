@@ -14,6 +14,8 @@ out vec4 outColor;
 // The largest finite value of the half-float colour target; anything above it would be written as infinity.
 const float HALF_FLOAT_MAX = 65504.0;
 
+// Moves the reflected ray to the nearest point on the sun's disk (Lagarde and de Rousiers 2014, "Moving Frostbite to
+// PBR"), so a smooth surface shows a round highlight instead of a dot.
 vec3 sunSpecularDirection(vec3 reflected) {
     float reflectedToSun = clamp(dot(reflected, toSun), -1.0, 1.0);
     float diskCosine = cos(sunAngularRadius);
@@ -54,6 +56,9 @@ vec3 evaluateLobes(ShadingInputs shading, vec3 toView, vec3 toLight, vec3 specul
     float specularVoH = clamp(dot(toView, specularHalf), 0.0, 1.0);
     vec3 specular = distributionGgx(specularNoH, alpha) * visibilitySmithGgxCorrelated(NoV, specularNoL, alpha) * fresnelSchlick(shading.f0, shading.f90, specularVoH);
 
+    // GGX loses the light that bounces more than once between microfacets. The scale below (Turquin 2019, "Practical
+    // multiple scattering compensation for microfacet models") puts it back, using the single-scattering albedo from
+    // the DFG table.
     float singleScatter = dfg.r + dfg.g;
     specular *= 1.0 + shading.f0 * (1.0 / singleScatter - 1.0);
 
@@ -67,13 +72,17 @@ vec3 lightSun(ShadingInputs shading, vec3 toView, vec3 dfg) {
 
 vec3 lightLocal(ShadingInputs shading, vec3 toView, vec3 dfg, GpuLight light) {
     vec3 lightVector = light.position - worldPosition;
+    // The 0.0001 floor is 1 cm squared, so a pixel at the light divides by it instead of by zero.
     float distanceSquared = max(dot(lightVector, lightVector), 0.0001);
     vec3 toLight = lightVector * inversesqrt(distanceSquared);
 
+    // The inverse-square law, times a window that fades it smoothly to exactly 0 at the light's range (Lagarde and de Rousiers
+    // 2014, "Moving Frostbite to PBR"). The cone below comes from the same paper.
     float rangeFactor = distanceSquared * light.inverseRangeSquared;
     float window = clamp(1.0 - rangeFactor * rangeFactor, 0.0, 1.0);
     float distanceAttenuation = window * window / distanceSquared;
 
+    // light.direction points away from the light, hence -toLight. The scale and offset map cos(outer)..cos(inner) to 0..1.
     float cone = clamp(dot(light.direction, -toLight) * light.coneScale + light.coneOffset, 0.0, 1.0);
     float coneAttenuation = cone * cone;
 
