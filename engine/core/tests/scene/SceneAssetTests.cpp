@@ -1,6 +1,9 @@
 #include <TechEngine/base/diagnostics/Log.hpp>
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/base/stringid/StringId.hpp>
+#include <TechEngine/core/components/Hierarchy.hpp>
+#include <TechEngine/core/components/Name.hpp>
+#include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/jobs/JobSystem.hpp>
 #include <TechEngine/core/resources/AssetRef.hpp>
 #include <TechEngine/core/resources/ResourceCache.hpp>
@@ -9,9 +12,6 @@
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 #include <TechEngine/core/scene/SceneAsset.hpp>
-#include <TechEngine/core/scene/components/Hierarchy.hpp>
-#include <TechEngine/core/scene/components/Name.hpp>
-#include <TechEngine/core/scene/components/Transform.hpp>
 #include <TechEngine/core/serialization/BlobHeader.hpp>
 #include <TechEngine/core/serialization/ReadError.hpp>
 #include <TechEngine/core/serialization/Writer.hpp>

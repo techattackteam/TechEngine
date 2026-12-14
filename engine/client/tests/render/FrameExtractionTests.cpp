@@ -1,19 +1,19 @@
 #include <TechEngine/client/render/FrameExtraction.hpp>
 #include <TechEngine/client/render/FramePacket.hpp>
-#include <TechEngine/core/camera/Camera.hpp>
-#include <TechEngine/core/light/DirectionalLight.hpp>
-#include <TechEngine/core/light/PointLight.hpp>
-#include <TechEngine/core/light/SpotLight.hpp>
-#include <TechEngine/core/mesh/MeshRenderer.hpp>
+#include <TechEngine/core/components/Camera.hpp>
+#include <TechEngine/core/components/Hierarchy.hpp>
+#include <TechEngine/core/components/MeshRenderer.hpp>
+#include <TechEngine/core/components/Name.hpp>
+#include <TechEngine/core/components/Transform.hpp>
+#include <TechEngine/core/components/light/DirectionalLight.hpp>
+#include <TechEngine/core/components/light/PointLight.hpp>
+#include <TechEngine/core/components/light/SpotLight.hpp>
 #include <TechEngine/core/resources/AssetRef.hpp>
 #include <TechEngine/core/resources/ResourceHandle.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
-#include <TechEngine/core/scene/components/Hierarchy.hpp>
-#include <TechEngine/core/scene/components/Name.hpp>
-#include <TechEngine/core/scene/components/Transform.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 

@@ -1,10 +1,10 @@
 #pragma once
 
 #include <TechEngine/base/math/Math.hpp>
+#include <TechEngine/core/components/MeshRenderer.hpp>
 #include <TechEngine/core/jobs/JobSystem.hpp>
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
-#include <TechEngine/core/mesh/MeshRenderer.hpp>
 #include <TechEngine/core/model/Model.hpp>
 #include <TechEngine/core/renderer/RendererSettings.hpp>
 #include <TechEngine/core/resources/AssetRef.hpp>

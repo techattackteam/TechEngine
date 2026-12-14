@@ -1,6 +1,6 @@
 #include <TechEngine/base/math/Math.hpp>
+#include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
-#include <TechEngine/core/scene/components/Transform.hpp>
 
 #include <edit/scene/GizmoEditCommand.hpp>
 #include <edit/session/EditRecord.hpp>

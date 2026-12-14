@@ -1,5 +1,5 @@
 #include <TechEngine/base/diagnostics/Log.hpp>
-#include <TechEngine/core/camera/Camera.hpp>
+#include <TechEngine/core/components/Camera.hpp>
 #include <TechEngine/core/scene/ComponentFlag.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 

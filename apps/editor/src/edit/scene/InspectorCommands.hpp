@@ -3,11 +3,11 @@
 #include <TechEngine/app/Command.hpp>
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/base/stringid/StringId.hpp>
+#include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/resources/ResourceHandle.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/ComponentTypeId.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
-#include <TechEngine/core/scene/components/Transform.hpp>
 
 #include <edit/fields/FieldValue.hpp>
 

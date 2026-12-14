@@ -1,13 +1,13 @@
 #include <TechEngine/base/diagnostics/Log.hpp>
-#include <TechEngine/core/camera/Camera.hpp>
-#include <TechEngine/core/mesh/MeshRenderer.hpp>
+#include <TechEngine/core/components/Camera.hpp>
+#include <TechEngine/core/components/MeshRenderer.hpp>
+#include <TechEngine/core/components/Name.hpp>
+#include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/resources/ResourceCache.hpp>
 #include <TechEngine/core/resources/Side.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 #include <TechEngine/core/scene/SceneAsset.hpp>
-#include <TechEngine/core/scene/components/Name.hpp>
-#include <TechEngine/core/scene/components/Transform.hpp>
 #include <TechEngine/core/serialization/Writer.hpp>
 
 #include <assets/index/AssetIndex.hpp>

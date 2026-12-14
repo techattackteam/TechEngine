@@ -1,7 +1,7 @@
+#include <TechEngine/core/components/Name.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 #include <TechEngine/core/scene/SceneCommandBuffer.hpp>
-#include <TechEngine/core/scene/components/Name.hpp>
 
 #include <scene/SceneTestRegistry.hpp>
 

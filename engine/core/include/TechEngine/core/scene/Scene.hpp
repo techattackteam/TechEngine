@@ -1,6 +1,7 @@
 #pragma once
 
 #include <TechEngine/base/math/Math.hpp>
+#include <TechEngine/core/components/Hierarchy.hpp>
 #include <TechEngine/core/events/EventRegistry.hpp>
 #include <TechEngine/core/events/EventStreamManager.hpp>
 #include <TechEngine/core/events/EventTypeId.hpp>
@@ -8,7 +9,6 @@
 #include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/core/scene/Query.hpp>
 #include <TechEngine/core/scene/SceneCommandBuffer.hpp>
-#include <TechEngine/core/scene/components/Hierarchy.hpp>
 
 #include <concepts>
 #include <cstddef>

@@ -2,7 +2,7 @@
 #include <TechEngine/base/diagnostics/Log.hpp>
 #include <TechEngine/base/diagnostics/Profile.hpp>
 #include <TechEngine/base/stringid/StringId.hpp>
-#include <TechEngine/core/camera/Camera.hpp>
+#include <TechEngine/core/components/Camera.hpp>
 #include <TechEngine/core/resources/ResourceCache.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
 #include <TechEngine/core/scene/ComponentStorage.hpp>

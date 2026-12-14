@@ -1,6 +1,6 @@
+#include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/scene/ComponentTypeId.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
-#include <TechEngine/core/scene/components/Transform.hpp>
 
 #include <edit/EditorCommands.hpp>
 #include <edit/assets/AssetDragPayload.hpp>

@@ -1,6 +1,6 @@
 #include <TechEngine/base/diagnostics/Log.hpp>
+#include <TechEngine/core/components/Name.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
-#include <TechEngine/core/scene/components/Name.hpp>
 
 #include <edit/scene/HierarchyCommands.hpp>
 #include <edit/session/EditSession.hpp>

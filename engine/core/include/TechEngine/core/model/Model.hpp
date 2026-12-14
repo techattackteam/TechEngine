@@ -2,8 +2,8 @@
 
 #include <TechEngine/base/stringid/StringId.hpp>
 #include <TechEngine/core/assets/ImportBlock.hpp>
+#include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
-#include <TechEngine/core/scene/components/Transform.hpp>
 #include <TechEngine/core/serialization/BlobHeader.hpp>
 
 #include <cstddef>

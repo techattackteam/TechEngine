@@ -1,4 +1,4 @@
-#include <TechEngine/core/mesh/MeshRenderer.hpp>
+#include <TechEngine/core/components/MeshRenderer.hpp>
 #include <TechEngine/core/scene/SceneAsset.hpp>
 
 #include <assets/index/AssetIndex.hpp>

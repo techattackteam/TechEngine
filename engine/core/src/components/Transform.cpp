@@ -1,5 +1,5 @@
+#include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
-#include <TechEngine/core/scene/components/Transform.hpp>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>

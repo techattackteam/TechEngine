@@ -1,9 +1,9 @@
 #include <TechEngine/core/SimulationContext.hpp>
+#include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/events/EventRegistry.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 #include <TechEngine/core/scene/SceneCommandBuffer.hpp>
-#include <TechEngine/core/scene/components/Transform.hpp>
 #include <TechEngine/core/systems/SerialExecutor.hpp>
 #include <TechEngine/core/systems/TaskGraph.hpp>
 #include <TechEngine/testing/AssertCapture.hpp>
