@@ -2,8 +2,8 @@
 #include <TechEngine/client/render/FramePacket.hpp>
 #include <TechEngine/client/render/RenderView.hpp>
 #include <TechEngine/core/TimingMetrics.hpp>
-#include <TechEngine/core/components/DirectionalLight.hpp>
-#include <TechEngine/core/components/PointLight.hpp>
+#include <TechEngine/core/components/light/DirectionalLight.hpp>
+#include <TechEngine/core/components/light/PointLight.hpp>
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
 #include <TechEngine/core/renderer/RendererSettings.hpp>

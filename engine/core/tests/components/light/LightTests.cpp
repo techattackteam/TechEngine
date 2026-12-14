@@ -1,7 +1,7 @@
 #include <TechEngine/base/math/Math.hpp>
-#include <TechEngine/core/components/DirectionalLight.hpp>
-#include <TechEngine/core/components/PointLight.hpp>
-#include <TechEngine/core/components/SpotLight.hpp>
+#include <TechEngine/core/components/light/DirectionalLight.hpp>
+#include <TechEngine/core/components/light/PointLight.hpp>
+#include <TechEngine/core/components/light/SpotLight.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/ComponentFlag.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>

@@ -49,13 +49,13 @@ techengine_module(core
           include/TechEngine/core/assets/ImportBlock.hpp
           include/TechEngine/core/assets/PackSource.hpp
           include/TechEngine/core/components/Camera.hpp
-          include/TechEngine/core/components/DirectionalLight.hpp
           include/TechEngine/core/components/Hierarchy.hpp
           include/TechEngine/core/components/MeshRenderer.hpp
           include/TechEngine/core/components/Name.hpp
-          include/TechEngine/core/components/PointLight.hpp
-          include/TechEngine/core/components/SpotLight.hpp
           include/TechEngine/core/components/Transform.hpp
+          include/TechEngine/core/components/light/DirectionalLight.hpp
+          include/TechEngine/core/components/light/PointLight.hpp
+          include/TechEngine/core/components/light/SpotLight.hpp
           include/TechEngine/core/events/EventRegistry.hpp
           include/TechEngine/core/events/EventTypeId.hpp
           include/TechEngine/core/events/EventStream.hpp
@@ -132,10 +132,10 @@ if(TE_BUILD_TESTS)
           tests/assets/PackSourceTests.cpp
           tests/components/CameraTests.cpp
           tests/components/HierarchyTests.cpp
-          tests/components/LightTests.cpp
           tests/components/MeshRendererTests.cpp
           tests/components/NameTests.cpp
           tests/components/TransformTests.cpp
+          tests/components/light/LightTests.cpp
           tests/events/EventRegistryTests.cpp
           tests/events/EventStreamTests.cpp
           tests/events/EventStreamManagerTests.cpp

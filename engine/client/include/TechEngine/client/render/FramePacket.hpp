@@ -3,9 +3,9 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/base/time/Clock.hpp>
 #include <TechEngine/core/components/Camera.hpp>
-#include <TechEngine/core/components/DirectionalLight.hpp>
-#include <TechEngine/core/components/PointLight.hpp>
-#include <TechEngine/core/components/SpotLight.hpp>
+#include <TechEngine/core/components/light/DirectionalLight.hpp>
+#include <TechEngine/core/components/light/PointLight.hpp>
+#include <TechEngine/core/components/light/SpotLight.hpp>
 #include <TechEngine/core/resources/ResourceHandle.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/platform/input/InputBuffer.hpp>
