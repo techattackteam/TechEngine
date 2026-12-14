@@ -534,15 +534,22 @@ namespace TechEngine {
             TE_LOGGER_WARN("{0} names no startup scene, so the existing {1} becomes it", MANIFEST_PATH, STARTUP_SCENE_PATH);
             id = existing->id;
         } else {
+            // Checked before the mesh is created, so a refused scene leaves no mesh behind.
+            const std::error_code pathError = checkNewAssetPath(STARTUP_SCENE_PATH);
+            if (pathError) {
+                TE_LOGGER_ERROR("{0} exists but is not an indexed asset, so it is not overwritten and the editor opens on an empty scene: {1}", STARTUP_SCENE_PATH, pathError.message());
+                return;
+            }
             id = writeStartupScene(scene);
             scene.clear();
-            const std::error_code loadError = SceneAsset{id}.load(m_resources, scene, m_sceneHandle);
-            if (loadError) {
-                TE_LOGGER_ERROR("The startup scene {0:#018x} was written but does not load back, so the editor opens on an empty scene: {1}", id.value(), loadError.message());
-            } else {
-                rebuildMaterialSlots(scene, m_resources, m_sceneHandle);
-                m_session.setSceneFile(SceneFile{.id = id, .path = std::string(STARTUP_SCENE_PATH)});
-            }
+        }
+
+        const std::error_code loadError = SceneAsset{id}.load(m_resources, scene, m_sceneHandle);
+        if (loadError) {
+            TE_LOGGER_ERROR("The startup scene {0:#018x} does not load, so the editor opens on an empty scene: {1}", id.value(), loadError.message());
+        } else {
+            rebuildMaterialSlots(scene, m_resources, m_sceneHandle);
+            m_session.setSceneFile(SceneFile{.id = id, .path = std::string(STARTUP_SCENE_PATH)});
         }
 
         m_project.setExportStartupScene(Role::Client, id);
@@ -551,8 +558,6 @@ namespace TechEngine {
     }
 
     ResourceId EditorApp::writeStartupScene(Scene& scene) {
-        // Checked before the mesh is created, so a refused scene leaves no mesh behind.
-        requireNewAssetPath(STARTUP_SCENE_PATH);
         const ResourceId meshId = findOrCreateTriangleMesh();
 
         const Entity parent = scene.createEntity();
@@ -589,7 +594,8 @@ namespace TechEngine {
     }
 
     ResourceId EditorApp::createAsset(const std::string_view path, const StringId typeTag, const Side side, const std::function<void(ResourceId, std::vector<std::byte>&)>& write) {
-        requireNewAssetPath(path);
+        const std::error_code pathError = checkNewAssetPath(path);
+        TE_CHECK(!pathError, "{0} exists but is not an indexed asset, so it is not overwritten", path);
 
         const ResourceId id = m_assets.generateId();
         std::vector<std::byte> bytes;
@@ -605,9 +611,15 @@ namespace TechEngine {
         return id;
     }
 
-    void EditorApp::requireNewAssetPath(const std::string_view path) const {
+    std::error_code EditorApp::checkNewAssetPath(const std::string_view path) const {
         FileStatus status;
         const std::error_code statusError = m_files.status(path, status);
-        TE_CHECK(statusError == FileError::NotFound, "{0} exists but is not an indexed asset, so it is not overwritten", path);
+        if (statusError == FileError::NotFound) {
+            return {};
+        }
+        if (statusError) {
+            return statusError;
+        }
+        return FileError::AlreadyExists;
     }
 }

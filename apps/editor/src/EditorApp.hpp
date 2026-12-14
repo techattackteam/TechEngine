@@ -148,6 +148,6 @@ namespace TechEngine {
 
         ResourceId createAsset(std::string_view path, StringId typeTag, Side side, const std::function<void(ResourceId, std::vector<std::byte>&)>& write);
 
-        void requireNewAssetPath(std::string_view path) const;
+        std::error_code checkNewAssetPath(std::string_view path) const;
     };
 }
