@@ -130,15 +130,18 @@ if(TE_BUILD_TESTS)
           tests/EngineContextTests.cpp
           tests/assets/ImportBlockTests.cpp
           tests/assets/PackSourceTests.cpp
-          tests/camera/CameraTests.cpp
+          tests/components/CameraTests.cpp
+          tests/components/HierarchyTests.cpp
+          tests/components/LightTests.cpp
+          tests/components/MeshRendererTests.cpp
+          tests/components/NameTests.cpp
+          tests/components/TransformTests.cpp
           tests/events/EventRegistryTests.cpp
           tests/events/EventStreamTests.cpp
           tests/events/EventStreamManagerTests.cpp
           tests/jobs/DedicatedThreadTests.cpp
           tests/jobs/JobSystemTests.cpp
-          tests/light/LightTests.cpp
           tests/material/MaterialTests.cpp
-          tests/mesh/MeshRendererTests.cpp
           tests/mesh/MeshTests.cpp
           tests/model/ModelTests.cpp
           tests/renderer/RendererSettingsTests.cpp
@@ -150,13 +153,10 @@ if(TE_BUILD_TESTS)
           tests/scene/ArchetypeTests.cpp
           tests/scene/ComponentRegistryTests.cpp
           tests/scene/EntitySlotsTests.cpp
-          tests/scene/HierarchyTests.cpp
-          tests/scene/NameTests.cpp
           tests/scene/QueryTests.cpp
           tests/scene/SceneAssetTests.cpp
           tests/scene/SceneComponentTests.cpp
           tests/scene/SceneEventTests.cpp
-          tests/scene/TransformTests.cpp
           tests/serialization/FieldVisitorTests.cpp
           tests/serialization/ReadErrorTests.cpp
           tests/serialization/ReferenceVisitorTests.cpp
