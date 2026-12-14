@@ -1,4 +1,7 @@
 #include <TechEngine/base/math/Math.hpp>
+#include <TechEngine/core/components/light/DirectionalLight.hpp>
+#include <TechEngine/core/components/light/PointLight.hpp>
+#include <TechEngine/core/components/light/SpotLight.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 
 #include <render/FramePacketPool.hpp>
@@ -7,12 +10,14 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <array>
 #include <chrono>
 #include <cstdint>
 #include <memory>
 #include <utility>
+#include <vector>
 
 using namespace std::chrono_literals;
 using TechEngine::Clock;
@@ -23,6 +28,7 @@ using TechEngine::FrameView;
 using TechEngine::Mat4;
 using TechEngine::PacketHistory;
 using TechEngine::PacketInstance;
+using TechEngine::PacketLight;
 using TechEngine::Vec4;
 
 static std::unique_ptr<FramePacket> packetAt(FramePacketPool& pool, std::uint64_t tick, std::chrono::milliseconds time, float color, std::uint64_t sequence = 0) {
@@ -183,6 +189,14 @@ TEST_CASE("the history hands out its previous and current packets, and null for 
     CHECK(history.getPackets() == std::array<const FramePacket*, 2>{firstPacket, editPacket});
 }
 
+template<typename Light>
+static void addLight(std::vector<PacketLight<Light>>& lights, Entity entity, const Mat4& world) {
+    PacketLight<Light> light;
+    light.entity = entity;
+    light.world = world;
+    lights.push_back(light);
+}
+
 TEST_CASE("before any packet the frame has nothing to draw", "[client][history][instances]") {
     FramePacketPool pool;
     PacketHistory history{pool};
@@ -318,4 +332,102 @@ TEST_CASE("the frame's camera is the packet's main one, not the first in its cam
     const FrameView view = frameAt(history, 1050ms);
     REQUIRE(view.hasCamera);
     CHECK(view.camera.world[3].x == 6.0f);
+}
+
+TEST_CASE("a light of each kind in both packets is interpolated, matched by entity rather than by position", "[client][history][lights]") {
+    FramePacketPool pool;
+    PacketHistory history{pool};
+    std::unique_ptr<FramePacket> previous = packetAt(pool, 1, 1000ms, 0.0F);
+    addLight(previous->directionalLights, Entity{1, 0}, translationX(0.0f));
+    addLight(previous->pointLights, Entity{2, 0}, translationX(0.0f));
+    addLight(previous->pointLights, Entity{3, 0}, translationX(10.0f));
+    addLight(previous->spotLights, Entity{4, 0}, translationX(-10.0f));
+    history.acquire(std::move(previous));
+    std::unique_ptr<FramePacket> current = packetAt(pool, 2, 1100ms, 0.0F);
+    addLight(current->directionalLights, Entity{1, 0}, translationX(4.0f));
+    addLight(current->pointLights, Entity{3, 0}, translationX(20.0f));
+    addLight(current->pointLights, Entity{2, 0}, translationX(10.0f));
+    addLight(current->spotLights, Entity{4, 0}, translationX(-20.0f));
+    history.acquire(std::move(current));
+
+    const FrameView view = frameAt(history, 1150ms);
+    REQUIRE(view.directionalLightWorlds.size() == 1);
+    REQUIRE(view.pointLightWorlds.size() == 2);
+    REQUIRE(view.spotLightWorlds.size() == 1);
+    CHECK(view.directionalLightWorlds[0][3].x == Catch::Approx(2.0f));
+    CHECK(view.pointLightWorlds[0][3].x == Catch::Approx(15.0f));
+    CHECK(view.pointLightWorlds[1][3].x == Catch::Approx(5.0f));
+    CHECK(view.spotLightWorlds[0][3].x == Catch::Approx(-15.0f));
+}
+
+TEST_CASE("a light that appears takes its current world, and one that vanishes leaves no world behind", "[client][history][lights]") {
+    FramePacketPool pool;
+    PacketHistory history{pool};
+    std::unique_ptr<FramePacket> previous = packetAt(pool, 1, 1000ms, 0.0F);
+    addLight(previous->pointLights, Entity{1, 0}, translationX(0.0f));
+    addLight(previous->spotLights, Entity{9, 0}, translationX(50.0f));
+    history.acquire(std::move(previous));
+    std::unique_ptr<FramePacket> current = packetAt(pool, 2, 1100ms, 0.0F);
+    addLight(current->pointLights, Entity{5, 0}, translationX(30.0f));
+    addLight(current->pointLights, Entity{1, 0}, translationX(10.0f));
+    history.acquire(std::move(current));
+
+    const FrameView view = frameAt(history, 1150ms);
+    REQUIRE(view.pointLightWorlds.size() == 2);
+    CHECK(view.pointLightWorlds[0][3].x == 30.0f);
+    CHECK(view.pointLightWorlds[1][3].x == Catch::Approx(5.0f));
+    CHECK(view.spotLightWorlds.empty());
+}
+
+TEST_CASE("a light entity reused with a new generation is a new light, not the old one moved", "[client][history][lights]") {
+    FramePacketPool pool;
+    PacketHistory history{pool};
+    std::unique_ptr<FramePacket> previous = packetAt(pool, 1, 1000ms, 0.0F);
+    addLight(previous->spotLights, Entity{4, 0}, translationX(0.0f));
+    history.acquire(std::move(previous));
+    std::unique_ptr<FramePacket> current = packetAt(pool, 2, 1100ms, 0.0F);
+    addLight(current->spotLights, Entity{4, 1}, translationX(10.0f));
+    history.acquire(std::move(current));
+
+    const FrameView view = frameAt(history, 1150ms);
+    REQUIRE(view.spotLightWorlds.size() == 1);
+    CHECK(view.spotLightWorlds[0][3].x == 10.0f);
+}
+
+TEST_CASE("a light keeps its own world when only one packet is held, and the frame drops every light world once the lights are gone", "[client][history][lights]") {
+    FramePacketPool pool;
+    PacketHistory history{pool};
+    std::unique_ptr<FramePacket> only = packetAt(pool, 1, 1000ms, 0.0F);
+    addLight(only->pointLights, Entity{1, 0}, translationX(3.0f));
+    addLight(only->directionalLights, Entity{2, 0}, translationX(6.0f));
+    history.acquire(std::move(only));
+
+    FrameView view;
+    history.prepareFrame(Clock::TimePoint{1050ms}, {}, view);
+    REQUIRE(view.pointLightWorlds.size() == 1);
+    REQUIRE(view.directionalLightWorlds.size() == 1);
+    CHECK(view.pointLightWorlds[0][3].x == 3.0f);
+    CHECK(view.directionalLightWorlds[0][3].x == 6.0f);
+
+    history.acquire(packetAt(pool, 2, 1100ms, 0.0F));
+    history.prepareFrame(Clock::TimePoint{1150ms}, {}, view);
+    CHECK(view.pointLightWorlds.empty());
+    CHECK(view.directionalLightWorlds.empty());
+}
+
+TEST_CASE("a light turning between two packets is blended column by column, so its world's -Z axis is shorter than 1 halfway", "[client][history][lights]") {
+    FramePacketPool pool;
+    PacketHistory history{pool};
+    std::unique_ptr<FramePacket> previous = packetAt(pool, 1, 1000ms, 0.0F);
+    addLight(previous->spotLights, Entity{1, 0}, Mat4(1.0f));
+    history.acquire(std::move(previous));
+    std::unique_ptr<FramePacket> current = packetAt(pool, 2, 1100ms, 0.0F);
+    addLight(current->spotLights, Entity{1, 0}, glm::rotate(Mat4(1.0f), glm::radians(90.0f), TechEngine::Vec3{0.0f, 1.0f, 0.0f}));
+    history.acquire(std::move(current));
+
+    const FrameView view = frameAt(history, 1150ms);
+    REQUIRE(view.spotLightWorlds.size() == 1);
+    const TechEngine::Vec3 axis = TechEngine::Vec3(view.spotLightWorlds[0][2]);
+    CHECK(axis.x == Catch::Approx(0.5f));
+    CHECK(axis.z == Catch::Approx(0.5f));
 }

@@ -4,6 +4,7 @@
 #include <TechEngine/core/TimingMetrics.hpp>
 #include <TechEngine/core/components/light/DirectionalLight.hpp>
 #include <TechEngine/core/components/light/PointLight.hpp>
+#include <TechEngine/core/components/light/SpotLight.hpp>
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
 #include <TechEngine/core/renderer/RendererSettings.hpp>
@@ -850,7 +851,7 @@ TEST_CASE("one prepared frame draws each view through its own camera and size, a
     CHECK(countPixels(cleared, 255, 0, 0) == total);
 }
 
-TEST_CASE("the stats record counts a known packet's draw commands, instances, triangles and lights, and the views that drew it", "[client][render][window][gpu]") {
+TEST_CASE("the stats record counts a known packet's draw commands, instances, triangles and lights, the sun and the light buffer's but no other directional light, and the views that drew it", "[client][render][window][gpu]") {
     const TechEngineTests::WindowTerminateGuard scope;
     REQUIRE(TechEngine::Window::initialize() == std::error_code{});
 
@@ -875,9 +876,14 @@ TEST_CASE("the stats record counts a known packet's draw commands, instances, tr
         defaultCube.materialCount = 0;
         packet.instances = {greenCube, greenCube, defaultCube};
         view.instanceWorlds = {Mat4(1.0f), Mat4(1.0f), Mat4(1.0f)};
-        packet.directionalLights.resize(1);
+        packet.directionalLights.resize(2);
+        packet.hasSun = true;
+        packet.sunIndex = 1;
         packet.pointLights.resize(2);
         packet.spotLights.resize(1);
+        view.directionalLightWorlds.resize(2, Mat4(1.0f));
+        view.pointLightWorlds.resize(2, Mat4(1.0f));
+        view.spotLightWorlds.resize(1, Mat4(1.0f));
 
         const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
         renderer.prepare(view, copies);
@@ -1112,6 +1118,7 @@ TEST_CASE("a view whose record asks for shapes draws the packet's visualizers, t
         packet.pointLights.push_back(point);
         FrameView view;
         view.packet = &packet;
+        view.pointLightWorlds = {point.world};
         view.clearColor = RED_CLEAR;
         view.hasCamera = true;
         view.camera.settings.verticalFieldOfView = 90.0f;
@@ -1159,10 +1166,11 @@ TEST_CASE("the exposure is 1 / 1.2 at EV100 0, halves with each step, and is 1 /
     CHECK(TechEngine::FrameRenderer::getExposure(-1.0f) == Catch::Approx(2.0 / 1.2));
 }
 
-static void addSun(FramePacket& packet, const Mat4& world, const float illuminance) {
+static void addSun(FramePacket& packet, FrameView& view, const Mat4& world, const float illuminance) {
     TechEngine::DirectionalLight light;
     light.illuminance = illuminance;
     packet.directionalLights.push_back(TechEngine::PacketLight<TechEngine::DirectionalLight>{.world = world, .light = light});
+    view.directionalLightWorlds.push_back(world);
     packet.hasSun = true;
     packet.sunIndex = static_cast<std::uint32_t>(packet.directionalLights.size() - 1);
 }
@@ -1205,7 +1213,7 @@ TEST_CASE("a view in Unlit draws the base colour, a view in Lit lights a lit mat
         FramePacket sunPacket;
         FrameView sunView;
         fillFrame(sunPacket, sunView, Mat4(1.0f), {materialHandle(UNLIT_GREEN_SLOT)}, true);
-        addSun(sunPacket, Mat4(1.0f), 100000.0f);
+        addSun(sunPacket, sunView, Mat4(1.0f), 100000.0f);
         sunView.camera.settings.exposure = halfExposure;
         renderer.prepare(sunView, copies);
         renderer.draw(sunView, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &sunView.camera, .viewMode = TechEngine::ViewMode::Lit});
@@ -1252,7 +1260,7 @@ TEST_CASE("the sun lights a face it shines on head-on more than one it grazes, a
             FramePacket packet;
             FrameView view;
             fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
-            addSun(packet, glm::rotate(Mat4(1.0f), glm::radians(yawDegrees), Vec3{0.0f, 1.0f, 0.0f}), std::numbers::pi_v<float>);
+            addSun(packet, view, glm::rotate(Mat4(1.0f), glm::radians(yawDegrees), Vec3{0.0f, 1.0f, 0.0f}), std::numbers::pi_v<float>);
             view.camera.settings.exposure = std::log2(1.0f / 1.2f);
             renderer.prepare(view, copies);
             renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Lit});
@@ -1297,7 +1305,7 @@ TEST_CASE("a mirror metal reflecting a bright sun head-on writes the half-float 
         FramePacket packet;
         FrameView view;
         fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
-        addSun(packet, Mat4(1.0f), 150000.0f);
+        addSun(packet, view, Mat4(1.0f), 150000.0f);
         renderer.prepare(view, copies);
         renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Lit});
         device.readTexture(target.hdrColor, std::as_writable_bytes(std::span{image}));
@@ -1315,6 +1323,94 @@ TEST_CASE("a mirror metal reflecting a bright sun head-on writes the half-float 
     CHECK(overflowing == 0);
     const std::size_t centre = (static_cast<std::size_t>(IMAGE_SIZE / 2) * IMAGE_SIZE + IMAGE_SIZE / 2) * 4;
     CHECK(image[centre] == HALF_FLOAT_MAX);
+}
+
+static void addPointLight(FramePacket& packet, FrameView& view, const Mat4& world, const float luminousPower, const float range) {
+    TechEngine::PointLight light;
+    light.luminousPower = luminousPower;
+    light.range = range;
+    packet.pointLights.push_back(TechEngine::PacketLight<TechEngine::PointLight>{.world = world, .light = light});
+    view.pointLightWorlds.push_back(world);
+}
+
+static void addSpotLight(FramePacket& packet, FrameView& view, const Mat4& world, const float luminousPower, const float outerConeAngle) {
+    TechEngine::SpotLight light;
+    light.luminousPower = luminousPower;
+    light.innerConeAngle = 0.0f;
+    light.outerConeAngle = outerConeAngle;
+    packet.spotLights.push_back(TechEngine::PacketLight<TechEngine::SpotLight>{.world = world, .light = light});
+    view.spotLightWorlds.push_back(world);
+}
+
+TEST_CASE("a point light lights the face in front of it only within its range, and a spot light only inside its cone", "[client][render][window][gpu][lit]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    Image pointInRange{};
+    Image pointOutOfRange{};
+    Image narrowSpot{};
+    Image spotTurnedAway{};
+    const Mesh cube = makeInwardCube(ResourceId{});
+    Material matte = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
+    matte.metallicFactor = 0.0f;
+    matte.roughnessFactor = 1.0f;
+    // At the face 1 m away this gives an illuminance of pi lux, which a matte white face shows near 1 at an exposure of 1.
+    const float luminousPower = 4.0f * std::numbers::pi_v<float> * std::numbers::pi_v<float>;
+    const ForwardRun run = runForward("Local light test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+        const std::vector<ResourceUploadRecord> records{
+            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
+            uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &matte, 2),
+        };
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(records, FIRST_FRAME, finished);
+
+        const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
+        // The camera sits at the centre of the cube and looks down -Z at the face 1 m away, as the lights do.
+        const auto drawWith = [&](const auto& addLights, Image& out) {
+            FramePacket packet;
+            FrameView view;
+            fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
+            addLights(packet, view);
+            view.camera.settings.exposure = std::log2(1.0f / 1.2f);
+            renderer.prepare(view, copies);
+            renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Lit});
+            device.readTexture(color, out);
+        };
+        drawWith(
+            [&](FramePacket& packet, FrameView& view) {
+                addPointLight(packet, view, Mat4(1.0f), luminousPower, 10.0f);
+            },
+            pointInRange);
+        drawWith(
+            [&](FramePacket& packet, FrameView& view) {
+                addPointLight(packet, view, Mat4(1.0f), luminousPower, 0.5f);
+            },
+            pointOutOfRange);
+        drawWith(
+            [&](FramePacket& packet, FrameView& view) {
+                addSpotLight(packet, view, Mat4(1.0f), luminousPower, 20.0f);
+            },
+            narrowSpot);
+        drawWith(
+            [&](FramePacket& packet, FrameView& view) {
+                addSpotLight(packet, view, glm::rotate(Mat4(1.0f), glm::radians(180.0f), Vec3{0.0f, 1.0f, 0.0f}), luminousPower, 45.0f);
+            },
+            spotTurnedAway);
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    const std::array<unsigned char, 4> black{0, 0, 0, 255};
+    CHECK(pixelAt(pointInRange, IMAGE_SIZE / 2, IMAGE_SIZE / 2)[1] > 0);
+    const bool outOfRangeIsBlack = pixelAt(pointOutOfRange, IMAGE_SIZE / 2, IMAGE_SIZE / 2) == black;
+    CHECK(outOfRangeIsBlack);
+    CHECK(pixelAt(narrowSpot, IMAGE_SIZE / 2, IMAGE_SIZE / 2)[1] > 0);
+    // The image's left edge is 45 degrees off the axis, outside a 20 degree cone.
+    const bool edgeOutsideConeIsBlack = pixelAt(narrowSpot, 0, IMAGE_SIZE / 2) == black;
+    CHECK(edgeOutsideConeIsBlack);
+    const bool turnedAwayIsBlack = pixelAt(spotTurnedAway, IMAGE_SIZE / 2, IMAGE_SIZE / 2) == black;
+    CHECK(turnedAwayIsBlack);
 }
 
 static constexpr int DFG_TABLE_SIZE = 128;

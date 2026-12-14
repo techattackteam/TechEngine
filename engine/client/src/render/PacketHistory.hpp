@@ -8,6 +8,7 @@
 
 #include <array>
 #include <memory>
+#include <vector>
 
 namespace TechEngine {
     class FramePacketPool;
@@ -43,6 +44,9 @@ namespace TechEngine {
 
     private:
         void interpolateScene(float blend, FrameView& out) const;
+
+        template<typename Record>
+        static void interpolateWorlds(const std::vector<Record>* previous, const std::vector<Record>& current, float blend, std::vector<Mat4>& out);
 
         static Mat4 blendWorld(const Mat4& from, const Mat4& to, float blend);
     };

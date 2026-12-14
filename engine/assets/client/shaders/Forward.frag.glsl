@@ -33,23 +33,23 @@ vec3 sunSpecularDirection(vec3 reflected) {
     return diskCosine * toSun + sin(sunAngularRadius) * tangent;
 }
 
-vec3 lightSun(ShadingInputs shading, vec3 toView, vec3 dfg) {
+// The diffuse and NoL use toLight; only the sun's disk gives the specular another direction.
+vec3 evaluateLobes(ShadingInputs shading, vec3 toView, vec3 toLight, vec3 specularToLight, vec3 dfg) {
     vec3 N = shading.normal;
-    float NoL = dot(N, toSun);
+    float NoL = dot(N, toLight);
     if (NoL <= 0.0) {
         return vec3(0.0);
     }
     float NoV = clamp(dot(N, toView), 1e-4, 1.0);
     float alpha = shading.roughness * shading.roughness;
 
-    vec3 H = normalize(toView + toSun);
+    vec3 H = normalize(toView + toLight);
     float NoH = clamp(dot(N, H), 0.0, 1.0);
-    float LoH = clamp(dot(toSun, H), 0.0, 1.0);
+    float LoH = clamp(dot(toLight, H), 0.0, 1.0);
     vec3 diffuse = shading.diffuseAlbedo / PI * diffuseChan(NoV, NoL, NoH, LoH, glossFromAlpha(alpha));
 
-    vec3 specularDirection = sunSpecularDirection(reflect(-toView, N));
-    vec3 specularHalf = normalize(toView + specularDirection);
-    float specularNoL = clamp(dot(N, specularDirection), 0.0, 1.0);
+    vec3 specularHalf = normalize(toView + specularToLight);
+    float specularNoL = clamp(dot(N, specularToLight), 0.0, 1.0);
     float specularNoH = clamp(dot(N, specularHalf), 0.0, 1.0);
     float specularVoH = clamp(dot(toView, specularHalf), 0.0, 1.0);
     vec3 specular = distributionGgx(specularNoH, alpha) * visibilitySmithGgxCorrelated(NoV, specularNoL, alpha) * fresnelSchlick(shading.f0, shading.f90, specularVoH);
@@ -57,7 +57,27 @@ vec3 lightSun(ShadingInputs shading, vec3 toView, vec3 dfg) {
     float singleScatter = dfg.r + dfg.g;
     specular *= 1.0 + shading.f0 * (1.0 / singleScatter - 1.0);
 
-    return (diffuse + specular) * sunIlluminance * NoL;
+    return (diffuse + specular) * NoL;
+}
+
+vec3 lightSun(ShadingInputs shading, vec3 toView, vec3 dfg) {
+    vec3 specularDirection = sunSpecularDirection(reflect(-toView, shading.normal));
+    return evaluateLobes(shading, toView, toSun, specularDirection, dfg) * sunIlluminance;
+}
+
+vec3 lightLocal(ShadingInputs shading, vec3 toView, vec3 dfg, GpuLight light) {
+    vec3 lightVector = light.position - worldPosition;
+    float distanceSquared = max(dot(lightVector, lightVector), 0.0001);
+    vec3 toLight = lightVector * inversesqrt(distanceSquared);
+
+    float rangeFactor = distanceSquared * light.inverseRangeSquared;
+    float window = clamp(1.0 - rangeFactor * rangeFactor, 0.0, 1.0);
+    float distanceAttenuation = window * window / distanceSquared;
+
+    float cone = clamp(dot(light.direction, -toLight) * light.coneScale + light.coneOffset, 0.0, 1.0);
+    float coneAttenuation = cone * cone;
+
+    return evaluateLobes(shading, toView, toLight, toLight, dfg) * light.intensity * distanceAttenuation * coneAttenuation;
 }
 
 vec3 lightSurface(ShadingInputs shading) {
@@ -72,6 +92,10 @@ vec3 lightSurface(ShadingInputs shading) {
     if (hasSun != 0u) {
         float sunVisibility = 1.0;
         color += sunVisibility * lightSun(shading, toView, dfg);
+    }
+    for (uint i = 0u; i < lightCount; i++) {
+        float lightVisibility = 1.0;
+        color += lightVisibility * lightLocal(shading, toView, dfg, lights[i]);
     }
     return color;
 }
@@ -100,11 +124,11 @@ void main() {
     GpuMaterial material = materials[materialRecord];
     SurfaceInputs surface = evaluateSurface(material, uv0, worldNormal, worldTangent);
 
-#ifdef TE_ALPHA_CUTOUT
+    #ifdef TE_ALPHA_CUTOUT
     if (surface.opacity < material.alphaCutoff) {
         discard;
     }
-#endif
+    #endif
 
     vec3 data;
     if (getShownData(surface, data)) {
@@ -121,9 +145,9 @@ void main() {
         color = min(color * exposure, vec3(HALF_FLOAT_MAX));
     }
 
-#ifdef TE_ALPHA_BLENDED
+    #ifdef TE_ALPHA_BLENDED
     outColor = vec4(color, surface.opacity);
-#else
+    #else
     outColor = vec4(color, 1.0);
-#endif
+    #endif
 }

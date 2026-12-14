@@ -15,7 +15,10 @@ namespace TechEngine {
         InputState input;
         bool hasCamera = false;
         PacketCamera camera;
-        // One per packet->instances entry, in the same order.
+        // Each holds one world per entry of the packet's list of the same name, in the same order.
         std::vector<Mat4> instanceWorlds;
+        std::vector<Mat4> directionalLightWorlds;
+        std::vector<Mat4> pointLightWorlds;
+        std::vector<Mat4> spotLightWorlds;
     };
 }
