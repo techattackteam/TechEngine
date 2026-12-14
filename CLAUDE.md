@@ -119,7 +119,7 @@ I get them wrong *by habit*, so knowing where the spec lives isn't enough:
 - **Default to NO comment.** The bar is stricter than "why, not what": a comment must survive
   *"would a competent reader be wrong without this?"*
   Only a **gotcha that will bite** or a **`TODO(S2-Tn)`** / **`TODO(D<n>)`** earns a
-  place. **Scaffolding is not a licence to narrate.** Write the gotcha as a plain statement,
+  place, plus, in GLSL only, a shader formula's source paper and meaning. **Scaffolding is not a licence to narrate.** Write the gotcha as a plain statement,
   never with a `GOTCHA:` label in front. → *Comments*.
 - **Never cite the vault from code.** No `ADR-011 §2`, no `[[note]]`, no bare `§ref` in any
   comment: the vault is a separate repo, so the ref resolves to nothing for a fresh clone. Say

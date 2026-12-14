@@ -7,6 +7,7 @@
 #include <TechEngine/core/scene/Entity.hpp>
 
 #include <render/DrawList.hpp>
+#include <render/LightList.hpp>
 #include <render/Visualizers.hpp>
 #include <render/device/RenderExtent.hpp>
 #include <render/device/RenderHandle.hpp>
@@ -60,11 +61,13 @@ namespace TechEngine {
         IRenderDevice* m_device = nullptr;
         ForwardPrograms m_forwardPrograms;
         DrawList m_drawList;
+        LightList m_lights;
 
         FrameStreamBuffer m_frameUniforms{{}, 0, "Frame uniforms"};
         FrameStreamBuffer m_instanceWorlds{{}, 0, "Instance worlds"};
         FrameStreamBuffer m_drawInstances{{}, 0, "Draw instances"};
         FrameStreamBuffer m_commands{{}, 0, "Draw commands"};
+        FrameStreamBuffer m_lightStream{{}, 0, "Lights"};
 
         ProgramHandle m_shapeProgram;
         PipelineHandle m_shapePipeline;
@@ -122,7 +125,7 @@ namespace TechEngine {
     private:
         void collectDraws(const FrameView& frame, const GpuCopies& copies);
 
-        std::error_code writeInstanceStreams(const FrameView& frame);
+        std::error_code writeFrameStreams(const FrameView& frame);
 
         std::error_code writeStream(FrameStreamBuffer& stream, std::span<const std::byte> data);
 
@@ -168,5 +171,7 @@ namespace TechEngine {
         static PipelineDescription describeFullscreenPipeline();
 
         static Mat4 getViewProjection(const PacketCamera& camera, const RenderExtent& extent);
+
+        static bool hasSun(const FrameView& frame);
     };
 }

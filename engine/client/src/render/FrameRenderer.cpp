@@ -38,6 +38,11 @@ namespace TechEngine {
         // 5. block --- 16 bytes ---
         Vec3 sunIlluminance = Vec3(0.0f);
         float sunAngularRadius = 0.0f;
+        // 6. block --- 16 bytes ---
+        std::uint32_t lightCount = 0;
+        std::uint32_t padding1 = 0;
+        std::uint32_t padding2 = 0;
+        std::uint32_t padding3 = 0;
     };
 
     struct FinalPassUniforms {
@@ -54,6 +59,7 @@ namespace TechEngine {
     static constexpr std::uint32_t MATERIAL_STORAGE_BINDING = 0;
     static constexpr std::uint32_t INSTANCE_WORLD_STORAGE_BINDING = 1;
     static constexpr std::uint32_t DRAW_INSTANCE_STORAGE_BINDING = 2;
+    static constexpr std::uint32_t LIGHT_STORAGE_BINDING = 3;
 
     static constexpr std::uint32_t POSITION_BINDING = 0;
     static constexpr std::uint32_t ATTRIBUTE_BINDING = 1;
@@ -103,10 +109,8 @@ namespace TechEngine {
         if (m_device == nullptr) {
             return;
         }
-        if (frame.packet != nullptr) {
-            const FramePacket& packet = *frame.packet;
-            m_stats.lights = static_cast<std::uint32_t>(packet.directionalLights.size() + packet.pointLights.size() + packet.spotLights.size());
-        }
+        m_lights.build(frame);
+        m_stats.lights = static_cast<std::uint32_t>(m_lights.getLights().size()) + (hasSun(frame) ? 1 : 0);
 
         if (copies.getShaderGeneration() != m_shaderGeneration) {
             m_shaderGeneration = copies.getShaderGeneration();
@@ -148,7 +152,7 @@ namespace TechEngine {
         if (m_drawList.getBatches().empty()) {
             return;
         }
-        const std::error_code writeError = writeInstanceStreams(frame);
+        const std::error_code writeError = writeFrameStreams(frame);
         if (writeError) {
             TE_LOGGER_ERROR("The forward pass skipped a frame because a per-frame buffer was not written: {0}", writeError.message());
             return;
@@ -206,9 +210,11 @@ namespace TechEngine {
         uniforms.exposure = view.viewMode == ViewMode::Lit ? getExposure(camera.settings.exposure) : 1.0F;
         uniforms.dfgTable = m_dfgTable.valid() ? m_device->getBindlessHandle(m_dfgTable) : 0;
 
-        if (frame.packet != nullptr && frame.packet->hasSun && frame.packet->sunIndex < frame.packet->directionalLights.size()) {
+        uniforms.lightCount = static_cast<std::uint32_t>(m_lights.getLights().size());
+
+        if (hasSun(frame)) {
             const PacketLight<DirectionalLight>& sun = frame.packet->directionalLights[frame.packet->sunIndex];
-            uniforms.toSun = glm::normalize(Vec3(sun.world[2]));
+            uniforms.toSun = glm::normalize(Vec3(frame.directionalLightWorlds[frame.packet->sunIndex][2]));
             uniforms.sunIlluminance = sun.light.illuminance * Vec3(sun.light.color);
             uniforms.sunAngularRadius = glm::radians(sun.light.angularDiameter) * 0.5F;
             uniforms.hasSun = 1;
@@ -226,6 +232,9 @@ namespace TechEngine {
         m_device->bindStorageBuffer(INSTANCE_WORLD_STORAGE_BINDING, m_instanceWorlds.buffer, 0, std::span{frame.instanceWorlds}.size_bytes());
         m_device->bindStorageBuffer(DRAW_INSTANCE_STORAGE_BINDING, m_drawInstances.buffer, 0, std::span{m_drawList.getInstances()}.size_bytes());
         m_device->bindStorageBuffer(MATERIAL_STORAGE_BINDING, copies.getMaterials().getBuffer(), 0, copies.getMaterials().getBufferSize());
+        if (!m_lights.getLights().empty()) {
+            m_device->bindStorageBuffer(LIGHT_STORAGE_BINDING, m_lightStream.buffer, 0, std::span{m_lights.getLights()}.size_bytes());
+        }
 
         m_stats.views++;
         const GeometryBuffers& geometry = copies.getGeometry();
@@ -258,6 +267,7 @@ namespace TechEngine {
         }
         destroyStream(m_finalUniforms);
         destroyStream(m_shapeStream);
+        destroyStream(m_lightStream);
         destroyStream(m_commands);
         destroyStream(m_drawInstances);
         destroyStream(m_instanceWorlds);
@@ -276,6 +286,7 @@ namespace TechEngine {
         destroyPassProgram(m_shapeProgram, m_shapePipeline);
         destroyPrograms(m_forwardPrograms);
         m_drawList.clear();
+        m_lights = LightList{};
         m_visualizers.clear();
         m_prepared = false;
         m_stats = RenderStats{};
@@ -381,7 +392,7 @@ namespace TechEngine {
         }
     }
 
-    std::error_code FrameRenderer::writeInstanceStreams(const FrameView& frame) {
+    std::error_code FrameRenderer::writeFrameStreams(const FrameView& frame) {
         const std::error_code worldsError = writeStream(m_instanceWorlds, std::as_bytes(std::span{frame.instanceWorlds}));
         if (worldsError) {
             return worldsError;
@@ -390,7 +401,15 @@ namespace TechEngine {
         if (instancesError) {
             return instancesError;
         }
-        return writeStream(m_commands, std::as_bytes(std::span{m_drawList.getCommands()}));
+        const std::error_code commandsError = writeStream(m_commands, std::as_bytes(std::span{m_drawList.getCommands()}));
+        if (commandsError) {
+            return commandsError;
+        }
+
+        if (m_lights.getLights().empty()) {
+            return {};
+        }
+        return writeStream(m_lightStream, std::as_bytes(std::span{m_lights.getLights()}));
     }
 
     std::error_code FrameRenderer::writeStream(FrameStreamBuffer& stream, const std::span<const std::byte> data) {
@@ -602,6 +621,10 @@ namespace TechEngine {
         description.depth = DepthState{false, false, CompareOp::Always};
         description.blend = BlendMode::Opaque;
         return description;
+    }
+
+    bool FrameRenderer::hasSun(const FrameView& frame) {
+        return frame.packet != nullptr && frame.packet->hasSun && frame.packet->sunIndex < frame.directionalLightWorlds.size();
     }
 
     Mat4 FrameRenderer::getViewProjection(const PacketCamera& camera, const RenderExtent& extent) {

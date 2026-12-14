@@ -1,5 +1,5 @@
-// The binding numbers and FrameUniforms' layout are also in engine/client/src/render/FrameRenderer.cpp, the view modes are
-// the values of ViewMode in engine/client/include/TechEngine/client/render/RenderView.hpp, and the shading models are the
+// The binding numbers and FrameUniforms' layout are also in engine/client/src/render/FrameRenderer.cpp, GpuLight's layout is
+// also in engine/client/src/render/LightList.hpp, the view modes are the values of ViewMode in engine/client/include/TechEngine/client/render/RenderView.hpp, and the shading models are the
 // values of MaterialShadingModel in engine/core/include/TechEngine/core/material/Material.hpp; change both together.
 
 const uint VIEW_MODE_LIT = 0u;
@@ -28,6 +28,15 @@ struct GpuMaterial {
     uint padding2;
 };
 
+struct GpuLight {
+    vec3 position;
+    float inverseRangeSquared;
+    vec3 intensity;
+    float coneScale;
+    vec3 direction;
+    float coneOffset;
+};
+
 layout(std140, binding = 0) uniform FrameUniforms {
     mat4 viewProjection;
     vec3 cameraPosition;
@@ -40,6 +49,8 @@ layout(std140, binding = 0) uniform FrameUniforms {
     uint hasSun;
     vec3 sunIlluminance;
     float sunAngularRadius;
+    // Lights is not bound when this is 0, so it must not be read.
+    uint lightCount;
 };
 
 layout(std430, binding = 0) readonly buffer Materials {
@@ -52,4 +63,8 @@ layout(std430, binding = 1) readonly buffer InstanceWorlds {
 
 layout(std430, binding = 2) readonly buffer DrawInstances {
     uvec2 drawInstances[];
+};
+
+layout(std430, binding = 3) readonly buffer Lights {
+    GpuLight lights[];
 };

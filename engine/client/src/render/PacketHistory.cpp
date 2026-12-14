@@ -80,8 +80,33 @@ namespace TechEngine {
         return {m_previous.get(), m_current.get()};
     }
 
+    template<typename Record>
+    void PacketHistory::interpolateWorlds(const std::vector<Record>* previous, const std::vector<Record>& current, const float blend, std::vector<Mat4>& out) {
+        out.resize(current.size());
+        for (std::size_t i = 0; i < current.size(); i++) {
+            const Record& record = current[i];
+            const Record* matched = nullptr;
+            if (previous != nullptr) {
+                if (i < previous->size() && (*previous)[i].entity == record.entity) {
+                    matched = &(*previous)[i];
+                } else {
+                    const auto found = std::find_if(previous->begin(), previous->end(), [&](const Record& candidate) {
+                        return candidate.entity == record.entity;
+                    });
+                    if (found != previous->end()) {
+                        matched = &*found;
+                    }
+                }
+            }
+            out[i] = matched != nullptr ? blendWorld(matched->world, record.world, blend) : record.world;
+        }
+    }
+
     void PacketHistory::interpolateScene(float blend, FrameView& out) const {
         out.instanceWorlds.clear();
+        out.directionalLightWorlds.clear();
+        out.pointLightWorlds.clear();
+        out.spotLightWorlds.clear();
         out.hasCamera = false;
         out.camera = PacketCamera{};
 
@@ -90,26 +115,10 @@ namespace TechEngine {
         }
 
         const auto& current = *m_current;
-        out.instanceWorlds.resize(current.instances.size());
-
-        for (std::size_t i = 0; i < current.instances.size(); i++) {
-            const auto& instance = current.instances[i];
-            const PacketInstance* matched = nullptr;
-            if (m_previous) {
-                const auto& previous = m_previous->instances;
-                if (i < previous.size() && previous[i].entity == instance.entity) {
-                    matched = &previous[i];
-                } else {
-                    const auto found = std::find_if(previous.begin(), previous.end(), [&](const PacketInstance& candidate) {
-                        return candidate.entity == instance.entity;
-                    });
-                    if (found != previous.end()) {
-                        matched = &*found;
-                    }
-                }
-            }
-            out.instanceWorlds[i] = matched != nullptr ? blendWorld(matched->world, instance.world, blend) : instance.world;
-        }
+        interpolateWorlds(m_previous ? &m_previous->instances : nullptr, current.instances, blend, out.instanceWorlds);
+        interpolateWorlds(m_previous ? &m_previous->directionalLights : nullptr, current.directionalLights, blend, out.directionalLightWorlds);
+        interpolateWorlds(m_previous ? &m_previous->pointLights : nullptr, current.pointLights, blend, out.pointLightWorlds);
+        interpolateWorlds(m_previous ? &m_previous->spotLights : nullptr, current.spotLights, blend, out.spotLightWorlds);
 
         if (current.hasMainCamera) {
             const PacketCamera& currentCamera = current.cameras[current.mainCamera].camera;

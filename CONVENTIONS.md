@@ -111,13 +111,14 @@ first (`LogFormatBuffer`, not `FormatBuffer`), that removes the risk without the
 > must survive *"would a competent reader be wrong without this?"* If no, delete it.
 > **Scaffolding is not a licence to narrate.**
 
-**The only three things that earn a comment:**
+**The only four things that earn a comment:**
 
 | Keep | Example |
 |---|---|
 | A **gotcha** that will bite: non-obvious lifetime, a footgun the compiler allows | `message` points into the dispatch call's buffer; a sink that outlives the call must copy |
 | A **`TODO(S2-Tn)`** marking deliberately unfinished work | `TODO(S2-T3): per-channel level array replaces this global` |
 | A **`TODO(D<n>)`** pointing at a known defect; prefer this over a card ID: cards die and their IDs go stale, `D<n>` doesn't | `TODO(D1): gate defaults to Trace if this TU never links base` |
+| A **shader formula's source** (GLSL only): one or two sentences naming the paper it comes from and what it computes. A reader cannot check a lighting formula without its source, and C++ has no formulas of this kind | `// Schlick's Fresnel (Schlick 1994, "An Inexpensive BRDF Model..."): the reflectance rises from f0 head-on to f90 at a grazing angle.` |
 
 **Delete on sight:**
 
