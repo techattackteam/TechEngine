@@ -45,7 +45,8 @@ the rubric.
 
 **Comments** (*Comments*, *Comments never cite the vault*), usually the richest row
 - The bar is *"would a competent reader be wrong without this?"*. Default is **no comment**.
-- Only three things earn one: a gotcha that will bite, a `TODO(S<n>-T<n>)`, a `TODO(D<n>)`.
+- Only four things earn one: a gotcha that will bite, a `TODO(S<n>-T<n>)`, a `TODO(D<n>)`, and in GLSL a
+  shader formula's source paper and meaning.
 - Delete on sight: divider banners, `} // namespace`, file/class/function preambles, per-include
   narration, anything restating the code, rationale copied from the vault, a `GOTCHA:` label.
 - **Any vault citation in `.hpp`/`.cpp`/tests is a finding**: `ADR-011 §2`, `[[Log - Design]]`,

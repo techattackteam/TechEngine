@@ -163,6 +163,21 @@ TEST_CASE("a light whose range is 0 reaches nothing and is left out", "[client][
     CHECK(list.getLights()[0].inverseRangeSquared == Catch::Approx(1.0 / 9.0));
 }
 
+TEST_CASE("a spot light whose entity is scaled to 0 along Z has no direction and is left out, and a point light scaled the same way still lights", "[client][lights]") {
+    FramePacket packet;
+    FrameView view;
+    view.packet = &packet;
+    const Mat4 flattened = glm::scale(Mat4(1.0f), Vec3{1.0f, 1.0f, 0.0f});
+    addSpotLight(packet, view, flattened, 0.0f, 45.0f);
+    addPointLight(packet, view, flattened, 800.0f, 10.0f);
+
+    LightList list;
+    list.build(view);
+    REQUIRE(list.getLights().size() == 1);
+    CHECK(list.getLights()[0].coneScale == 0.0f);
+    CHECK(std::isfinite(list.getLights()[0].direction.z));
+}
+
 TEST_CASE("a spot light shines along its world's -Z, as a unit direction even when its entity is scaled", "[client][lights]") {
     FramePacket packet;
     FrameView view;

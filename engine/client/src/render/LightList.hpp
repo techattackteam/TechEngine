@@ -30,7 +30,8 @@ namespace TechEngine {
     public:
         static constexpr float MIN_SPOT_OUTER_ANGLE = 0.5f;
 
-        // Point lights first, then spot lights. A light whose range is 0 reaches nothing and is left out.
+        // Point lights first, then spot lights. A light whose range is 0 reaches nothing and is left out, and so is a spot
+        // light whose entity is scaled to 0 along Z.
         void build(const FrameView& frame);
 
         const std::vector<GpuLight>& getLights() const;

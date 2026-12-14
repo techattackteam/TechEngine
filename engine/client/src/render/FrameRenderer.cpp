@@ -110,8 +110,7 @@ namespace TechEngine {
             return;
         }
         m_lights.build(frame);
-        const bool hasSun = frame.packet != nullptr && frame.packet->hasSun && frame.packet->sunIndex < frame.directionalLightWorlds.size();
-        m_stats.lights = static_cast<std::uint32_t>(m_lights.getLights().size()) + (hasSun ? 1 : 0);
+        m_stats.lights = static_cast<std::uint32_t>(m_lights.getLights().size()) + (hasSun(frame) ? 1 : 0);
 
         if (copies.getShaderGeneration() != m_shaderGeneration) {
             m_shaderGeneration = copies.getShaderGeneration();
@@ -213,7 +212,7 @@ namespace TechEngine {
 
         uniforms.lightCount = static_cast<std::uint32_t>(m_lights.getLights().size());
 
-        if (frame.packet != nullptr && frame.packet->hasSun && frame.packet->sunIndex < frame.directionalLightWorlds.size()) {
+        if (hasSun(frame)) {
             const PacketLight<DirectionalLight>& sun = frame.packet->directionalLights[frame.packet->sunIndex];
             uniforms.toSun = glm::normalize(Vec3(frame.directionalLightWorlds[frame.packet->sunIndex][2]));
             uniforms.sunIlluminance = sun.light.illuminance * Vec3(sun.light.color);
@@ -622,6 +621,10 @@ namespace TechEngine {
         description.depth = DepthState{false, false, CompareOp::Always};
         description.blend = BlendMode::Opaque;
         return description;
+    }
+
+    bool FrameRenderer::hasSun(const FrameView& frame) {
+        return frame.packet != nullptr && frame.packet->hasSun && frame.packet->sunIndex < frame.directionalLightWorlds.size();
     }
 
     Mat4 FrameRenderer::getViewProjection(const PacketCamera& camera, const RenderExtent& extent) {

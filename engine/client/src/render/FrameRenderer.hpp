@@ -171,5 +171,7 @@ namespace TechEngine {
         static PipelineDescription describeFullscreenPipeline();
 
         static Mat4 getViewProjection(const PacketCamera& camera, const RenderExtent& extent);
+
+        static bool hasSun(const FrameView& frame);
     };
 }
