@@ -939,26 +939,72 @@ TEST_CASE("the startup load adopts an indexed Startup.tescene when the project n
     editor.shutdown();
 }
 
+TEST_CASE("the startup load opens an adopted Startup.tescene with its entities, and a save writes over it", "[editor][window][save][gpu][os]") {
+    ScratchDirectory scratch{"editorOpensAdoptedStartupScene"};
+    writeProjectLayout(scratch);
+    constexpr TechEngine::ResourceId sceneId{0x0fedcba987654323};
+    {
+        TechEngine::ComponentRegistry registry;
+        registry.registerComponent<TechEngine::Hierarchy>(TechEngine::Hierarchy::tag);
+        registry.registerComponent<TechEngine::Transform>(TechEngine::Transform::tag);
+        registry.registerComponent<TechEngine::Name>(TechEngine::Name::tag);
+        TechEngine::Scene scene(registry);
+        const TechEngine::Entity root = scene.createEntity();
+        scene.getComponent<TechEngine::Name>(root).value = "Adopted";
+        std::vector<std::byte> bytes;
+        TechEngine::SceneAsset{sceneId}.write(scene, bytes);
+        TechEngineTests::writeBytes(scratch, STARTUP_SCENE_FILE, bytes);
+    }
+
+    {
+        EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+        editor.bootstrap();
+
+        CHECK(savedStartupScene(scratch) == sceneId);
+        REQUIRE(editor.scene().getRoots().size() == 1);
+        CHECK(hasRootNamed(editor.scene(), "Adopted"));
+        CHECK(editor.sceneHandle().valid());
+
+        TechEngine::Scene& scene = AppTestAccess::scene(editor);
+        scene.getComponent<TechEngine::Name>(scene.getRoots()[0]).value = "Renamed";
+        editor.saveScene();
+        editor.shutdown();
+    }
+
+    EditorProbe later{scratch.root(), scratch.makeDirectory("export")};
+    later.bootstrap();
+
+    CHECK(hasRootNamed(later.scene(), "Renamed"));
+    CHECK(savedStartupScene(scratch) == sceneId);
+    CHECK(fileCount(scratch.root() / "assets" / "common") == 1);
+    later.shutdown();
+}
+
 TEST_CASE("the startup load does not overwrite a Startup.tescene the index skipped", "[editor][window][gpu][os]") {
     ScratchDirectory scratch{"editorKeepsUnindexedStartupScene"};
     writeProjectLayout(scratch);
     const std::vector<std::byte> original = TechEngineTests::assetBytes(TechEngine::SCENE_KIND, TechEngine::ResourceId(), "scene");
     TechEngineTests::writeBytes(scratch, STARTUP_SCENE_FILE, original);
 
+    TechEngineTests::LogCaptureGuard logs;
+
     EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
     editor.prepare();
-    {
-        const TechEngineTests::FatalAssertGuard guard;
-        REQUIRE_THROWS_AS(editor.startupLoad(), TechEngineTests::AssertFired);
-    }
+    REQUIRE(editor.startupLoad() == std::error_code{});
+
+    CHECK(logs.contains("is not overwritten and the editor opens on an empty scene"));
+    CHECK_FALSE(editor.shouldClose());
+    CHECK(editor.scene().getRoots().empty());
+    CHECK_FALSE(editor.sceneHandle().valid());
+    CHECK_FALSE(savedStartupScene(scratch).valid());
+    CHECK_FALSE(std::filesystem::exists(scratch.root() / TRIANGLE_MESH_FILE));
+    CHECK(projectRecordCount(editor.getAssetIndex()) == 0);
+
+    editor.saveScene();
 
     std::vector<std::byte> after;
     REQUIRE(editor.files().read(STARTUP_SCENE_PATH, after) == std::error_code{});
     CHECK(after == original);
-    CHECK_FALSE(savedStartupScene(scratch).valid());
-    CHECK_FALSE(std::filesystem::exists(scratch.root() / TRIANGLE_MESH_FILE));
-    CHECK(projectRecordCount(editor.getAssetIndex()) == 0);
-    CHECK(editor.scene().getRoots().empty());
     editor.shutdown();
 }
 
@@ -1426,7 +1472,7 @@ TEST_CASE("the editor refuses to save over a named startup scene that did not lo
     editor.shutdown();
 }
 
-TEST_CASE("the editor refuses to save over an adopted Startup.tescene it has not loaded", "[editor][window][save][gpu][os]") {
+TEST_CASE("the editor refuses to save over an adopted Startup.tescene that does not load", "[editor][window][save][gpu][os]") {
     ScratchDirectory scratch{"editorRefusesSaveOverAdoptedScene"};
     writeProjectLayout(scratch);
     constexpr TechEngine::ResourceId sceneId{0x0fedcba987654321};
