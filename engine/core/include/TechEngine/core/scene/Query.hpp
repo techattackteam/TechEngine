@@ -1,10 +1,10 @@
 #pragma once
 
 #include <TechEngine/base/diagnostics/Assert.hpp>
+#include <TechEngine/core/components/Hierarchy.hpp>
 #include <TechEngine/core/scene/Access.hpp>
 #include <TechEngine/core/scene/ComponentStorage.hpp>
 #include <TechEngine/core/scene/ComponentTypeId.hpp>
-#include <TechEngine/core/scene/components/Hierarchy.hpp>
 
 #include <array>
 #include <concepts>

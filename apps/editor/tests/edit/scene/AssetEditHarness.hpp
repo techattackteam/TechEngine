@@ -2,10 +2,11 @@
 
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/base/stringid/StringId.hpp>
+#include <TechEngine/core/components/MeshRenderer.hpp>
+#include <TechEngine/core/components/Name.hpp>
 #include <TechEngine/core/jobs/JobSystem.hpp>
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
-#include <TechEngine/core/mesh/MeshRenderer.hpp>
 #include <TechEngine/core/resources/ResourceCache.hpp>
 #include <TechEngine/core/resources/ResourceHandle.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
@@ -14,7 +15,6 @@
 #include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 #include <TechEngine/core/scene/SceneAsset.hpp>
-#include <TechEngine/core/scene/components/Name.hpp>
 #include <TechEngine/core/serialization/BlobHeader.hpp>
 #include <TechEngine/testing/MemoryAssetSource.hpp>
 

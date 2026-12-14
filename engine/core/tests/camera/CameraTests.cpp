@@ -1,4 +1,4 @@
-#include <TechEngine/core/camera/Camera.hpp>
+#include <TechEngine/core/components/Camera.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
 #include <TechEngine/core/scene/Entity.hpp>

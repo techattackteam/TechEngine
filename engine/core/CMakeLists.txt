@@ -1,7 +1,9 @@
 techengine_module(core
   SOURCES src/assets/ImportBlock.cpp
           src/assets/PackSource.cpp
-          src/camera/Camera.cpp
+          src/components/Camera.cpp
+          src/components/MeshRenderer.cpp
+          src/components/Transform.cpp
           src/events/EventRegistry.cpp
           src/events/EventStream.cpp
           src/events/EventStreamManager.cpp
@@ -12,7 +14,6 @@ techengine_module(core
           src/jobs/ThreadRegistration.cpp
           src/material/Material.cpp
           src/mesh/Mesh.cpp
-          src/mesh/MeshRenderer.cpp
           src/model/Model.cpp
           src/renderer/RendererSettings.cpp
           src/resources/BootRecord.cpp
@@ -31,7 +32,6 @@ techengine_module(core
           src/scene/SceneAssetRowReader.cpp
           src/scene/SceneAssetRowWriter.cpp
           src/scene/SceneCommandBuffer.cpp
-          src/scene/Transform.cpp
           src/serialization/ReadError.cpp
           src/serialization/Reader.cpp
           src/serialization/Writer.cpp
@@ -48,7 +48,14 @@ techengine_module(core
           include/TechEngine/core/assets/AssetSource.hpp
           include/TechEngine/core/assets/ImportBlock.hpp
           include/TechEngine/core/assets/PackSource.hpp
-          include/TechEngine/core/camera/Camera.hpp
+          include/TechEngine/core/components/Camera.hpp
+          include/TechEngine/core/components/DirectionalLight.hpp
+          include/TechEngine/core/components/Hierarchy.hpp
+          include/TechEngine/core/components/MeshRenderer.hpp
+          include/TechEngine/core/components/Name.hpp
+          include/TechEngine/core/components/PointLight.hpp
+          include/TechEngine/core/components/SpotLight.hpp
+          include/TechEngine/core/components/Transform.hpp
           include/TechEngine/core/events/EventRegistry.hpp
           include/TechEngine/core/events/EventTypeId.hpp
           include/TechEngine/core/events/EventStream.hpp
@@ -57,12 +64,8 @@ techengine_module(core
           include/TechEngine/core/jobs/DedicatedThreadContext.hpp
           include/TechEngine/core/jobs/JobSystem.hpp
           include/TechEngine/core/jobs/ThreadRegistration.hpp
-          include/TechEngine/core/light/DirectionalLight.hpp
-          include/TechEngine/core/light/PointLight.hpp
-          include/TechEngine/core/light/SpotLight.hpp
           include/TechEngine/core/material/Material.hpp
           include/TechEngine/core/mesh/Mesh.hpp
-          include/TechEngine/core/mesh/MeshRenderer.hpp
           include/TechEngine/core/model/Model.hpp
           include/TechEngine/core/renderer/RendererSettings.hpp
           include/TechEngine/core/renderer/Tonemap.hpp
@@ -87,9 +90,6 @@ techengine_module(core
           include/TechEngine/core/scene/Scene.hpp
           include/TechEngine/core/scene/SceneAsset.hpp
           include/TechEngine/core/scene/SceneCommandBuffer.hpp
-          include/TechEngine/core/scene/components/Hierarchy.hpp
-          include/TechEngine/core/scene/components/Name.hpp
-          include/TechEngine/core/scene/components/Transform.hpp
           include/TechEngine/core/serialization/BlobHeader.hpp
           include/TechEngine/core/serialization/FieldLabels.hpp
           include/TechEngine/core/serialization/FieldVisitor.hpp

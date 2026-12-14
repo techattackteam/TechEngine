@@ -1,11 +1,11 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/core/assets/ImportBlock.hpp>
+#include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
 #include <TechEngine/core/model/Model.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/resources/Side.hpp>
-#include <TechEngine/core/scene/components/Transform.hpp>
 #include <TechEngine/platform/files/FileAccess.hpp>
 #include <TechEngine/platform/files/FileError.hpp>
 #include <TechEngine/platform/files/MountTable.hpp>

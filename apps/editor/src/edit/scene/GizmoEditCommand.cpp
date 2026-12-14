@@ -1,6 +1,6 @@
 #include <TechEngine/base/diagnostics/Log.hpp>
+#include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
-#include <TechEngine/core/scene/components/Transform.hpp>
 
 #include <edit/scene/GizmoEditCommand.hpp>
 #include <edit/session/EditRecord.hpp>

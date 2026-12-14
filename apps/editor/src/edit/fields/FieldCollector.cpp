@@ -1,5 +1,5 @@
+#include <TechEngine/core/components/Name.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
-#include <TechEngine/core/scene/components/Name.hpp>
 
 #include <edit/fields/FieldCollector.hpp>
 

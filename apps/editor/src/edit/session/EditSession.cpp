@@ -1,10 +1,10 @@
 #include <TechEngine/base/math/Math.hpp>
-#include <TechEngine/core/camera/Camera.hpp>
+#include <TechEngine/core/components/Camera.hpp>
+#include <TechEngine/core/components/Hierarchy.hpp>
+#include <TechEngine/core/components/Name.hpp>
+#include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
-#include <TechEngine/core/scene/components/Hierarchy.hpp>
-#include <TechEngine/core/scene/components/Name.hpp>
-#include <TechEngine/core/scene/components/Transform.hpp>
 
 #include <edit/fields/FieldCollector.hpp>
 #include <edit/session/EditSession.hpp>

@@ -1,8 +1,8 @@
 #include <TechEngine/base/diagnostics/Assert.hpp>
 #include <TechEngine/base/diagnostics/Profile.hpp>
-#include <TechEngine/core/scene/components/Hierarchy.hpp>
-#include <TechEngine/core/scene/components/Name.hpp>
-#include <TechEngine/core/scene/components/Transform.hpp>
+#include <TechEngine/core/components/Hierarchy.hpp>
+#include <TechEngine/core/components/Name.hpp>
+#include <TechEngine/core/components/Transform.hpp>
 
 #include <scene/ArchetypeStorage.hpp>
 

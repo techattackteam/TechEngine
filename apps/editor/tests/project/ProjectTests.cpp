@@ -2,10 +2,13 @@
 #include <TechEngine/core/SimulationContext.hpp>
 #include <TechEngine/core/assets/AssetSource.hpp>
 #include <TechEngine/core/assets/PackSource.hpp>
+#include <TechEngine/core/components/Hierarchy.hpp>
+#include <TechEngine/core/components/MeshRenderer.hpp>
+#include <TechEngine/core/components/Name.hpp>
+#include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/jobs/JobSystem.hpp>
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
-#include <TechEngine/core/mesh/MeshRenderer.hpp>
 #include <TechEngine/core/renderer/RendererSettings.hpp>
 #include <TechEngine/core/resources/AssetRef.hpp>
 #include <TechEngine/core/resources/BootRecord.hpp>
@@ -17,9 +20,6 @@
 #include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 #include <TechEngine/core/scene/SceneAsset.hpp>
-#include <TechEngine/core/scene/components/Hierarchy.hpp>
-#include <TechEngine/core/scene/components/Name.hpp>
-#include <TechEngine/core/scene/components/Transform.hpp>
 #include <TechEngine/core/serialization/ReadError.hpp>
 #include <TechEngine/core/shader/Shader.hpp>
 #include <TechEngine/core/texture/Texture.hpp>

@@ -1,7 +1,7 @@
 #pragma once
 
+#include <TechEngine/core/components/Hierarchy.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
-#include <TechEngine/core/scene/components/Hierarchy.hpp>
 #include <TechEngine/core/systems/EventHandler.hpp>
 #include <TechEngine/core/systems/ISystem.hpp>
 #include <TechEngine/core/systems/ScheduleAccess.hpp>

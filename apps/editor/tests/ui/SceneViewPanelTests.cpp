@@ -1,7 +1,7 @@
 #include <TechEngine/base/math/Math.hpp>
+#include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/scene/ComponentTypeId.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
-#include <TechEngine/core/scene/components/Transform.hpp>
 
 #include <edit/snapshot/EditorSnapshot.hpp>
 #include <ui/ImGuiTestContext.hpp>

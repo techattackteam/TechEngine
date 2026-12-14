@@ -1,7 +1,7 @@
 #pragma once
 
 #include <TechEngine/base/math/Math.hpp>
-#include <TechEngine/core/camera/Camera.hpp>
+#include <TechEngine/core/components/Camera.hpp>
 
 namespace TechEngine {
     struct FlyCameraInput {

@@ -1,9 +1,9 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/core/assets/ImportBlock.hpp>
+#include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/model/Model.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/SceneAsset.hpp>
-#include <TechEngine/core/scene/components/Transform.hpp>
 #include <TechEngine/core/serialization/BlobHeader.hpp>
 #include <TechEngine/core/serialization/ReadError.hpp>
 #include <TechEngine/core/serialization/Reader.hpp>

@@ -1,7 +1,7 @@
+#include <TechEngine/core/components/Hierarchy.hpp>
 #include <TechEngine/core/events/EventRegistry.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
-#include <TechEngine/core/scene/components/Hierarchy.hpp>
 #include <TechEngine/core/systems/InputNotification.hpp>
 #include <TechEngine/core/systems/Schedule.hpp>
 #include <TechEngine/testing/AssertCapture.hpp>

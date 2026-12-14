@@ -1,13 +1,13 @@
 #include <TechEngine/client/render/FrameExtraction.hpp>
 #include <TechEngine/client/render/FramePacket.hpp>
-#include <TechEngine/core/camera/Camera.hpp>
-#include <TechEngine/core/light/DirectionalLight.hpp>
-#include <TechEngine/core/light/PointLight.hpp>
-#include <TechEngine/core/light/SpotLight.hpp>
-#include <TechEngine/core/mesh/MeshRenderer.hpp>
+#include <TechEngine/core/components/Camera.hpp>
+#include <TechEngine/core/components/DirectionalLight.hpp>
+#include <TechEngine/core/components/MeshRenderer.hpp>
+#include <TechEngine/core/components/PointLight.hpp>
+#include <TechEngine/core/components/SpotLight.hpp>
+#include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/scene/ComponentFlag.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
-#include <TechEngine/core/scene/components/Transform.hpp>
 
 #include <cstddef>
 #include <cstdint>

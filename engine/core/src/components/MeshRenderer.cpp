@@ -1,5 +1,5 @@
+#include <TechEngine/core/components/MeshRenderer.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
-#include <TechEngine/core/mesh/MeshRenderer.hpp>
 
 #include <algorithm>
 #include <utility>
