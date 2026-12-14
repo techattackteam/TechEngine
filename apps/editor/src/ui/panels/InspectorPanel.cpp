@@ -1,8 +1,8 @@
-#include <TechEngine/core/components/DirectionalLight.hpp>
 #include <TechEngine/core/components/MeshRenderer.hpp>
-#include <TechEngine/core/components/PointLight.hpp>
-#include <TechEngine/core/components/SpotLight.hpp>
 #include <TechEngine/core/components/Transform.hpp>
+#include <TechEngine/core/components/light/DirectionalLight.hpp>
+#include <TechEngine/core/components/light/PointLight.hpp>
+#include <TechEngine/core/components/light/SpotLight.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 
 #include <assets/index/AssetIndex.hpp>
