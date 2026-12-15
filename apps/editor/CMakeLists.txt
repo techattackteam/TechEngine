@@ -42,6 +42,7 @@ techengine_app(editor
           src/edit/snapshot/EditorSnapshot.cpp
           src/edit/snapshot/EditorSnapshotSlot.cpp
           src/edit/tasks/BackgroundTasks.cpp
+          src/edit/tasks/TaskList.cpp
           src/project/Project.cpp
           src/project/ProjectError.cpp
           src/ui/ClosePrompt.cpp
@@ -49,9 +50,11 @@ techengine_app(editor
           src/ui/ImGuiBridge.cpp
           src/ui/PanelsManager.cpp
           src/ui/ShortcutList.cpp
+          src/ui/TaskToasts.cpp
           src/ui/ViewTextureSwap.cpp
           src/ui/creators/AssetCreators.cpp
           src/ui/panels/AssetBrowserPanel.cpp
+          src/ui/panels/BackgroundTasksPanel.cpp
           src/ui/panels/ConsolePanel.cpp
           src/ui/panels/GameViewPanel.cpp
           src/ui/panels/HierarchyPanel.cpp
@@ -63,6 +66,7 @@ techengine_app(editor
           src/ui/widgets/AssetDragDrop.cpp
           src/ui/widgets/DragControls.cpp
           src/ui/widgets/PropertyTable.cpp
+          src/ui/widgets/TaskProgress.cpp
           src/ui/widgets/TextEditField.cpp
   HEADERS src/EditorApp.hpp
           src/assets/import/ImageDecoder.hpp
@@ -105,6 +109,7 @@ techengine_app(editor
           src/edit/snapshot/EditorSnapshot.hpp
           src/edit/snapshot/EditorSnapshotSlot.hpp
           src/edit/tasks/BackgroundTasks.hpp
+          src/edit/tasks/TaskList.hpp
           src/project/Project.hpp
           src/project/ProjectError.hpp
           src/ui/ClosePrompt.hpp
@@ -113,11 +118,13 @@ techengine_app(editor
           src/ui/PanelsManager.hpp
           src/ui/ShortcutList.hpp
           src/ui/SceneViewOptions.hpp
+          src/ui/TaskToasts.hpp
           src/ui/TransformSpace.hpp
           src/ui/ViewTextureSwap.hpp
           src/ui/creators/AssetCreator.hpp
           src/ui/creators/AssetCreators.hpp
           src/ui/panels/AssetBrowserPanel.hpp
+          src/ui/panels/BackgroundTasksPanel.hpp
           src/ui/panels/ConsolePanel.hpp
           src/ui/panels/GameViewPanel.hpp
           src/ui/panels/HierarchyPanel.hpp
@@ -129,6 +136,7 @@ techengine_app(editor
           src/ui/widgets/AssetDragDrop.hpp
           src/ui/widgets/DragControls.hpp
           src/ui/widgets/PropertyTable.hpp
+          src/ui/widgets/TaskProgress.hpp
           src/ui/widgets/TextEditField.hpp
   DEPS    clientapp app core
   LIBS    TechEngine::imgui TechEngine::imguizmo assimp::assimp TechEngine::mikktspace meshoptimizer TechEngine::stb TechEngine::bcdec TechEngine::bc7enc
@@ -171,6 +179,7 @@ techengine_app(editor
           tests/edit/snapshot/EditorSnapshotSlotTests.cpp
           tests/edit/snapshot/EditorSnapshotTests.cpp
           tests/edit/tasks/BackgroundTasksTests.cpp
+          tests/edit/tasks/TaskListTests.cpp
           tests/project/ProjectErrorTests.cpp
           tests/project/ProjectTests.cpp
           tests/ui/AssetBrowserPanelTests.cpp

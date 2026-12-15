@@ -23,6 +23,8 @@ namespace TechEngine {
         std::string m_name;
         std::vector<PanelStyleVar> m_styleVars;
         ShortcutList m_shortcuts;
+        bool m_closable = false;
+        bool m_open = true;
 
     public:
         explicit Panel(std::string name);
@@ -32,8 +34,11 @@ namespace TechEngine {
         Panel(const Panel&) = delete;
         Panel& operator=(const Panel&) = delete;
 
-        // False when the panel is hidden, such as a tab behind another, and onDraw did not run
+        // False when the panel is hidden, such as a tab behind another, or closed, and onDraw did not run
         bool draw(const EditorSnapshot& snapshot);
+
+        // Opens a closed panel, and brings an open one to the front.
+        void open();
 
         const std::string& getName() const;
 
@@ -44,6 +49,9 @@ namespace TechEngine {
         void addStyleVar(ImGuiStyleVar var, ImVec2 value);
 
         void addShortcut(ImGuiKeyChord chord, ShortcutScope scope, std::function<void(const EditorSnapshot&)> action);
+
+        // Gives the panel a close button. A closable panel starts closed, and its open state is not saved with the layout.
+        void makeClosable();
 
         virtual void onDraw(const EditorSnapshot& snapshot) = 0;
     };

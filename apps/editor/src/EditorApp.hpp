@@ -13,6 +13,7 @@
 #include <edit/snapshot/EditorSnapshot.hpp>
 #include <edit/snapshot/EditorSnapshotSlot.hpp>
 #include <edit/tasks/BackgroundTasks.hpp>
+#include <edit/tasks/TaskList.hpp>
 #include <project/Project.hpp>
 #include <ui/ClosePrompt.hpp>
 #include <ui/ImGuiBridge.hpp>
@@ -45,7 +46,7 @@ namespace TechEngine {
         LooseSource m_source;
         BackgroundTasks m_tasks;
         // Main thread only.
-        std::vector<BackgroundTask> m_taskList;
+        TaskList m_taskList;
         ImGuiBridge m_imguiBridge;
         // Simulation thread only: commands and publishEdits read and write it there.
         EditSession m_session;

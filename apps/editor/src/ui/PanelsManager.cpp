@@ -14,9 +14,9 @@ namespace TechEngine {
     static constexpr float CONSOLE_HEIGHT_RATIO = 0.3f;
     static constexpr ImGuiKeyChord SAVE_CHORD = ImGuiMod_Ctrl | ImGuiKey_S;
 
-    PanelsManager::PanelsManager(EditorCommands& commands, ConsoleHistory& consoleHistory, std::function<void()> exportProject, std::function<void()> runProject)
+    PanelsManager::PanelsManager(EditorCommands& commands, ConsoleHistory& consoleHistory, TaskList& taskList, std::function<void()> exportProject, std::function<void()> runProject)
         : m_commands(&commands), m_exportProject(std::move(exportProject)), m_runProject(std::move(runProject)), m_hierarchy(commands), m_inspector(commands, m_transformSpace), m_sceneView(commands, m_transformSpace, m_sceneViewOptions), m_console(consoleHistory),
-          m_assetBrowser(commands), m_renderer(m_sceneViewOptions, m_renderTiming) {
+          m_assetBrowser(commands), m_renderer(m_sceneViewOptions, m_renderTiming), m_backgroundTasks(taskList), m_taskToasts(taskList) {
         m_shortcuts.add(SAVE_CHORD, ShortcutScope::Global, [this](const EditorSnapshot&) {
             m_commands->save();
         });
@@ -40,6 +40,11 @@ namespace TechEngine {
         m_console.draw(snapshot);
         m_assetBrowser.draw(snapshot);
         m_rendererDrawn = m_renderer.draw(snapshot);
+        m_backgroundTasks.draw(snapshot);
+        const bool openTaskWindow = m_taskToasts.draw();
+        if (openTaskWindow) {
+            m_backgroundTasks.open();
+        }
         views.clear();
         views.push_back(m_sceneView.describe(snapshot, m_sceneViewDrawn));
         views.push_back(m_gameView.describe(snapshot, gameViewVisible));
@@ -76,6 +81,12 @@ namespace TechEngine {
         if (ImGui::BeginMenu("Tools")) {
             if (ImGui::MenuItem("Reload shaders")) {
                 m_commands->reloadShaders();
+            }
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("Window")) {
+            if (ImGui::MenuItem(m_backgroundTasks.getName().c_str())) {
+                m_backgroundTasks.open();
             }
             ImGui::EndMenu();
         }

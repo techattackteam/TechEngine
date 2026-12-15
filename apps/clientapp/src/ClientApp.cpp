@@ -127,7 +127,7 @@ namespace TechEngine {
     void ClientApp::requestMainFrame(const double withinSeconds) {
         if (withinSeconds <= 0.0) {
             m_pollNextUpdate = true;
-        } else {
+        } else if (m_waitTimeout <= 0.0 || withinSeconds < m_waitTimeout) {
             m_waitTimeout = withinSeconds;
         }
     }

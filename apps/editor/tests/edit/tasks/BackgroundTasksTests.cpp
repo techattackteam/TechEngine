@@ -187,6 +187,37 @@ TEST_CASE("the board lists tasks oldest first, and runs while any of them runs",
     CHECK_FALSE(fixture.tasks.isRunning());
 }
 
+TEST_CASE("main removes an ended task and wakes nobody, and a running task stays", "[editor][edit][tasks]") {
+    TaskBoardFixture fixture;
+    const std::uint64_t done = fixture.startIdle("Creating Sponza");
+    const std::uint64_t failed = fixture.startIdle("Creating Sky");
+    const std::uint64_t running = fixture.startIdle("Creating Arch");
+    fixture.tasks.finish(done, {});
+    fixture.tasks.finish(failed, TechEngine::ProjectError::SourceUnreadable);
+    fixture.copy();
+    const std::size_t wakesBefore = fixture.wakes.load();
+
+    fixture.tasks.remove(done);
+    fixture.tasks.remove(failed);
+    fixture.tasks.remove(running);
+    fixture.tasks.remove(running + 1);
+
+    const std::vector<BackgroundTask> listed = fixture.copy();
+    REQUIRE(listed.size() == 1);
+    CHECK(listed[0].id == running);
+    CHECK(listed[0].state == TaskState::Running);
+    CHECK(fixture.tasks.isRunning());
+    CHECK(fixture.wakes.load() == wakesBefore);
+
+    SECTION("a removed task takes no later report or end") {
+        fixture.tasks.report(done, "Writing Sponza.temodel (9 of 9)", 0.9f);
+        fixture.tasks.finish(done, {});
+
+        CHECK(fixture.copy().size() == 1);
+        CHECK(fixture.wakes.load() == wakesBefore);
+    }
+}
+
 TEST_CASE("a job runs on a worker with its task's id, and waitForAll returns once every job has", "[editor][edit][tasks]") {
     TaskBoardFixture fixture;
     std::atomic<std::uint64_t> seenId = 0;

@@ -32,6 +32,7 @@ namespace TechEngine {
         colors[ImGuiCol_ScrollbarGrabHovered] = accent(0.67f);
         colors[ImGuiCol_ScrollbarGrabActive] = accent(1.00f);
         colors[ImGuiCol_CheckMark] = accent(1.00f);
+        colors[ImGuiCol_PlotHistogram] = accent(1.00f);
         colors[ImGuiCol_SliderGrab] = gray(0.45f);
         colors[ImGuiCol_SliderGrabActive] = accent(1.00f);
         colors[ImGuiCol_Button] = gray(0.40f, 0.40f);

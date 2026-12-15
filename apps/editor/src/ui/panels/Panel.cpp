@@ -10,6 +10,9 @@ namespace TechEngine {
     }
 
     bool Panel::draw(const EditorSnapshot& snapshot) {
+        if (!m_open) {
+            return false;
+        }
         for (const PanelStyleVar& styleVar: m_styleVars) {
             std::visit(
                 [&](const auto& value) {
@@ -17,7 +20,7 @@ namespace TechEngine {
                 },
                 styleVar.value);
         }
-        const bool visible = ImGui::Begin(m_name.c_str(), nullptr, ImGuiWindowFlags_NoCollapse);
+        const bool visible = ImGui::Begin(m_name.c_str(), m_closable ? &m_open : nullptr, ImGuiWindowFlags_NoCollapse);
         if (visible) {
             m_shortcuts.run(snapshot);
             onDraw(snapshot);
@@ -38,6 +41,16 @@ namespace TechEngine {
 
     void Panel::addShortcut(const ImGuiKeyChord chord, const ShortcutScope scope, std::function<void(const EditorSnapshot&)> action) {
         m_shortcuts.add(chord, scope, std::move(action));
+    }
+
+    void Panel::open() {
+        m_open = true;
+        ImGui::SetWindowFocus(m_name.c_str());
+    }
+
+    void Panel::makeClosable() {
+        m_closable = true;
+        m_open = false;
     }
 
     const std::string& Panel::getName() const {

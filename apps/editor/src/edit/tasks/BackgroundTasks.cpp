@@ -81,6 +81,25 @@ namespace TechEngine {
         m_wakePending = false;
     }
 
+    void BackgroundTasks::remove(const std::uint64_t id) {
+        BatchId batch;
+        {
+            const std::lock_guard lock(m_mutex);
+            const BackgroundTask* task = find(id);
+            if (task == nullptr || task->state == TaskState::Running) {
+                return;
+            }
+            batch = task->batch;
+        }
+        // finish() is not the job's last instruction, and waitForAll() never sees a batch whose entry is gone. The wait
+        // runs outside the lock, because the job's tail may still call report(), which takes it.
+        m_jobs->wait(batch);
+        const std::lock_guard lock(m_mutex);
+        std::erase_if(m_tasks, [id](const BackgroundTask& task) {
+            return task.id == id;
+        });
+    }
+
     bool BackgroundTasks::isRunning() const {
         const std::lock_guard lock(m_mutex);
         return std::ranges::any_of(m_tasks, [](const BackgroundTask& task) {

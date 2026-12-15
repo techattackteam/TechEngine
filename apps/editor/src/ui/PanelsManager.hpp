@@ -4,8 +4,10 @@
 
 #include <ui/SceneViewOptions.hpp>
 #include <ui/ShortcutList.hpp>
+#include <ui/TaskToasts.hpp>
 #include <ui/TransformSpace.hpp>
 #include <ui/panels/AssetBrowserPanel.hpp>
+#include <ui/panels/BackgroundTasksPanel.hpp>
 #include <ui/panels/ConsolePanel.hpp>
 #include <ui/panels/GameViewPanel.hpp>
 #include <ui/panels/HierarchyPanel.hpp>
@@ -22,6 +24,7 @@ namespace TechEngine {
     class ConsoleHistory;
     class EditorCommands;
     struct EditorSnapshot;
+    class TaskList;
 
     class PanelsManager {
     private:
@@ -39,11 +42,13 @@ namespace TechEngine {
         ConsolePanel m_console;
         AssetBrowserPanel m_assetBrowser;
         RendererPanel m_renderer;
+        BackgroundTasksPanel m_backgroundTasks;
+        TaskToasts m_taskToasts;
         bool m_sceneViewDrawn = false;
         bool m_rendererDrawn = false;
 
     public:
-        PanelsManager(EditorCommands& commands, ConsoleHistory& consoleHistory, std::function<void()> exportProject, std::function<void()> runProject);
+        PanelsManager(EditorCommands& commands, ConsoleHistory& consoleHistory, TaskList& taskList, std::function<void()> exportProject, std::function<void()> runProject);
 
         // Call right after the ImGui context is created, before the layout loads.
         void registerSettings();
