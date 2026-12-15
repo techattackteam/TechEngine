@@ -23,9 +23,8 @@
 #include <utility>
 
 namespace TechEngine {
-    EditorCommands::EditorCommands(
-        App& app, EditSession& session, ComponentRegistry& registry, FileAccess& files, ResourceCache& resources, const ResourceHandle<SceneBytes>& sceneHandle, AssetIndex& assets, const Project& project, JobSystem& jobs, std::vector<BatchId>& importBatches)
-        : m_app(&app), m_session(&session), m_registry(&registry), m_files(&files), m_resources(&resources), m_sceneHandle(&sceneHandle), m_assets(&assets), m_project(&project), m_jobs(&jobs), m_importBatches(&importBatches) {
+    EditorCommands::EditorCommands(App& app, EditSession& session, ComponentRegistry& registry, FileAccess& files, ResourceCache& resources, const ResourceHandle<SceneBytes>& sceneHandle, AssetIndex& assets, const Project& project, BackgroundTasks& tasks)
+        : m_app(&app), m_session(&session), m_registry(&registry), m_files(&files), m_resources(&resources), m_sceneHandle(&sceneHandle), m_assets(&assets), m_project(&project), m_tasks(&tasks) {
     }
 
     void EditorCommands::create(const Entity parent) {
@@ -89,11 +88,11 @@ namespace TechEngine {
     }
 
     void EditorCommands::createModel(ModelImportRequest request) {
-        submit(std::make_unique<ImportModelCommand>(*m_app, *m_jobs, *m_files, *m_assets, *m_importBatches, std::move(request)));
+        submit(std::make_unique<ImportModelCommand>(*m_app, *m_files, *m_assets, *m_tasks, std::move(request)));
     }
 
     void EditorCommands::createSky(SkyImportRequest request) {
-        submit(std::make_unique<ImportSkyCommand>(*m_app, *m_jobs, *m_files, *m_assets, *m_importBatches, std::move(request)));
+        submit(std::make_unique<ImportSkyCommand>(*m_app, *m_files, *m_assets, *m_tasks, std::move(request)));
     }
 
     void EditorCommands::createMaterial(MaterialCreateRequest request) {
@@ -105,11 +104,11 @@ namespace TechEngine {
     }
 
     void EditorCommands::previewDelete(std::vector<std::string> paths, const std::uint64_t sequence) {
-        submit(std::make_unique<PreviewDeleteCommand>(*m_session, *m_registry, *m_files, *m_resources, *m_assets, *m_project, *m_jobs, *m_importBatches, std::move(paths), sequence));
+        submit(std::make_unique<PreviewDeleteCommand>(*m_session, *m_registry, *m_files, *m_resources, *m_assets, *m_project, *m_tasks, std::move(paths), sequence));
     }
 
     void EditorCommands::deleteAssets(std::vector<std::string> paths) {
-        submit(std::make_unique<DeleteAssetsCommand>(*m_session, *m_files, *m_assets, *m_project, *m_jobs, *m_importBatches, std::move(paths)));
+        submit(std::make_unique<DeleteAssetsCommand>(*m_session, *m_files, *m_assets, *m_project, *m_tasks, std::move(paths)));
     }
 
     void EditorCommands::save() {

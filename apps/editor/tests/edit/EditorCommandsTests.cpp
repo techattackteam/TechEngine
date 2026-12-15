@@ -1,7 +1,6 @@
 #include <TechEngine/app/App.hpp>
 #include <TechEngine/base/diagnostics/Log.hpp>
 #include <TechEngine/core/components/Transform.hpp>
-#include <TechEngine/core/jobs/JobSystem.hpp>
 #include <TechEngine/core/resources/ResourceCache.hpp>
 #include <TechEngine/core/resources/ResourceHandle.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
@@ -24,6 +23,7 @@
 #include <edit/session/EditSession.hpp>
 #include <edit/session/EditTestScene.hpp>
 #include <edit/snapshot/EditorSnapshot.hpp>
+#include <edit/tasks/BackgroundTasks.hpp>
 #include <project/Project.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -73,7 +73,8 @@ public:
     TechEngine::EditSession session;
     TechEngine::AssetIndex assets;
     TechEngine::Project project;
-    std::vector<TechEngine::BatchId> importBatches;
+    TechEngine::BackgroundTasks tasks{m_jobs, [] {
+                                      }};
     std::atomic<bool> startupLoaded = false;
 
     CommandsAppProbe() : App(TechEngine::Role::DedicatedServer) {
@@ -89,10 +90,6 @@ public:
 
     TechEngine::ResourceCache& getResources() {
         return m_resources;
-    }
-
-    TechEngine::JobSystem& getJobs() {
-        return m_jobs;
     }
 
     const TechEngine::ResourceHandle<TechEngine::SceneBytes>& getSceneHandle() const {
@@ -155,7 +152,7 @@ static bool waitForStartup(const CommandsAppProbe& app) {
 
 TEST_CASE("every sender method reaches the live scene through the running simulation", "[editor][edit][commands][integration]") {
     CommandsAppProbe app;
-    EditorCommands commands{app, app.session, app.getRegistry(), app.getFiles(), app.getResources(), app.getSceneHandle(), app.assets, app.project, app.getJobs(), app.importBatches};
+    EditorCommands commands{app, app.session, app.getRegistry(), app.getFiles(), app.getResources(), app.getSceneHandle(), app.assets, app.project, app.tasks};
     bool startedInTime = false;
     std::vector<bool> stepsInTime;
     std::vector<EditorSnapshot> steps;
@@ -259,7 +256,7 @@ TEST_CASE("every sender method reaches the live scene through the running simula
 TEST_CASE("a sender on an app that is not running applies nothing and logs the refusal", "[editor][edit][commands]") {
     const TechEngineTests::LogCaptureGuard logs;
     CommandsAppProbe app;
-    EditorCommands commands{app, app.session, app.getRegistry(), app.getFiles(), app.getResources(), app.getSceneHandle(), app.assets, app.project, app.getJobs(), app.importBatches};
+    EditorCommands commands{app, app.session, app.getRegistry(), app.getFiles(), app.getResources(), app.getSceneHandle(), app.assets, app.project, app.tasks};
 
     commands.create(Entity{});
     commands.destroy({Entity{0, 0}});
@@ -291,7 +288,9 @@ TEST_CASE("a sender on an app that is not running applies nothing and logs the r
     commands.saveAndClose();
 
     CHECK(TechEngineTests::AppTestAccess::scene(app).getRoots().empty());
-    CHECK(app.importBatches.empty());
+    std::vector<TechEngine::BackgroundTask> started;
+    app.tasks.copy(started);
+    CHECK(started.empty());
     const auto refusals = std::ranges::count_if(logs.getMessages(), [](const std::string& message) {
         return message.find("refused an edit") != std::string::npos;
     });
@@ -305,7 +304,7 @@ TEST_CASE("save and save and close reach the live scene through the running simu
     CommandsAppProbe app;
     app.mountProject(scratch.root());
     app.session.setSceneFile({sceneId, std::string(scenePath)});
-    EditorCommands commands{app, app.session, app.getRegistry(), app.getFiles(), app.getResources(), app.getSceneHandle(), app.assets, app.project, app.getJobs(), app.importBatches};
+    EditorCommands commands{app, app.session, app.getRegistry(), app.getFiles(), app.getResources(), app.getSceneHandle(), app.assets, app.project, app.tasks};
     bool startedInTime = false;
     std::vector<bool> stepsInTime;
     std::vector<EditorSnapshot> steps;

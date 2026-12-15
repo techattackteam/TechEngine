@@ -7,6 +7,7 @@
 #include <TechEngine/testing/ScratchDirectory.hpp>
 
 #include <assets/import/ImageTestFiles.hpp>
+#include <assets/import/ImportProgress.hpp>
 #include <assets/import/TextureImporter.hpp>
 #include <assets/index/AssetIndex.hpp>
 #include <project/ProjectError.hpp>
@@ -26,6 +27,7 @@
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using TechEngine::ProjectError;
@@ -54,14 +56,14 @@ public:
         scratch.makeDirectory("assets/client");
     }
 
-    std::error_code importSky(const std::string_view sourcePath, SkyImportResult& out, const std::string_view name = {}) {
+    std::error_code importSky(const std::string_view sourcePath, SkyImportResult& out, const std::string_view name = {}, const TechEngine::ImportProgress& progress = {}) {
         SkyImportRequest request;
         request.sourcePath = std::string(sourcePath);
         request.name = std::string(name);
         const TextureImporter importer(files, [this] {
             return ResourceId{nextId++};
         });
-        return importer.importSky(request, out);
+        return importer.importSky(request, out, progress);
     }
 
     Texture readTexture(const std::string_view path) const {
@@ -420,4 +422,35 @@ TEST_CASE("a suffix goes between the stem and the extension", "[editor][assets][
     CHECK(TextureImporter::skyOutputPath("project://assets/client/Sky.hdr", "", 12) == "project://assets/client/Sky_12.tetexture");
     CHECK(TextureImporter::skyOutputPath("project://assets/client/Sky.v2.hdr", "", 1) == "project://assets/client/Sky.v2_1.tetexture");
     CHECK(TextureImporter::skyOutputPath("project://assets/my.folder/Sky", "", 1) == "project://assets/my.folder/Sky_1.tetexture");
+}
+
+TEST_CASE("a sky create reports decoding, then encoding, each at its step's start", "[editor][assets][image][progress][os]") {
+    SkyImportFixture fixture{"skyReportsProgress"};
+    fixture.scratch.writeFile("assets/client/Sky.hdr", TechEngineTests::gradientRadianceFile(8, 4));
+    std::vector<std::string> lines;
+    std::vector<float> fractions;
+    const TechEngine::ImportProgress progress(TechEngine::SKY_STEP_COUNT, [&lines, &fractions](std::string line, const float fraction) {
+        lines.push_back(std::move(line));
+        fractions.push_back(fraction);
+    });
+
+    SkyImportResult result;
+    REQUIRE(fixture.importSky(SKY_SOURCE, result, {}, progress) == std::error_code{});
+
+    CHECK(lines == std::vector<std::string>{"Decoding Sky.hdr", "Encoding Sky.hdr"});
+    CHECK(fractions == std::vector<float>{0.0f, 0.5f});
+}
+
+TEST_CASE("a sky create refused before it reads reports nothing", "[editor][assets][image][progress][os]") {
+    SkyImportFixture fixture{"skyRefusedReportsNothing"};
+    fixture.scratch.writeFile("assets/client/Sky.png", "not read");
+    std::size_t reports = 0;
+    const TechEngine::ImportProgress progress(TechEngine::SKY_STEP_COUNT, [&reports](std::string, float) {
+        reports++;
+    });
+
+    SkyImportResult result;
+    CHECK(fixture.importSky("project://assets/client/Sky.png", result, {}, progress) == std::error_code{TechEngine::ProjectError::UnsupportedImageType});
+
+    CHECK(reports == 0);
 }

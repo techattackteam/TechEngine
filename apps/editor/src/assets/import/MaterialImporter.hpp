@@ -6,6 +6,7 @@
 #include <TechEngine/core/texture/Texture.hpp>
 
 #include <assets/import/ImageDecoder.hpp>
+#include <assets/import/ImportProgress.hpp>
 #include <assets/import/TextureImporter.hpp>
 #include <assets/index/AssetIndex.hpp>
 
@@ -84,7 +85,8 @@ namespace TechEngine {
 
         // Writes every texture, then every material, into the paths the plan holds, and adds a record for each file written.
         // A texture whose image cannot be read or decoded is logged and left out, and the inputs that sample it stay empty.
-        std::error_code write(const MaterialPlan& plan, Side side, std::vector<AssetRecord>& records) const;
+        // Each texture is an item of MODEL_ENCODE_STEP, and each material the next item of MODEL_WRITE_STEP from 0.
+        std::error_code write(const MaterialPlan& plan, Side side, std::vector<AssetRecord>& records, const ImportProgress& progress = {}) const;
 
     private:
         void planInputs(const aiMaterial& source, MaterialOutput& material, MaterialPlan& out) const;

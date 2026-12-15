@@ -10,16 +10,18 @@
 #include <assets/index/AssetPaths.hpp>
 #include <edit/assets/ImportModelCommand.hpp>
 #include <edit/assets/RefreshAssetsCommand.hpp>
+#include <edit/tasks/BackgroundTasks.hpp>
 
 #include <algorithm>
+#include <cstdint>
 #include <memory>
-#include <span>
+#include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
 namespace TechEngine {
-    ImportModelCommand::ImportModelCommand(App& app, JobSystem& jobs, FileAccess& files, AssetIndex& index, std::vector<BatchId>& batches, ModelImportRequest request)
-        : m_app(&app), m_jobs(&jobs), m_files(&files), m_index(&index), m_batches(&batches), m_request(std::move(request)) {
+    ImportModelCommand::ImportModelCommand(App& app, FileAccess& files, AssetIndex& index, BackgroundTasks& tasks, ModelImportRequest request) : m_app(&app), m_files(&files), m_index(&index), m_tasks(&tasks), m_request(std::move(request)) {
     }
 
     void ImportModelCommand::apply(Scene&) {
@@ -27,12 +29,18 @@ namespace TechEngine {
             TE_LOGGER_WARN("A model or mesh cannot be named '{0}', so nothing is created from {1}", m_request.name, m_request.sourcePath);
             return;
         }
-        Task task = [app = m_app, files = m_files, index = m_index, request = std::move(m_request)] {
+        const std::string_view name = m_request.name.empty() ? AssetPaths::stemOf(m_request.sourcePath) : std::string_view(m_request.name);
+        std::string title = "Creating " + std::string(name);
+        m_tasks->start(std::move(title), [app = m_app, files = m_files, index = m_index, tasks = m_tasks, request = std::move(m_request)](const std::uint64_t id) {
+            const ImportProgress progress(MODEL_STEP_COUNT, [tasks, id](std::string line, const float fraction) {
+                tasks->report(id, std::move(line), fraction);
+            });
             ModelImportResult result;
             const ModelImporter importer(*files, &randomResourceId);
-            const std::error_code importError = importer.importFile(request, result);
+            const std::error_code importError = importer.importFile(request, result, progress);
             if (importError) {
                 TE_LOGGER_ERROR("Failed to import {0}: {1}", request.sourcePath, importError.message());
+                tasks->finish(id, importError);
                 return;
             }
             const auto countOf = [&result](const StringId typeTag) {
@@ -48,7 +56,7 @@ namespace TechEngine {
             if (submitError) {
                 TE_LOGGER_WARN("The simulation refused the refresh after {0}, so its files are listed on the next refresh: {1}", result.folder, submitError.message());
             }
-        };
-        m_batches->push_back(m_jobs->submit(std::span<Task>{&task, 1}));
+            tasks->finish(id, {});
+        });
     }
 }

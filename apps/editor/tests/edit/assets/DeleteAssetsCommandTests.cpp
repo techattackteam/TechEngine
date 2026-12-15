@@ -31,7 +31,7 @@ using TechEngineTests::enginePath;
 using TechEngineTests::projectPath;
 
 static void applyDelete(DeleteTestProject& project, std::vector<std::string> paths) {
-    DeleteAssetsCommand command{project.session, project.files, project.index, project.manifest, project.jobs, project.createBatches, std::move(paths)};
+    DeleteAssetsCommand command{project.session, project.files, project.index, project.manifest, project.tasks, std::move(paths)};
     command.apply(project.scene);
 }
 
@@ -204,7 +204,7 @@ TEST_CASE("a delete while a create runs is refused, and the same delete applies 
     CHECK(warned(logs));
 
     project.releaseCreate();
-    project.jobs.wait(project.createBatches.back());
+    project.tasks.waitForAll();
 
     deletePaths(project, {TechEngineTests::DELETE_KEPT_MESH});
 
@@ -222,17 +222,17 @@ TEST_CASE("findRefusal names the reason", "[editor][edit][delete][os]") {
     const std::vector<std::string> engineAndOpenScene = {enginePath(TechEngineTests::DELETE_ENGINE_MESH), projectPath(TechEngineTests::DELETE_OPEN_SCENE)};
     const std::vector<std::string> projectLookalike = {projectPath(TechEngineTests::DELETE_ENGINE_MESH)};
 
-    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.jobs, project.createBatches, openScene) == std::error_code{ProjectError::DeletesOpenScene});
-    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.jobs, project.createBatches, kept) == std::error_code{});
-    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.jobs, project.createBatches, lookalike) == std::error_code{});
-    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.jobs, project.createBatches, engineMesh) == std::error_code{ProjectError::DeletesEngineAsset});
-    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.jobs, project.createBatches, engineFolder) == std::error_code{ProjectError::DeletesEngineAsset});
-    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.jobs, project.createBatches, engineAndOpenScene) == std::error_code{ProjectError::DeletesOpenScene});
-    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.jobs, project.createBatches, projectLookalike) == std::error_code{});
+    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.tasks, openScene) == std::error_code{ProjectError::DeletesOpenScene});
+    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.tasks, kept) == std::error_code{});
+    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.tasks, lookalike) == std::error_code{});
+    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.tasks, engineMesh) == std::error_code{ProjectError::DeletesEngineAsset});
+    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.tasks, engineFolder) == std::error_code{ProjectError::DeletesEngineAsset});
+    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.tasks, engineAndOpenScene) == std::error_code{ProjectError::DeletesOpenScene});
+    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.tasks, projectLookalike) == std::error_code{});
 
     project.startCreate();
-    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.jobs, project.createBatches, kept) == std::error_code{ProjectError::CreateInProgress});
-    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.jobs, project.createBatches, engineMesh) == std::error_code{ProjectError::DeletesEngineAsset});
+    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.tasks, kept) == std::error_code{ProjectError::CreateInProgress});
+    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.tasks, engineMesh) == std::error_code{ProjectError::DeletesEngineAsset});
 }
 
 TEST_CASE("collectDeletedRecords takes the records at and under each path, and not a sibling that shares its name's start", "[editor][edit][delete][os]") {
@@ -283,15 +283,15 @@ TEST_CASE("findRefusal refuses the settings asset project.toml names and a folde
     SECTION("with no [settings], the same file is not protected") {
         project.writeRendererSettings();
 
-        CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.jobs, project.createBatches, settings) == std::error_code{});
+        CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.tasks, settings) == std::error_code{});
     }
 
     SECTION("once project.toml names it") {
         project.nameRendererSettings();
 
-        CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.jobs, project.createBatches, settings) == std::error_code{ProjectError::DeletesSystemSettings});
-        CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.jobs, project.createBatches, settingsFolder) == std::error_code{ProjectError::DeletesSystemSettings});
-        CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.jobs, project.createBatches, lookalike) == std::error_code{});
-        CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.jobs, project.createBatches, settingsAndOpenScene) == std::error_code{ProjectError::DeletesOpenScene});
+        CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.tasks, settings) == std::error_code{ProjectError::DeletesSystemSettings});
+        CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.tasks, settingsFolder) == std::error_code{ProjectError::DeletesSystemSettings});
+        CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.tasks, lookalike) == std::error_code{});
+        CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.tasks, settingsAndOpenScene) == std::error_code{ProjectError::DeletesOpenScene});
     }
 }

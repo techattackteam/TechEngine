@@ -17,14 +17,13 @@
 namespace TechEngine {
     class App;
     class AssetIndex;
+    class BackgroundTasks;
     class Command;
     class ComponentRegistry;
     class EditSession;
     class FileAccess;
-    class JobSystem;
     class Project;
     class ResourceCache;
-    struct BatchId;
     struct FolderCreateRequest;
     struct MaterialCreateRequest;
     struct ModelImportRequest;
@@ -44,12 +43,11 @@ namespace TechEngine {
         const ResourceHandle<SceneBytes>* m_sceneHandle = nullptr;
         AssetIndex* m_assets = nullptr;
         const Project* m_project = nullptr;
-        // Only handed to commands: a create adds its job's batch to it on the simulation thread, and a delete reads it there.
-        JobSystem* m_jobs = nullptr;
-        std::vector<BatchId>* m_importBatches = nullptr;
+        // Only handed to commands: a create starts its task on it on the simulation thread, and a delete asks it there.
+        BackgroundTasks* m_tasks = nullptr;
 
     public:
-        EditorCommands(App& app, EditSession& session, ComponentRegistry& registry, FileAccess& files, ResourceCache& resources, const ResourceHandle<SceneBytes>& sceneHandle, AssetIndex& assets, const Project& project, JobSystem& jobs, std::vector<BatchId>& importBatches);
+        EditorCommands(App& app, EditSession& session, ComponentRegistry& registry, FileAccess& files, ResourceCache& resources, const ResourceHandle<SceneBytes>& sceneHandle, AssetIndex& assets, const Project& project, BackgroundTasks& tasks);
 
         void create(Entity parent);
 

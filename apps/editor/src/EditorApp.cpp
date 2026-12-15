@@ -58,24 +58,29 @@ namespace TechEngine {
     static constexpr std::string_view LAYOUT_PATH = "project://editorSettings/layout.ini";
 
     EditorApp::EditorApp(std::filesystem::path projectRoot, std::filesystem::path engineRoot, std::filesystem::path exportFolder, std::filesystem::path runtimePath)
-        : ClientApp(Role::Client, std::string(EDITOR_TITLE)), m_projectRoot(std::move(projectRoot)), m_engineRoot(std::move(engineRoot)), m_exportFolder(std::move(exportFolder)), m_runtimePath(std::move(runtimePath)), m_source(m_files, m_assets),
-          m_commands(*this, m_session, m_registry, m_files, m_resources, m_sceneHandle, m_assets, m_project, m_jobs, m_importBatches), m_panels(
-                                                                                                                                           m_commands,
-                                                                                                                                           m_consoleHistory,
-                                                                                                                                           [this] {
-                                                                                                                                               exportProject();
-                                                                                                                                           },
-                                                                                                                                           [this] {
-                                                                                                                                               runProject();
-                                                                                                                                           }),
+        : ClientApp(Role::Client, std::string(EDITOR_TITLE)), m_projectRoot(std::move(projectRoot)), m_engineRoot(std::move(engineRoot)), m_exportFolder(std::move(exportFolder)), m_runtimePath(std::move(runtimePath)), m_source(m_files, m_assets), m_tasks(
+                                                                                                                                                                                                                                                           m_jobs,
+                                                                                                                                                                                                                                                           [this] {
+                                                                                                                                                                                                                                                               wakeMainThread();
+                                                                                                                                                                                                                                                           }),
+          m_commands(*this, m_session, m_registry, m_files, m_resources, m_sceneHandle, m_assets, m_project, m_tasks), m_panels(
+                                                                                                                           m_commands,
+                                                                                                                           m_consoleHistory,
+                                                                                                                           [this] {
+                                                                                                                               exportProject();
+                                                                                                                           },
+                                                                                                                           [this] {
+                                                                                                                               runProject();
+                                                                                                                           }),
           m_console([this] {
               wakeMainThread();
           }) {
     }
 
     EditorApp::~EditorApp() {
-        // Keeps a running import job off the members destroyed below. It comes too late for the job's log lines: the
-        // console wakes main through a virtual call, which races this destructor, so shutdown() must have waited first.
+        // Keeps a running import job off the members destroyed below. It comes too late for the job's log lines and reports:
+        // the console and the task board wake main through a virtual call, which races this destructor, so shutdown() must
+        // have waited first.
         waitForImports();
         stopImGui();
     }
@@ -296,10 +301,7 @@ namespace TechEngine {
     }
 
     void EditorApp::waitForImports() {
-        for (const BatchId batch: m_importBatches) {
-            m_jobs.wait(batch);
-        }
-        m_importBatches.clear();
+        m_tasks.waitForAll();
     }
 
     bool EditorApp::canRun() const {
@@ -403,6 +405,7 @@ namespace TechEngine {
         std::vector<StoredLogRecord> consoleRecords;
         const std::size_t droppedRecords = m_console.drain(consoleRecords);
         m_consoleHistory.add(std::move(consoleRecords), droppedRecords);
+        m_tasks.copy(m_taskList);
         takeSnapshot(m_snapshot);
         updateTitle();
         m_imguiBridge.beginFrame();

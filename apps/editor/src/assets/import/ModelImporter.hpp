@@ -4,6 +4,7 @@
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/resources/Side.hpp>
 
+#include <assets/import/ImportProgress.hpp>
 #include <assets/index/AssetIndex.hpp>
 
 #include <cstddef>
@@ -57,6 +58,7 @@ namespace TechEngine {
     private:
         struct SourceMesh;
         struct MergedPart;
+        class ReadProgress;
 
         FileAccess* m_files = nullptr;
         std::function<ResourceId()> m_generateId;
@@ -72,35 +74,38 @@ namespace TechEngine {
         static std::string rootAssetPath(std::string_view folder, ImportMode mode);
 
         // Writes into the first importFolder whose name is free. Writes nothing when it fails, and two imports at once never
-        // share a folder.
-        std::error_code importFile(const ModelImportRequest& request, ModelImportResult& out) const;
+        // share a folder. Reports the MODEL_*_STEP steps to progress.
+        std::error_code importFile(const ModelImportRequest& request, ModelImportResult& out, ImportProgress progress = {}) const;
 
     private:
-        std::uint32_t readMeshes(const aiScene& scene, std::string_view sourcePath, const std::string& folder, const MeshImporter& meshImporter, std::vector<SourceMesh>& out) const;
+        std::uint32_t readMeshes(const aiScene& scene, std::string_view sourcePath, const std::string& folder, const MeshImporter& meshImporter, const ImportProgress& progress, std::vector<SourceMesh>& out) const;
 
-        std::error_code importMergedMesh(const aiScene& scene, const ModelImportRequest& request, std::string_view sourcePath, const std::string& folder, const MeshImporter& meshImporter, const MaterialImporter& materialImporter, ModelImportResult& out) const;
+        std::error_code
+        importMergedMesh(const aiScene& scene, const ModelImportRequest& request, std::string_view sourcePath, const std::string& folder, const MeshImporter& meshImporter, const MaterialImporter& materialImporter, ImportProgress& progress, ModelImportResult& out) const;
 
         void assignOutputs(const std::string& folder, MaterialPlan& plan) const;
 
-        std::error_code writeMaterials(const MaterialImporter& materialImporter, const MaterialPlan& plan, Side side, const std::string& folder, std::vector<AssetRecord>& records) const;
+        std::error_code writeMaterials(const MaterialImporter& materialImporter, const MaterialPlan& plan, Side side, const std::string& folder, const ImportProgress& progress, std::vector<AssetRecord>& records) const;
 
         std::error_code claimImportFolder(const ModelImportRequest& request, std::string& out) const;
 
         void removeUnfinishedFolder(const std::string& folder) const;
 
-        std::error_code writeOutputs(const Model& model, const std::vector<SourceMesh>& meshes, const MaterialImporter& materialImporter, const MaterialPlan& materials, Side side, const std::string& folder, std::vector<AssetRecord>& records) const;
+        std::error_code writeOutputs(const Model& model, const std::vector<SourceMesh>& meshes, const MaterialImporter& materialImporter, const MaterialPlan& materials, Side side, const std::string& folder, const ImportProgress& progress, std::vector<AssetRecord>& records) const;
 
         std::error_code checkGltfExtensions(std::string_view sourcePath) const;
 
         static void buildNodes(const aiScene& scene, const std::vector<SourceMesh>& meshes, std::string_view rootName, const MeshImporter& meshImporter, std::vector<ModelNode>& out);
 
-        static void readMergedParts(const aiScene& scene, const MeshImporter& meshImporter, std::vector<MergedPart>& out);
+        static void readMergedParts(const aiScene& scene, const MeshImporter& meshImporter, ImportProgress& progress, std::vector<MergedPart>& out);
 
         static void joinParts(const aiScene& scene, const MaterialPlan& materials, std::vector<MergedPart>& parts, Mesh& out);
 
         static TransformValues bakeLocal(const aiNode& node, const MeshImporter& meshImporter);
 
         static std::string slotName(const aiScene& scene, unsigned int materialIndex);
+
+        static std::string_view meshName(const aiMesh& mesh);
 
         template<typename Item>
         static std::string uniqueName(const std::string& name, std::span<const Item> taken, std::string Item::* field);

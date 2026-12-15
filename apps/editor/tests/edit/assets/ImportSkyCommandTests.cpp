@@ -1,5 +1,4 @@
 #include <TechEngine/app/App.hpp>
-#include <TechEngine/core/jobs/JobSystem.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/resources/Side.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
@@ -13,6 +12,7 @@
 #include <assets/import/TextureImporter.hpp>
 #include <assets/index/AssetIndex.hpp>
 #include <edit/assets/ImportSkyCommand.hpp>
+#include <edit/tasks/BackgroundTasks.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -43,7 +43,8 @@ class ImportSkyAppProbe final : public TechEngine::App {
 public:
     ScratchDirectory scratch;
     TechEngine::AssetIndex index;
-    std::vector<TechEngine::BatchId> batches;
+    TechEngine::BackgroundTasks tasks{m_jobs, [] {
+                                      }};
     bool importAtStartup = false;
     std::atomic<bool> registered = false;
 
@@ -62,13 +63,17 @@ public:
         TechEngine::SkyImportRequest request;
         request.sourcePath = std::string(sourcePath);
         request.name = std::string(name);
-        return ImportSkyCommand{*this, m_jobs, m_files, index, batches, std::move(request)};
+        return ImportSkyCommand{*this, m_files, index, tasks, std::move(request)};
     }
 
     void waitForImports() {
-        for (const TechEngine::BatchId batch: batches) {
-            m_jobs.wait(batch);
-        }
+        tasks.waitForAll();
+    }
+
+    std::vector<TechEngine::BackgroundTask> taskList() {
+        std::vector<TechEngine::BackgroundTask> out;
+        tasks.copy(out);
+        return out;
     }
 
 protected:
@@ -97,9 +102,16 @@ TEST_CASE("the image import command returns before the job is done and writes th
 
     command.apply(AppTestAccess::scene(app));
 
-    REQUIRE(app.batches.size() == 1);
-    CHECK(app.batches[0].valid());
+    const std::vector<TechEngine::BackgroundTask> started = app.taskList();
+    REQUIRE(started.size() == 1);
+    CHECK(started[0].title == "Creating Sky");
+    CHECK(started[0].batch.valid());
     app.waitForImports();
+    const std::vector<TechEngine::BackgroundTask> ended = app.taskList();
+    REQUIRE(ended.size() == 1);
+    CHECK(ended[0].state == TechEngine::TaskState::Done);
+    CHECK(ended[0].fraction == 1.0f);
+    CHECK_FALSE(ended[0].error);
 
     std::vector<std::byte> bytes;
     REQUIRE(app.files().read(SKY_TEXTURE, bytes) == std::error_code{});
@@ -135,7 +147,7 @@ TEST_CASE("a sky import with an invalid name starts no job and writes nothing", 
 
     app.makeImport(SKY_SOURCE, "Skies/Dusk").apply(AppTestAccess::scene(app));
 
-    CHECK(app.batches.empty());
+    CHECK(app.taskList().empty());
     CHECK_FALSE(std::filesystem::exists(app.scratch.root() / "assets" / "client" / "Sky.tetexture"));
     CHECK(logs.contains("cannot be named"));
 }
@@ -151,6 +163,12 @@ TEST_CASE("an image import whose job fails writes nothing and registers nothing"
     CHECK_FALSE(std::filesystem::exists(app.scratch.root() / "assets" / "client" / "Sky.tetexture"));
     CHECK_FALSE(std::filesystem::exists(app.scratch.root() / "assets" / "client" / "Missing.tetexture"));
     CHECK(app.index.getRecords().empty());
+    const std::vector<TechEngine::BackgroundTask> ended = app.taskList();
+    REQUIRE(ended.size() == 2);
+    for (const TechEngine::BackgroundTask& task: ended) {
+        CHECK(task.state == TechEngine::TaskState::Failed);
+        CHECK(task.error);
+    }
 }
 
 TEST_CASE("a finished sky create lists and indexes the texture", "[editor][edit][import][image][integration][os]") {

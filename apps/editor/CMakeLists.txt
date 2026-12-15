@@ -5,6 +5,7 @@ techengine_app(editor
   MAIN    src/main.cpp
   SOURCES src/EditorApp.cpp
           src/assets/import/ImageDecoder.cpp
+          src/assets/import/ImportProgress.cpp
           src/assets/import/MaterialImporter.cpp
           src/assets/import/MeshImporter.cpp
           src/assets/import/ModelImporter.cpp
@@ -40,6 +41,7 @@ techengine_app(editor
           src/edit/session/EditSession.cpp
           src/edit/snapshot/EditorSnapshot.cpp
           src/edit/snapshot/EditorSnapshotSlot.cpp
+          src/edit/tasks/BackgroundTasks.cpp
           src/project/Project.cpp
           src/project/ProjectError.cpp
           src/ui/ClosePrompt.cpp
@@ -64,6 +66,7 @@ techengine_app(editor
           src/ui/widgets/TextEditField.cpp
   HEADERS src/EditorApp.hpp
           src/assets/import/ImageDecoder.hpp
+          src/assets/import/ImportProgress.hpp
           src/assets/import/MaterialImporter.hpp
           src/assets/import/MeshImporter.hpp
           src/assets/import/ModelImporter.hpp
@@ -101,6 +104,7 @@ techengine_app(editor
           src/edit/session/EditSession.hpp
           src/edit/snapshot/EditorSnapshot.hpp
           src/edit/snapshot/EditorSnapshotSlot.hpp
+          src/edit/tasks/BackgroundTasks.hpp
           src/project/Project.hpp
           src/project/ProjectError.hpp
           src/ui/ClosePrompt.hpp
@@ -132,6 +136,7 @@ techengine_app(editor
   TESTS   tests/EditorAppTests.cpp
           tests/assets/import/AssimpTests.cpp
           tests/assets/import/ImageDecoderTests.cpp
+          tests/assets/import/ImportProgressTests.cpp
           tests/assets/import/MaterialImportTests.cpp
           tests/assets/import/MergedMeshImportTests.cpp
           tests/assets/import/ModelImporterTests.cpp
@@ -165,6 +170,7 @@ techengine_app(editor
           tests/edit/session/EditSessionTests.cpp
           tests/edit/snapshot/EditorSnapshotSlotTests.cpp
           tests/edit/snapshot/EditorSnapshotTests.cpp
+          tests/edit/tasks/BackgroundTasksTests.cpp
           tests/project/ProjectErrorTests.cpp
           tests/project/ProjectTests.cpp
           tests/ui/AssetBrowserPanelTests.cpp

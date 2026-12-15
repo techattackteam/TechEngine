@@ -10,6 +10,7 @@
 #include <TechEngine/platform/files/MountTable.hpp>
 #include <TechEngine/testing/ScratchDirectory.hpp>
 
+#include <assets/import/ImportProgress.hpp>
 #include <assets/import/ModelImporter.hpp>
 #include <assets/import/ModelTestFiles.hpp>
 #include <assets/import/TextureTestFiles.hpp>
@@ -28,6 +29,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 using TechEngine::AssetRecord;
@@ -66,7 +68,7 @@ public:
         scratch.makeDirectory("assets/client");
     }
 
-    void importFile(const std::string_view fileName, const ImportMode mode = ImportMode::Model) {
+    void importFile(const std::string_view fileName, const ImportMode mode = ImportMode::Model, const TechEngine::ImportProgress& progress = {}) {
         ModelImportRequest request;
         request.sourcePath = "project://assets/client/" + std::string(fileName);
         request.side = TechEngine::Side::Client;
@@ -75,7 +77,7 @@ public:
         const TechEngine::ModelImporter importer(files, [this] {
             return ResourceId{nextId++};
         });
-        REQUIRE(importer.importFile(request, result) == std::error_code{});
+        REQUIRE(importer.importFile(request, result, progress) == std::error_code{});
     }
 
     std::vector<AssetRecord> recordsOf(const StringId typeTag) const {
@@ -150,6 +152,41 @@ static std::string materialsGltf(const std::size_t materialCount, const std::str
         meshes += separator + R"({"name":"Part)" + index + R"(","primitives":[{"attributes":{"POSITION":1},"indices":0,"material":)" + index + "}]}";
     }
     return TechEngineTests::gltfFile(R"("scenes":[{"nodes":[)" + sceneNodes + R"(]}],"nodes":[)" + nodes + R"(],"meshes":[)" + meshes + "]," + std::string(materialsJson));
+}
+
+struct ReportedProgress {
+    std::string line;
+    float fraction = 0.0f;
+};
+
+static std::vector<ReportedProgress> importReporting(MaterialImportFixture& fixture, const std::string_view fileName, const ImportMode mode) {
+    std::vector<ReportedProgress> reports;
+    const TechEngine::ImportProgress progress(TechEngine::MODEL_STEP_COUNT, [&reports](std::string line, const float fraction) {
+        reports.push_back(ReportedProgress{std::move(line), fraction});
+    });
+    fixture.importFile(fileName, mode, progress);
+    return reports;
+}
+
+static std::vector<std::string> linesStartingWith(const std::vector<ReportedProgress>& reports, const std::string_view verb) {
+    std::vector<std::string> lines;
+    for (const ReportedProgress& report: reports) {
+        if (report.line.starts_with(verb)) {
+            lines.push_back(report.line);
+        }
+    }
+    return lines;
+}
+
+static std::vector<std::string> verbsInOrder(const std::vector<ReportedProgress>& reports) {
+    std::vector<std::string> verbs;
+    for (const ReportedProgress& report: reports) {
+        const std::string verb = report.line.substr(0, report.line.find(' '));
+        if (verbs.empty() || verbs.back() != verb) {
+            verbs.push_back(verb);
+        }
+    }
+    return verbs;
 }
 
 static bool near(const int actual, const int expected) {
@@ -603,4 +640,62 @@ TEST_CASE("an OBJ material's absolute image paths are looked for by name beside 
     CHECK(brick.baseColorTexture.id == fixture.textureKeyed(keys[1]).id);
     CHECK(brick.emissiveTexture.id == fixture.textureKeyed(keys[0]).id);
     CHECK(fixture.exists("assets/client/Quad/Textures/wall_basecolor.tetexture"));
+}
+
+TEST_CASE("a model create reports reading, baking, encoding and writing in order, on a bar that only grows", "[editor][assets][import][materials][progress][os]") {
+    MaterialImportFixture fixture{"materialsReportProgress"};
+    fixture.scratch.writeFile("assets/client/Textures/wall.png", TechEngineTests::solidPng(4, 4, {200, 100, 50, 255}));
+    fixture.scratch.writeFile(
+        "assets/client/Wall.gltf",
+        materialsGltf(
+            4,
+            R"("materials":[{"name":"Brick","pbrMetallicRoughness":{"baseColorTexture":{"index":0}}},)"
+            R"({"name":"Stone","pbrMetallicRoughness":{"baseColorTexture":{"index":0}}},)"
+            R"({"name":"Bump","normalTexture":{"index":0}},)"
+            R"({"name":"Clamped","pbrMetallicRoughness":{"baseColorTexture":{"index":1}}}],)"
+            R"("textures":[{"source":0},{"source":0,"sampler":0}],)"
+            R"("samplers":[{"wrapS":33071,"wrapT":33071,"magFilter":9728}],)"
+            R"("images":[{"uri":"Textures/wall.png"}])"));
+
+    SECTION("a model") {
+        const std::vector<ReportedProgress> reports = importReporting(fixture, "Wall.gltf", ImportMode::Model);
+
+        REQUIRE_FALSE(reports.empty());
+        CHECK(reports.front().line == "Reading Wall.gltf");
+        CHECK(reports.front().fraction == 0.0f);
+        CHECK(verbsInOrder(reports) == std::vector<std::string>{"Reading", "Baking", "Encoding", "Writing"});
+        CHECK(linesStartingWith(reports, "Baking") == std::vector<std::string>{"Baking Part0 (1 of 4)", "Baking Part1 (2 of 4)", "Baking Part2 (3 of 4)", "Baking Part3 (4 of 4)"});
+        const std::vector<std::string> encoding = linesStartingWith(reports, "Encoding");
+        REQUIRE(encoding.size() == 3);
+        CHECK(encoding[0].ends_with("(1 of 3)"));
+        CHECK(encoding[2].ends_with("(3 of 3)"));
+        const std::vector<std::string> writing = linesStartingWith(reports, "Writing");
+        REQUIRE(writing.size() == 9);
+        CHECK(writing[0].ends_with(".tematerial (1 of 9)"));
+        CHECK(writing[4] == "Writing Part0.temesh (5 of 9)");
+        CHECK(writing[8] == "Writing Wall.temodel (9 of 9)");
+        CHECK(reports.back().fraction == Catch::Approx((3.0f + 8.0f / 9.0f) / 4.0f));
+    }
+
+    SECTION("a merged mesh") {
+        const std::vector<ReportedProgress> reports = importReporting(fixture, "Wall.gltf", ImportMode::MergedMesh);
+
+        CHECK(verbsInOrder(reports) == std::vector<std::string>{"Reading", "Baking", "Encoding", "Writing"});
+        CHECK(linesStartingWith(reports, "Baking").size() == 4);
+        const std::vector<std::string> writing = linesStartingWith(reports, "Writing");
+        REQUIRE(writing.size() == 5);
+        CHECK(writing[4] == "Writing Wall.temesh (5 of 5)");
+    }
+
+    SECTION("the bar never moves back and stays inside the steps") {
+        const std::vector<ReportedProgress> reports = importReporting(fixture, "Wall.gltf", ImportMode::Model);
+
+        for (std::size_t i = 0; i < reports.size(); i++) {
+            CHECK(reports[i].fraction >= 0.0f);
+            CHECK(reports[i].fraction < 1.0f);
+            if (i > 0) {
+                CHECK(reports[i].fraction >= reports[i - 1].fraction);
+            }
+        }
+    }
 }
