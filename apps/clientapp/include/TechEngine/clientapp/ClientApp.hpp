@@ -64,7 +64,7 @@ namespace TechEngine {
         void mainThreadUpdate() override;
 
         // Main thread only. Another thread wakes main through wakeMainThread(). With no time, the next update polls;
-        // with one, it waits at most that long for an event, then runs anyway.
+        // with one, it waits at most that long for an event, then runs anyway. Of two times, the sooner holds.
         void requestMainFrame(double withinSeconds = 0.0);
 
         void wakeMainThread() override;

@@ -63,15 +63,16 @@ namespace TechEngine {
                                                                                                                                                                                                                                                            [this] {
                                                                                                                                                                                                                                                                wakeMainThread();
                                                                                                                                                                                                                                                            }),
-          m_commands(*this, m_session, m_registry, m_files, m_resources, m_sceneHandle, m_assets, m_project, m_tasks), m_panels(
-                                                                                                                           m_commands,
-                                                                                                                           m_consoleHistory,
-                                                                                                                           [this] {
-                                                                                                                               exportProject();
-                                                                                                                           },
-                                                                                                                           [this] {
-                                                                                                                               runProject();
-                                                                                                                           }),
+          m_taskList(m_tasks), m_commands(*this, m_session, m_registry, m_files, m_resources, m_sceneHandle, m_assets, m_project, m_tasks), m_panels(
+                                                                                                                                                m_commands,
+                                                                                                                                                m_consoleHistory,
+                                                                                                                                                m_taskList,
+                                                                                                                                                [this] {
+                                                                                                                                                    exportProject();
+                                                                                                                                                },
+                                                                                                                                                [this] {
+                                                                                                                                                    runProject();
+                                                                                                                                                }),
           m_console([this] {
               wakeMainThread();
           }) {
@@ -405,23 +406,31 @@ namespace TechEngine {
         std::vector<StoredLogRecord> consoleRecords;
         const std::size_t droppedRecords = m_console.drain(consoleRecords);
         m_consoleHistory.add(std::move(consoleRecords), droppedRecords);
-        m_tasks.copy(m_taskList);
         takeSnapshot(m_snapshot);
         updateTitle();
+
         m_imguiBridge.beginFrame();
         const ImGuiContext& context = *ImGui::GetCurrentContext();
         const bool hadInput = !context.InputEventsQueue.empty();
+
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
+
+        m_taskList.update(ImGui::GetTime());
         ImGuizmo::BeginFrame();
+
         RenderTiming timing;
         renderTiming(timing);
+
         m_panels.draw(m_snapshot, timing, canRun(), m_viewRequests);
+
         setCursorLocked(m_panels.wantsCursorLocked());
         setViews(m_viewRequests);
         drawClosePrompt();
+
         ImGui::Render();
         m_imguiBridge.publish(*ImGui::GetDrawData());
+
         if (ImGui::GetIO().WantSaveIniSettings) {
             saveLayout();
         }
@@ -431,10 +440,17 @@ namespace TechEngine {
         if (hadInput || inputLeft || holdingItem || m_panels.isSceneCameraMoving()) {
             requestMainFrame();
         }
+
         double statsRefresh = 0.0;
         const bool showingStats = m_panels.getRenderStatsRefresh(statsRefresh);
         if (showingStats) {
             requestMainFrame(statsRefresh);
+        }
+
+        double taskChange = 0.0;
+        const bool tasksChange = m_taskList.getNextChange(ImGui::GetTime(), taskChange);
+        if (tasksChange) {
+            requestMainFrame(taskChange);
         }
     }
 

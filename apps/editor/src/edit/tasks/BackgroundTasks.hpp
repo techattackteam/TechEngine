@@ -57,6 +57,10 @@ namespace TechEngine {
         // Main thread. Replaces out with every task, oldest first, and lets the next change wake main again.
         void copy(std::vector<BackgroundTask>& out);
 
+        // Main thread. Waits for an ended task's job to return, then removes the task and wakes nobody. A running task, or
+        // an id the board does not hold, changes nothing.
+        void remove(std::uint64_t id);
+
         bool isRunning() const;
 
         // Never while a thread may still call start().
