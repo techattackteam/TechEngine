@@ -1,5 +1,4 @@
 #include <TechEngine/app/App.hpp>
-#include <TechEngine/core/jobs/JobSystem.hpp>
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
 #include <TechEngine/core/model/Model.hpp>
@@ -15,6 +14,7 @@
 #include <assets/import/ModelTestFiles.hpp>
 #include <assets/index/AssetIndex.hpp>
 #include <edit/assets/ImportModelCommand.hpp>
+#include <edit/tasks/BackgroundTasks.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -46,7 +46,8 @@ class ImportAppProbe final : public TechEngine::App {
 public:
     ScratchDirectory scratch;
     TechEngine::AssetIndex index;
-    std::vector<TechEngine::BatchId> batches;
+    TechEngine::BackgroundTasks tasks{m_jobs, [] {
+                                      }};
     bool importAtStartup = false;
     std::atomic<bool> registered = false;
 
@@ -66,13 +67,17 @@ public:
         request.sourcePath = std::string(sourcePath);
         request.name = std::string(name);
         request.side = TechEngine::Side::Client;
-        return ImportModelCommand{*this, m_jobs, m_files, index, batches, std::move(request)};
+        return ImportModelCommand{*this, m_files, index, tasks, std::move(request)};
     }
 
     void waitForImports() {
-        for (const TechEngine::BatchId batch: batches) {
-            m_jobs.wait(batch);
-        }
+        tasks.waitForAll();
+    }
+
+    std::vector<TechEngine::BackgroundTask> taskList() {
+        std::vector<TechEngine::BackgroundTask> out;
+        tasks.copy(out);
+        return out;
     }
 
 protected:
@@ -102,9 +107,16 @@ TEST_CASE("the import command returns before the job is done and writes the file
 
     command.apply(AppTestAccess::scene(app));
 
-    REQUIRE(app.batches.size() == 1);
-    CHECK(app.batches[0].valid());
+    const std::vector<TechEngine::BackgroundTask> started = app.taskList();
+    REQUIRE(started.size() == 1);
+    CHECK(started[0].title == "Creating Pair");
+    CHECK(started[0].batch.valid());
     app.waitForImports();
+    const std::vector<TechEngine::BackgroundTask> ended = app.taskList();
+    REQUIRE(ended.size() == 1);
+    CHECK(ended[0].state == TechEngine::TaskState::Done);
+    CHECK(ended[0].fraction == 1.0f);
+    CHECK_FALSE(ended[0].error);
 
     std::vector<std::byte> bytes;
     REQUIRE(app.files().read(PAIR_MODEL, bytes) == std::error_code{});
@@ -142,7 +154,7 @@ TEST_CASE("an import command with an invalid name starts no job and writes nothi
     app.makeImport(PAIR_SOURCE, "Karts/Pair").apply(AppTestAccess::scene(app));
     app.makeImport(PAIR_SOURCE, "Pair.").apply(AppTestAccess::scene(app));
 
-    CHECK(app.batches.empty());
+    CHECK(app.taskList().empty());
     CHECK_FALSE(std::filesystem::exists(app.scratch.root() / "assets" / "client" / "Pair"));
     CHECK_FALSE(std::filesystem::exists(app.scratch.root() / "assets" / "client" / "Karts"));
     const auto refusals = std::ranges::count_if(logs.getMessages(), [](const std::string& message) {
@@ -159,6 +171,12 @@ TEST_CASE("an import command whose job fails writes nothing and registers nothin
 
     CHECK_FALSE(std::filesystem::exists(app.scratch.root() / "assets" / "client" / "Missing"));
     CHECK(app.index.getRecords().empty());
+    const std::vector<TechEngine::BackgroundTask> ended = app.taskList();
+    REQUIRE(ended.size() == 1);
+    CHECK(ended[0].title == "Creating Missing");
+    CHECK(ended[0].state == TechEngine::TaskState::Failed);
+    CHECK(ended[0].error);
+    CHECK(ended[0].fraction < 1.0f);
 }
 
 TEST_CASE("a finished create lists its folder and indexes the model, its meshes and its material", "[editor][edit][import][integration][os]") {

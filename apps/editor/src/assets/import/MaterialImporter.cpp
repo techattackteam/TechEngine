@@ -69,11 +69,12 @@ namespace TechEngine {
         }
     }
 
-    std::error_code MaterialImporter::write(const MaterialPlan& plan, const Side side, std::vector<AssetRecord>& records) const {
+    std::error_code MaterialImporter::write(const MaterialPlan& plan, const Side side, std::vector<AssetRecord>& records, const ImportProgress& progress) const {
         std::vector<bool> written(plan.textures.size(), false);
         std::vector<std::byte> bytes;
         for (std::size_t i = 0; i < plan.textures.size(); i++) {
             const TextureOutput& output = plan.textures[i];
+            progress.reportItem(MODEL_ENCODE_STEP, "Encoding", AssetPaths::stemOf(output.path), i);
             ByteImage image;
             if (!loadTexture(output, image)) {
                 continue;
@@ -92,7 +93,9 @@ namespace TechEngine {
             records.push_back(AssetRecord{texture.id, TEXTURE_TYPE_TAG, side, output.path});
         }
 
-        for (const MaterialOutput& output: plan.materials) {
+        for (std::size_t i = 0; i < plan.materials.size(); i++) {
+            const MaterialOutput& output = plan.materials[i];
+            progress.reportItem(MODEL_WRITE_STEP, "Writing", AssetPaths::nameOf(output.path), i);
             Material material = output.material;
             const std::array<AssetRef<Texture>*, 4> inputs{&material.baseColorTexture, &material.occlusionRoughnessMetallicTexture, &material.normalTexture, &material.emissiveTexture};
             for (std::size_t input = 0; input < inputs.size(); input++) {

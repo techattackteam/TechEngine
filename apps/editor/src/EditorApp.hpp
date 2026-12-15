@@ -2,7 +2,6 @@
 
 #include <TechEngine/app/Command.hpp>
 #include <TechEngine/clientapp/ClientApp.hpp>
-#include <TechEngine/core/jobs/JobSystem.hpp>
 #include <TechEngine/platform/process/Process.hpp>
 
 #include <assets/index/AssetIndex.hpp>
@@ -13,6 +12,7 @@
 #include <edit/session/EditSession.hpp>
 #include <edit/snapshot/EditorSnapshot.hpp>
 #include <edit/snapshot/EditorSnapshotSlot.hpp>
+#include <edit/tasks/BackgroundTasks.hpp>
 #include <project/Project.hpp>
 #include <ui/ClosePrompt.hpp>
 #include <ui/ImGuiBridge.hpp>
@@ -43,8 +43,9 @@ namespace TechEngine {
         Project m_project;
         AssetIndex m_assets;
         LooseSource m_source;
-        // Written on the simulation thread while it runs; main reads it only before it starts and after it stops.
-        std::vector<BatchId> m_importBatches;
+        BackgroundTasks m_tasks;
+        // Main thread only.
+        std::vector<BackgroundTask> m_taskList;
         ImGuiBridge m_imguiBridge;
         // Simulation thread only: commands and publishEdits read and write it there.
         EditSession m_session;

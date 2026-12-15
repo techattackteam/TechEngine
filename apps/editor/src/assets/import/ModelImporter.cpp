@@ -16,6 +16,7 @@
 #include <project/ProjectError.hpp>
 
 #include <assimp/Importer.hpp>
+#include <assimp/ProgressHandler.hpp>
 #include <assimp/config.h>
 #include <assimp/material.h>
 #include <assimp/postprocess.h>
@@ -87,6 +88,29 @@ namespace TechEngine {
         Mat4 parentWorld = Mat4(1.0f);
     };
 
+    struct MergedInstance {
+        const aiNode* node = nullptr;
+        unsigned int meshIndex = 0;
+        Mat4 world = Mat4(1.0f);
+    };
+
+    class ModelImporter::ReadProgress final : public Assimp::ProgressHandler {
+    private:
+        const ImportProgress* m_progress = nullptr;
+        std::string_view m_sourceName;
+
+    public:
+        ReadProgress(const ImportProgress& progress, const std::string_view sourceName) : m_progress(&progress), m_sourceName(sourceName) {
+        }
+
+        bool Update(const float percentage) override {
+            if (percentage >= 0.0f) {
+                m_progress->reportStep(MODEL_READ_STEP, "Reading", m_sourceName, percentage);
+            }
+            return true;
+        }
+    };
+
     // assimp's matrices are row-major and glm's are column-major.
     static Mat4 toMat4(const aiMatrix4x4& matrix) {
         return Mat4(matrix.a1, matrix.b1, matrix.c1, matrix.d1, matrix.a2, matrix.b2, matrix.c2, matrix.d2, matrix.a3, matrix.b3, matrix.c3, matrix.d3, matrix.a4, matrix.b4, matrix.c4, matrix.d4);
@@ -105,7 +129,7 @@ namespace TechEngine {
         return std::string(folder) + "/" + std::string(AssetPaths::nameOf(folder)) + std::string(extension);
     }
 
-    std::error_code ModelImporter::importFile(const ModelImportRequest& request, ModelImportResult& out) const {
+    std::error_code ModelImporter::importFile(const ModelImportRequest& request, ModelImportResult& out, ImportProgress progress) const {
         TE_PROFILER_FUNCTION();
         if (!validImportScale(request.settings.scale)) {
             return ProjectError::InvalidImportScale;
@@ -132,7 +156,11 @@ namespace TechEngine {
             }
         }
 
+        const std::string_view sourceName = AssetPaths::nameOf(request.sourcePath);
+        progress.reportStep(MODEL_READ_STEP, "Reading", sourceName, 0.0f);
         Assimp::Importer importer;
+        // The importer deletes the handler.
+        importer.SetProgressHandler(new ReadProgress(progress, sourceName));
         // Without this, every FBX node arrives as a chain of helper nodes, one per pivot.
         importer.SetPropertyBool(AI_CONFIG_IMPORT_FBX_PRESERVE_PIVOTS, false);
         const std::u8string utf8Path = physicalPath.u8string();
@@ -154,11 +182,12 @@ namespace TechEngine {
         const MeshImporter meshImporter(request.settings, gltfSource);
         const MaterialImporter materialImporter(*m_files, *scene, request.sourcePath, parts.relative, gltfSource);
         if (request.mode == ImportMode::MergedMesh) {
-            return importMergedMesh(*scene, request, parts.relative, folder, meshImporter, materialImporter, out);
+            return importMergedMesh(*scene, request, parts.relative, folder, meshImporter, materialImporter, progress, out);
         }
 
         std::vector<SourceMesh> meshes;
-        const std::uint32_t meshCount = readMeshes(*scene, parts.relative, folder, meshImporter, meshes);
+        progress.setItemCount(MODEL_BAKE_STEP, scene->mNumMeshes);
+        const std::uint32_t meshCount = readMeshes(*scene, parts.relative, folder, meshImporter, progress, meshes);
         if (meshCount == 0) {
             removeUnfinishedFolder(folder);
             return ProjectError::SourceHasNoMeshes;
@@ -185,9 +214,11 @@ namespace TechEngine {
         model.importBlock.settings = request.settings;
         buildNodes(*scene, meshes, AssetPaths::nameOf(folder), meshImporter, model.nodes);
 
+        progress.setItemCount(MODEL_ENCODE_STEP, materials.textures.size());
+        progress.setItemCount(MODEL_WRITE_STEP, materials.materials.size() + meshCount + 1);
         std::vector<AssetRecord> records;
         records.reserve(static_cast<std::size_t>(meshCount) + 1);
-        const std::error_code writeError = writeOutputs(model, meshes, materialImporter, materials, request.side, folder, records);
+        const std::error_code writeError = writeOutputs(model, meshes, materialImporter, materials, request.side, folder, progress, records);
         if (writeError) {
             removeUnfinishedFolder(folder);
             return writeError;
@@ -199,9 +230,10 @@ namespace TechEngine {
         return {};
     }
 
-    std::error_code ModelImporter::importMergedMesh(const aiScene& scene, const ModelImportRequest& request, const std::string_view sourcePath, const std::string& folder, const MeshImporter& meshImporter, const MaterialImporter& materialImporter, ModelImportResult& out) const {
+    std::error_code ModelImporter::importMergedMesh(
+        const aiScene& scene, const ModelImportRequest& request, const std::string_view sourcePath, const std::string& folder, const MeshImporter& meshImporter, const MaterialImporter& materialImporter, ImportProgress& progress, ModelImportResult& out) const {
         std::vector<MergedPart> parts;
-        readMergedParts(scene, meshImporter, parts);
+        readMergedParts(scene, meshImporter, progress, parts);
         if (parts.empty()) {
             removeUnfinishedFolder(folder);
             return ProjectError::SourceHasNoMeshes;
@@ -224,17 +256,20 @@ namespace TechEngine {
         mesh.importBlock.sourcePath = std::string(sourcePath);
         mesh.importBlock.settings = request.settings;
 
+        progress.setItemCount(MODEL_ENCODE_STEP, materials.textures.size());
+        progress.setItemCount(MODEL_WRITE_STEP, materials.materials.size() + 1);
         std::vector<AssetRecord> records;
-        const std::error_code materialError = writeMaterials(materialImporter, materials, request.side, folder, records);
+        const std::error_code materialError = writeMaterials(materialImporter, materials, request.side, folder, progress, records);
         if (materialError) {
             removeUnfinishedFolder(folder);
             return materialError;
         }
 
         // The mesh is written last, so a folder that holds the root asset holds every material it names.
+        std::string path = rootAssetPath(folder, ImportMode::MergedMesh);
+        progress.reportItem(MODEL_WRITE_STEP, "Writing", AssetPaths::nameOf(path), materials.materials.size());
         std::vector<std::byte> bytes;
         mesh.write(bytes);
-        std::string path = rootAssetPath(folder, ImportMode::MergedMesh);
         const std::error_code writeError = m_files->write(path, bytes);
         if (writeError) {
             removeUnfinishedFolder(folder);
@@ -262,7 +297,7 @@ namespace TechEngine {
     }
 
     // A Textures folder whose every image failed to load is removed again, so the folder holds only what was written.
-    std::error_code ModelImporter::writeMaterials(const MaterialImporter& materialImporter, const MaterialPlan& plan, const Side side, const std::string& folder, std::vector<AssetRecord>& records) const {
+    std::error_code ModelImporter::writeMaterials(const MaterialImporter& materialImporter, const MaterialPlan& plan, const Side side, const std::string& folder, const ImportProgress& progress, std::vector<AssetRecord>& records) const {
         const std::string textureFolder = folder + "/" + std::string(TEXTURE_FOLDER);
         if (!plan.textures.empty()) {
             const std::error_code textureFolderError = m_files->createDirectory(textureFolder);
@@ -278,7 +313,7 @@ namespace TechEngine {
         }
 
         const std::size_t firstRecord = records.size();
-        const std::error_code writeError = materialImporter.write(plan, side, records);
+        const std::error_code writeError = materialImporter.write(plan, side, records, progress);
         if (writeError) {
             return writeError;
         }
@@ -311,12 +346,13 @@ namespace TechEngine {
         }
     }
 
-    std::uint32_t ModelImporter::readMeshes(const aiScene& scene, const std::string_view sourcePath, const std::string& folder, const MeshImporter& meshImporter, std::vector<SourceMesh>& out) const {
+    std::uint32_t ModelImporter::readMeshes(const aiScene& scene, const std::string_view sourcePath, const std::string& folder, const MeshImporter& meshImporter, const ImportProgress& progress, std::vector<SourceMesh>& out) const {
         std::uint32_t written = 0;
         std::vector<std::string> takenFileNames;
         out.resize(scene.mNumMeshes);
         for (unsigned int i = 0; i < scene.mNumMeshes; i++) {
             const aiMesh& source = *scene.mMeshes[i];
+            progress.reportItem(MODEL_BAKE_STEP, "Baking", meshName(source), i);
             SourceMesh& mesh = out[i];
             if (!meshImporter.read(source, mesh.mesh)) {
                 TE_LOGGER_WARN("Import: skipped mesh {0} '{1}', because it is not made of triangles", i, source.mName.C_Str());
@@ -339,9 +375,10 @@ namespace TechEngine {
         return written;
     }
 
-    std::error_code ModelImporter::writeOutputs(const Model& model, const std::vector<SourceMesh>& meshes, const MaterialImporter& materialImporter, const MaterialPlan& materials, const Side side, const std::string& folder, std::vector<AssetRecord>& records) const {
+    std::error_code ModelImporter::writeOutputs(
+        const Model& model, const std::vector<SourceMesh>& meshes, const MaterialImporter& materialImporter, const MaterialPlan& materials, const Side side, const std::string& folder, const ImportProgress& progress, std::vector<AssetRecord>& records) const {
         std::vector<AssetRecord> materialRecords;
-        const std::error_code materialError = writeMaterials(materialImporter, materials, side, folder, materialRecords);
+        const std::error_code materialError = writeMaterials(materialImporter, materials, side, folder, progress, materialRecords);
         if (materialError) {
             return materialError;
         }
@@ -352,11 +389,14 @@ namespace TechEngine {
             return meshFolderError;
         }
 
+        std::size_t writeIndex = materials.materials.size();
         std::vector<std::byte> bytes;
         for (const SourceMesh& mesh: meshes) {
             if (!mesh.mesh.id.valid()) {
                 continue;
             }
+            progress.reportItem(MODEL_WRITE_STEP, "Writing", AssetPaths::nameOf(mesh.path), writeIndex);
+            writeIndex++;
             bytes.clear();
             mesh.mesh.write(bytes);
             const std::error_code meshError = m_files->write(mesh.path, bytes);
@@ -367,9 +407,10 @@ namespace TechEngine {
         }
 
         // The model is written last, so a folder that holds a model holds every mesh the model names.
+        std::string modelPath = rootAssetPath(folder, ImportMode::Model);
+        progress.reportItem(MODEL_WRITE_STEP, "Writing", AssetPaths::nameOf(modelPath), writeIndex);
         bytes.clear();
         model.write(bytes);
-        std::string modelPath = rootAssetPath(folder, ImportMode::Model);
         const std::error_code modelError = m_files->write(modelPath, bytes);
         if (modelError) {
             return modelError;
@@ -444,7 +485,8 @@ namespace TechEngine {
     }
 
     // Walks the nodes in the same order as buildNodes. A mesh no node uses is left out, because it has no world transform.
-    void ModelImporter::readMergedParts(const aiScene& scene, const MeshImporter& meshImporter, std::vector<MergedPart>& out) {
+    void ModelImporter::readMergedParts(const aiScene& scene, const MeshImporter& meshImporter, ImportProgress& progress, std::vector<MergedPart>& out) {
+        std::vector<MergedInstance> instances;
         std::vector<PendingMergedNode> pending;
         pending.push_back(PendingMergedNode{scene.mRootNode, Mat4(1.0f)});
         while (!pending.empty()) {
@@ -454,20 +496,32 @@ namespace TechEngine {
             const Mat4 world = current.parentWorld * toMat4(source.mTransformation);
 
             for (unsigned int i = 0; i < source.mNumMeshes; i++) {
-                const aiMesh& mesh = *scene.mMeshes[source.mMeshes[i]];
-                MergedPart part;
-                if (!meshImporter.read(mesh, world, part.mesh)) {
-                    TE_LOGGER_WARN("Import: skipped mesh {0} '{1}' of node '{2}', because it is not made of triangles", source.mMeshes[i], mesh.mName.C_Str(), source.mName.C_Str());
-                    continue;
-                }
-                part.materialIndex = mesh.mMaterialIndex;
-                out.push_back(std::move(part));
+                instances.push_back(MergedInstance{&source, source.mMeshes[i], world});
             }
 
             for (unsigned int i = source.mNumChildren; i > 0; i--) {
                 pending.push_back(PendingMergedNode{source.mChildren[i - 1], world});
             }
         }
+
+        progress.setItemCount(MODEL_BAKE_STEP, instances.size());
+        for (std::size_t i = 0; i < instances.size(); i++) {
+            const MergedInstance& instance = instances[i];
+            const aiMesh& mesh = *scene.mMeshes[instance.meshIndex];
+            progress.reportItem(MODEL_BAKE_STEP, "Baking", meshName(mesh), i);
+            MergedPart part;
+            if (!meshImporter.read(mesh, instance.world, part.mesh)) {
+                TE_LOGGER_WARN("Import: skipped mesh {0} '{1}' of node '{2}', because it is not made of triangles", instance.meshIndex, mesh.mName.C_Str(), instance.node->mName.C_Str());
+                continue;
+            }
+            part.materialIndex = mesh.mMaterialIndex;
+            out.push_back(std::move(part));
+        }
+    }
+
+    std::string_view ModelImporter::meshName(const aiMesh& mesh) {
+        const std::string_view name = mesh.mName.C_Str();
+        return name.empty() ? UNNAMED_MESH : name;
     }
 
     // The merged mesh carries a stream when any part has it, and a part without it takes the default.

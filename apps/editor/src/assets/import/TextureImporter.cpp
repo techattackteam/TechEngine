@@ -241,7 +241,7 @@ namespace TechEngine {
         return AssetPaths::lowerExtensionOf(sourcePath) == HDR_EXTENSION;
     }
 
-    std::error_code TextureImporter::importSky(const SkyImportRequest& request, SkyImportResult& out) const {
+    std::error_code TextureImporter::importSky(const SkyImportRequest& request, SkyImportResult& out, const ImportProgress& progress) const {
         TE_PROFILER_FUNCTION();
         if (!isHdr(request.sourcePath)) {
             return ProjectError::UnsupportedImageType;
@@ -257,6 +257,8 @@ namespace TechEngine {
             return ProjectError::SourceNotInAssets;
         }
 
+        const std::string_view sourceName = AssetPaths::nameOf(request.sourcePath);
+        progress.reportStep(SKY_DECODE_STEP, "Decoding", sourceName, 0.0f);
         std::vector<std::byte> sourceBytes;
         const std::error_code readError = m_files->read(request.sourcePath, sourceBytes);
         if (readError) {
@@ -276,6 +278,7 @@ namespace TechEngine {
         texture.height = image.height;
         texture.sampler = SKY_SAMPLER;
 
+        progress.reportStep(SKY_ENCODE_STEP, "Encoding", sourceName, 0.0f);
         std::vector<FloatImage> chain;
         buildMipChain(image, chain);
         texture.mips.resize(chain.size() + 1);

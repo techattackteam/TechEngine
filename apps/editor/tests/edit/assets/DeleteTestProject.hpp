@@ -23,13 +23,14 @@
 #include <assets/index/AssetTestFiles.hpp>
 #include <edit/scene/AssetEditHarness.hpp>
 #include <edit/session/EditSession.hpp>
+#include <edit/tasks/BackgroundTasks.hpp>
 #include <project/Project.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <array>
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -109,7 +110,8 @@ namespace TechEngineTests {
         TechEngine::ResourceCache cache;
         TechEngine::AssetIndex index;
         TechEngine::Project manifest;
-        std::vector<TechEngine::BatchId> createBatches;
+        TechEngine::BackgroundTasks tasks{jobs, [] {
+                                          }};
         TechEngine::Entity painted;
         TechEngine::Entity kept;
 
@@ -152,9 +154,7 @@ namespace TechEngineTests {
 
         ~DeleteTestProject() {
             releaseCreate();
-            for (const TechEngine::BatchId batch: createBatches) {
-                jobs.wait(batch);
-            }
+            tasks.waitForAll();
         }
 
         DeleteTestProject(const DeleteTestProject&) = delete;
@@ -183,12 +183,12 @@ namespace TechEngineTests {
         }
 
         void startCreate() {
-            std::array<TechEngine::Task, 1> tasks{[this] {
+            tasks.start("Creating", [this](const std::uint64_t id) {
                 while (!m_createReleased.load()) {
                     std::this_thread::yield();
                 }
-            }};
-            createBatches.push_back(jobs.submit(tasks));
+                tasks.finish(id, {});
+            });
         }
 
         void releaseCreate() {

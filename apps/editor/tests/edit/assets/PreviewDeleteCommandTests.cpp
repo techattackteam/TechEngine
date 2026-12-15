@@ -29,7 +29,7 @@ using TechEngineTests::projectPath;
 using TechEngineTests::projectPaths;
 
 static DeletePreview previewOf(DeleteTestProject& project, std::vector<std::string> paths, const std::uint64_t sequence = 1) {
-    PreviewDeleteCommand command{project.session, project.getRegistry(), project.files, project.cache, project.index, project.manifest, project.jobs, project.createBatches, std::move(paths), sequence};
+    PreviewDeleteCommand command{project.session, project.getRegistry(), project.files, project.cache, project.index, project.manifest, project.tasks, std::move(paths), sequence};
     command.apply(project.scene);
 
     EditorSnapshot snapshot;

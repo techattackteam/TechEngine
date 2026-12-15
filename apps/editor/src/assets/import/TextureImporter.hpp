@@ -5,6 +5,7 @@
 #include <TechEngine/core/texture/Texture.hpp>
 
 #include <assets/import/ImageDecoder.hpp>
+#include <assets/import/ImportProgress.hpp>
 #include <assets/index/AssetIndex.hpp>
 
 #include <cstddef>
@@ -90,8 +91,8 @@ namespace TechEngine {
         static std::string skyOutputPath(std::string_view sourcePath, std::string_view name, std::uint32_t suffix);
 
         // A Radiance .hdr becomes an RGB9E5 texture beside it, at the first skyOutputPath whose name is free. Writes
-        // nothing when it fails, and two imports at once never share a file.
-        std::error_code importSky(const SkyImportRequest& request, SkyImportResult& out) const;
+        // nothing when it fails, and two imports at once never share a file. Reports the SKY_*_STEP steps to progress.
+        std::error_code importSky(const SkyImportRequest& request, SkyImportResult& out, const ImportProgress& progress = {}) const;
 
         static bool isHdr(std::string_view sourcePath);
 
