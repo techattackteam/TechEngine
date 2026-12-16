@@ -11,6 +11,7 @@
 
 #include <edit/fields/FieldValue.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -114,6 +115,8 @@ namespace TechEngine {
 
     private:
         TransformValues getTargetWorld(Entity entity, const TransformValues& world) const;
+
+        std::size_t getDepth(const Scene& scene, Entity entity) const;
     };
 
     class AddComponentCommand final : public Command {
