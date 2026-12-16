@@ -792,6 +792,74 @@ TEST_CASE("a world edit over several keeps each entity's other world axes", "[ed
     CHECK(findRecord<LocalTransformRecord>(edit.session.getRecords(), second) != nullptr);
 }
 
+TEST_CASE("a world edit over a parent and its child gives both the typed value whichever was clicked first", "[editor][edit][commands]") {
+    EditTestScene edit;
+    const Entity parent = edit.createNamed("Parent");
+    const Entity child = edit.createNamed("Child", parent);
+    setLocal(edit, child, Vec3(2.0f, 1.0f, -1.0f), Vec3(0.0f));
+    const TransformValues oldParentLocal = edit.scene.getComponent<Transform>(parent).getLocal();
+    const TransformValues oldChildLocal = edit.scene.getComponent<Transform>(child).getLocal();
+
+    std::vector<Entity> selection;
+    SECTION("the child clicked first") {
+        selection = {child, parent};
+    }
+    SECTION("the parent clicked first") {
+        selection = {parent, child};
+    }
+
+    SetWorldAxisCommand command{edit.session, selection, selection.back(), Quat(1.0f, 0.0f, 0.0f, 0.0f), TransformPart::Position, 0, 10.0f};
+    command.apply(edit.scene);
+
+    checkVec3(edit.scene.getComponent<Transform>(parent).getWorld().position, Vec3(10.0f, 0.0f, 0.0f));
+    checkVec3(edit.scene.getComponent<Transform>(child).getWorld().position, Vec3(10.0f, 1.0f, -1.0f));
+    REQUIRE(edit.session.getRecords().size() == 2);
+    const LocalTransformRecord* parentRecord = findRecord<LocalTransformRecord>(edit.session.getRecords(), parent);
+    const LocalTransformRecord* childRecord = findRecord<LocalTransformRecord>(edit.session.getRecords(), child);
+    REQUIRE(parentRecord != nullptr);
+    REQUIRE(childRecord != nullptr);
+    CHECK(parentRecord->oldLocal.position == oldParentLocal.position);
+    CHECK(childRecord->oldLocal.position == oldChildLocal.position);
+}
+
+TEST_CASE("a world edit over a three-level chain selected bottom-up leaves each level at the typed value", "[editor][edit][commands]") {
+    EditTestScene edit;
+    const Entity root = edit.createNamed("Root");
+    const Entity middle = edit.createNamed("Middle", root);
+    const Entity leaf = edit.createNamed("Leaf", middle);
+    setLocal(edit, root, Vec3(0.0f, 0.0f, 3.0f), Vec3(0.0f, 0.0f, 90.0f));
+    setLocal(edit, middle, Vec3(1.0f, 0.0f, 0.0f), Vec3(0.0f));
+    setLocal(edit, leaf, Vec3(0.0f, 2.0f, 0.0f), Vec3(0.0f));
+    const Vec3 rootWorld = edit.scene.getComponent<Transform>(root).getWorld().position;
+    const Vec3 middleWorld = edit.scene.getComponent<Transform>(middle).getWorld().position;
+    const Vec3 leafWorld = edit.scene.getComponent<Transform>(leaf).getWorld().position;
+
+    SetWorldAxisCommand command{edit.session, {leaf, middle, root}, leaf, Quat(1.0f, 0.0f, 0.0f, 0.0f), TransformPart::Position, 1, 5.0f};
+    command.apply(edit.scene);
+
+    checkVec3(edit.scene.getComponent<Transform>(root).getWorld().position, Vec3(rootWorld.x, 5.0f, rootWorld.z));
+    checkVec3(edit.scene.getComponent<Transform>(middle).getWorld().position, Vec3(middleWorld.x, 5.0f, middleWorld.z));
+    checkVec3(edit.scene.getComponent<Transform>(leaf).getWorld().position, Vec3(leafWorld.x, 5.0f, leafWorld.z));
+    CHECK(edit.session.getRecords().size() == 3);
+}
+
+TEST_CASE("a world rotation edit over a parent and its child keeps the child's world position", "[editor][edit][commands]") {
+    EditTestScene edit;
+    const Entity parent = edit.createNamed("Parent");
+    const Entity child = edit.createNamed("Child", parent);
+    setLocal(edit, child, Vec3(2.0f, 0.0f, 0.0f), Vec3(0.0f));
+    const Quat activeRotation = Transform::fromEulerDegrees(Vec3(0.0f, 45.0f, 0.0f));
+
+    SetWorldAxisCommand command{edit.session, {child, parent}, parent, activeRotation, TransformPart::Rotation, 1, 45.0f};
+    command.apply(edit.scene);
+
+    const Transform& childTransform = edit.scene.getComponent<Transform>(child);
+    checkVec3(childTransform.getWorld().position, Vec3(2.0f, 0.0f, 0.0f));
+    CHECK(std::abs(glm::dot(childTransform.getWorld().rotation, activeRotation)) == Catch::Approx(1.0f).margin(1e-5));
+    const Quat parentWorld = edit.scene.getComponent<Transform>(parent).getWorld().rotation;
+    CHECK(std::abs(glm::dot(parentWorld, activeRotation)) == Catch::Approx(1.0f).margin(1e-5));
+}
+
 TEST_CASE("a world rotation edit gives the active entity the sent world rotation and each other entity its own other two axes", "[editor][edit][commands]") {
     EditTestScene edit;
     const Entity parent = edit.createNamed("Parent");

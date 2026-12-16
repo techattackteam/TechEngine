@@ -20,7 +20,9 @@
 #include <edit/session/EditSession.hpp>
 #include <edit/snapshot/EditorSnapshot.hpp>
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -31,6 +33,12 @@ namespace TechEngine {
     static constexpr std::uint32_t TRANSFORM_ROTATION_W_FIELD = 3;
     // main's position in Camera's visit, so reordering that visit moves it.
     static constexpr std::uint32_t CAMERA_MAIN_FIELD = 4;
+
+    struct WorldAxisTarget {
+        Entity entity;
+        TransformValues world;
+        std::size_t depth = 0;
+    };
 
     static Quat withEulerAxis(const Quat& rotation, const int axis, const float degrees) {
         Vec3 euler = Transform::toEulerDegrees(rotation);
@@ -352,8 +360,9 @@ namespace TechEngine {
     }
 
     void SetWorldAxisCommand::apply(Scene& scene) {
-        bool changed = false;
-        for (Entity entity: m_entities) {
+        std::vector<WorldAxisTarget> targets;
+        targets.reserve(m_entities.size());
+        for (const Entity entity: m_entities) {
             if (!entity.valid()) {
                 TE_LOGGER_WARN("SetWorldAxisCommand applied with an invalid entity");
                 continue;
@@ -363,23 +372,31 @@ namespace TechEngine {
                 continue;
             }
 
-            Transform& transform = scene.getComponent<Transform>(entity);
+            const TransformValues& world = scene.getComponent<Transform>(entity).getWorld();
+            targets.push_back(WorldAxisTarget{entity, getTargetWorld(entity, world), getDepth(scene, entity)});
+        }
+        // setWorld moves the entity's subtree, so every target is taken before the first write, and an ancestor is
+        // written before its descendants; otherwise a selected child would move again with its selected parent.
+        std::ranges::stable_sort(targets, {}, &WorldAxisTarget::depth);
+
+        bool changed = false;
+        for (const WorldAxisTarget& target: targets) {
+            Transform& transform = scene.getComponent<Transform>(target.entity);
             const TransformValues& world = transform.getWorld();
-            const TransformValues target = getTargetWorld(entity, world);
             // setWorld decomposes a matrix, so even an unchanged target would leave float noise in the local values.
-            if (target.position == world.position && target.rotation == world.rotation && target.scale == world.scale) {
+            if (target.world.position == world.position && target.world.rotation == world.rotation && target.world.scale == world.scale) {
                 continue;
             }
 
             const TransformValues oldLocal = transform.getLocal();
-            const bool written = transform.setWorld(target);
+            const bool written = transform.setWorld(target.world);
             if (!written) {
-                TE_LOGGER_WARN("SetWorldAxisCommand: entity {0} refused its new world transform", entity);
+                TE_LOGGER_WARN("SetWorldAxisCommand: entity {0} refused its new world transform", target.entity);
                 continue;
             }
 
             LocalTransformRecord record;
-            record.entity = entity;
+            record.entity = target.entity;
             record.oldLocal = oldLocal;
             m_session->record(std::move(record));
             changed = true;
@@ -409,6 +426,14 @@ namespace TechEngine {
                 break;
         }
         return target;
+    }
+
+    std::size_t SetWorldAxisCommand::getDepth(const Scene& scene, const Entity entity) const {
+        std::size_t depth = 0;
+        for (Entity ancestor = scene.getParent(entity); ancestor.valid(); ancestor = scene.getParent(ancestor)) {
+            depth++;
+        }
+        return depth;
     }
 
     AddComponentCommand::AddComponentCommand(EditSession& session, std::vector<Entity> entities, const ComponentTypeId component) : m_session(&session), m_entities(std::move(entities)), m_component(component) {
