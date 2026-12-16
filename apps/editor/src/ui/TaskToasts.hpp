@@ -23,6 +23,9 @@ namespace TechEngine {
 
         float drawToast(std::size_t slot, ImVec2 corner, bool& dismissed);
 
+        // The caller must call ImGui::End() whatever this returns.
+        bool beginToastWindow(const char* name, ImVec2 corner);
+
         // Call between the toast's Begin and End.
         void keepInFront();
     };
