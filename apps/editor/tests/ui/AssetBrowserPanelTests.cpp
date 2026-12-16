@@ -2,6 +2,7 @@
 
 #include <assets/index/AssetIndex.hpp>
 #include <edit/snapshot/EditorSnapshot.hpp>
+#include <ui/ImGuiTestContext.hpp>
 #include <ui/PanelAppProbe.hpp>
 #include <ui/panels/AssetBrowserPanel.hpp>
 
@@ -21,9 +22,9 @@ using TechEngine::EditorSnapshot;
 using TechEngine::ListedEntry;
 using TechEngine::ListedKind;
 using TechEngine::Side;
+using TechEngineTests::ImGuiTestContext;
 using TechEngineTests::PanelAppProbe;
 
-static constexpr float FRAME = 1.0f / 60.0f;
 static constexpr std::string_view CLIENT_FOLDER = "project://assets/client";
 static constexpr std::string_view SPONZA_FOLDER = "project://assets/client/Sponza";
 static constexpr std::string_view MESHES_FOLDER = "project://assets/client/Sponza/Meshes";
@@ -51,34 +52,16 @@ static EditorSnapshot listedFolders(const std::uint64_t revision, const std::ini
 }
 
 struct HeadlessBrowser {
-    ImGuiContext* previous = nullptr;
-    ImGuiContext* context = nullptr;
+    ImGuiTestContext context;
     PanelAppProbe app;
     AssetBrowserPanel panel{app.commands};
 
     explicit HeadlessBrowser(const std::string_view layout = {}) {
-        previous = ImGui::GetCurrentContext();
-        context = ImGui::CreateContext();
-        // CreateContext leaves an earlier context current.
-        ImGui::SetCurrentContext(context);
-        ImGuiIO& io = ImGui::GetIO();
-        io.IniFilename = nullptr;
-        io.DisplaySize = ImVec2(1024.0f, 768.0f);
-        io.DeltaTime = FRAME;
-        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
         panel.registerSettings();
         if (!layout.empty()) {
             ImGui::LoadIniSettingsFromMemory(layout.data(), layout.size());
         }
     }
-
-    ~HeadlessBrowser() {
-        ImGui::DestroyContext(context);
-        ImGui::SetCurrentContext(previous);
-    }
-
-    HeadlessBrowser(const HeadlessBrowser&) = delete;
-    HeadlessBrowser& operator=(const HeadlessBrowser&) = delete;
 
     void frame(const EditorSnapshot& snapshot) {
         ImGui::NewFrame();
