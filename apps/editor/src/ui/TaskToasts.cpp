@@ -53,14 +53,8 @@ namespace TechEngine {
     }
 
     float TaskToasts::drawMoreLine(const ImVec2 corner, const std::size_t more, bool& clicked) {
-        ImGui::SetNextWindowPos(corner, ImGuiCond_Always, ImVec2(1.0f, 1.0f));
-        ImGui::SetNextWindowSizeConstraints(ImVec2(TOAST_WIDTH, 0.0f), ImVec2(TOAST_WIDTH, FLT_MAX));
         float height = 0.0f;
-        ImGui::PushStyleColor(ImGuiCol_WindowBg, TOAST_BACKGROUND);
-        const bool visible = ImGui::Begin(MORE_LINE_NAME, nullptr, TOAST_FLAGS);
-        ImGui::PopStyleColor();
-        if (visible) {
-            keepInFront();
+        if (beginToastWindow(MORE_LINE_NAME, corner)) {
             const std::string label = std::format("+{0} more", more);
             clicked = ImGui::Selectable(label.c_str());
             height = ImGui::GetWindowHeight();
@@ -70,19 +64,25 @@ namespace TechEngine {
     }
 
     float TaskToasts::drawToast(const std::size_t slot, const ImVec2 corner, bool& dismissed) {
-        ImGui::SetNextWindowPos(corner, ImGuiCond_Always, ImVec2(1.0f, 1.0f));
-        ImGui::SetNextWindowSizeConstraints(ImVec2(TOAST_WIDTH, 0.0f), ImVec2(TOAST_WIDTH, FLT_MAX));
         float height = 0.0f;
-        ImGui::PushStyleColor(ImGuiCol_WindowBg, TOAST_BACKGROUND);
-        const bool visible = ImGui::Begin(TOAST_NAMES[slot], nullptr, TOAST_FLAGS);
-        ImGui::PopStyleColor();
-        if (visible) {
-            keepInFront();
+        if (beginToastWindow(TOAST_NAMES[slot], corner)) {
             dismissed = drawTaskProgress(m_list->get(slot), m_list->getElapsedSeconds(slot, ImGui::GetTime()));
             height = ImGui::GetWindowHeight();
         }
         ImGui::End();
         return height;
+    }
+
+    bool TaskToasts::beginToastWindow(const char* name, const ImVec2 corner) {
+        ImGui::SetNextWindowPos(corner, ImGuiCond_Always, ImVec2(1.0f, 1.0f));
+        ImGui::SetNextWindowSizeConstraints(ImVec2(TOAST_WIDTH, 0.0f), ImVec2(TOAST_WIDTH, FLT_MAX));
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, TOAST_BACKGROUND);
+        const bool visible = ImGui::Begin(name, nullptr, TOAST_FLAGS);
+        ImGui::PopStyleColor();
+        if (visible) {
+            keepInFront();
+        }
+        return visible;
     }
 
     void TaskToasts::keepInFront() {
