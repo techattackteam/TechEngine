@@ -9,9 +9,7 @@
 
 #include <glad/gl.h>
 
-#include <algorithm>
 #include <cstdint>
-#include <limits>
 #include <string>
 #include <string_view>
 
@@ -71,12 +69,17 @@ namespace TechEngine {
         if (description.width <= 0 || description.height <= 0 || description.mipLevels < 1) {
             return ClientError::InvalidRenderDescription;
         }
+
+        if (description.type == GpuTextureType::Cube && description.width != description.height) {
+            return ClientError::InvalidRenderDescription;
+        }
+
         const unsigned int internalFormat = getGlTextureFormat(description.format);
         if (internalFormat == 0) {
             return ClientError::InvalidRenderDescription;
         }
         unsigned int id = 0;
-        glCreateTextures(GL_TEXTURE_2D, 1, &id);
+        glCreateTextures(getGlTextureTarget(description.type), 1, &id);
         glTextureStorage2D(id, description.mipLevels, internalFormat, description.width, description.height);
         const bool nearest = description.filter == GpuTextureFilter::Nearest;
         const bool mipmapped = description.mipLevels > 1;
@@ -85,7 +88,7 @@ namespace TechEngine {
         glTextureParameteri(id, GL_TEXTURE_WRAP_T, getGlTextureWrap(description.wrapV));
         glTextureParameteri(id, GL_TEXTURE_MIN_FILTER, minFilter);
         glTextureParameteri(id, GL_TEXTURE_MAG_FILTER, nearest ? GL_NEAREST : GL_LINEAR);
-        out = m_textures.create(GpuTexture{id, {description.width, description.height}, description.format, description.mipLevels});
+        out = m_textures.create(GpuTexture{id, {description.width, description.height}, description.format, description.type, description.mipLevels});
         return {};
     }
 
@@ -109,28 +112,37 @@ namespace TechEngine {
         }
 
         const int levelIndex = static_cast<int>(level);
-        const int width = level >= static_cast<std::uint32_t>(std::numeric_limits<int>::digits) ? 1 : std::max(1, gpuTexture->extent.width >> levelIndex);
-        const int height = level >= static_cast<std::uint32_t>(std::numeric_limits<int>::digits) ? 1 : std::max(1, gpuTexture->extent.height >> levelIndex);
-        const std::size_t levelWidth = static_cast<std::size_t>(width);
-        const std::size_t levelHeight = static_cast<std::size_t>(height);
-        std::size_t expectedBytes = 0;
+        const RenderExtent levelExtent = getLevelExtent(gpuTexture->extent, level);
+        const std::size_t levelWidth = static_cast<std::size_t>(levelExtent.width);
+        const std::size_t levelHeight = static_cast<std::size_t>(levelExtent.height);
+        std::size_t faceBytes = 0;
         if (gpuTexture->format == GpuTextureFormat::Rgb9E5) {
-            expectedBytes = levelWidth * levelHeight * 4;
+            faceBytes = levelWidth * levelHeight * 4;
         } else {
             const std::size_t blockWidth = (levelWidth - 1) / 4 + 1;
             const std::size_t blockHeight = (levelHeight - 1) / 4 + 1;
-            expectedBytes = blockWidth * blockHeight * 16;
+            faceBytes = blockWidth * blockHeight * 16;
         }
+        const std::size_t expectedBytes = faceBytes * getFaceCount(gpuTexture->type);
         const bool sized = data.size() == expectedBytes;
         TE_CHECK(sized, "RenderDevice::updateTexture needs {0} bytes for this mip level, got {1}", expectedBytes, data.size());
         if (!sized) {
             return;
         }
 
-        if (gpuTexture->format == GpuTextureFormat::Rgb9E5) {
-            glTextureSubImage2D(gpuTexture->id, levelIndex, 0, 0, width, height, GL_RGB, GL_UNSIGNED_INT_5_9_9_9_REV, data.data());
+        if (gpuTexture->type == GpuTextureType::Cube) {
+            const int faceCount = static_cast<int>(getFaceCount(gpuTexture->type));
+            if (gpuTexture->format == GpuTextureFormat::Rgb9E5) {
+                glTextureSubImage3D(gpuTexture->id, levelIndex, 0, 0, 0, levelExtent.width, levelExtent.height, faceCount, GL_RGB, GL_UNSIGNED_INT_5_9_9_9_REV, data.data());
+            } else {
+                glCompressedTextureSubImage3D(gpuTexture->id, levelIndex, 0, 0, 0, levelExtent.width, levelExtent.height, faceCount, getGlTextureFormat(gpuTexture->format), static_cast<int>(data.size()), data.data());
+            }
         } else {
-            glCompressedTextureSubImage2D(gpuTexture->id, levelIndex, 0, 0, width, height, getGlTextureFormat(gpuTexture->format), static_cast<int>(data.size()), data.data());
+            if (gpuTexture->format == GpuTextureFormat::Rgb9E5) {
+                glTextureSubImage2D(gpuTexture->id, levelIndex, 0, 0, levelExtent.width, levelExtent.height, GL_RGB, GL_UNSIGNED_INT_5_9_9_9_REV, data.data());
+            } else {
+                glCompressedTextureSubImage2D(gpuTexture->id, levelIndex, 0, 0, levelExtent.width, levelExtent.height, getGlTextureFormat(gpuTexture->format), static_cast<int>(data.size()), data.data());
+            }
         }
     }
 
@@ -168,26 +180,41 @@ namespace TechEngine {
         return gpuTexture->id;
     }
 
-    void GlRenderDevice::readTexture(const TextureHandle handle, const std::span<std::byte> out) const {
+    void GlRenderDevice::readTexture(const TextureHandle handle, const std::uint32_t level, const std::uint32_t face, const std::span<std::byte> out) const {
         const GpuTexture* texture = m_textures.find(handle);
         TE_CHECK(texture != nullptr, "RenderDevice::readTexture called with a stale or invalid handle");
         if (texture == nullptr) {
             return;
         }
+
+        const bool levelInBounds = level < static_cast<std::uint32_t>(texture->mipLevels);
+        TE_CHECK(levelInBounds, "RenderDevice::readTexture called with a mip level outside the texture");
+        if (!levelInBounds) {
+            return;
+        }
+
+        const bool faceInBounds = face < getFaceCount(texture->type);
+        TE_CHECK(faceInBounds, "RenderDevice::readTexture called with a face outside the texture");
+        if (!faceInBounds) {
+            return;
+        }
+
         const std::size_t bytesPerPixel = getReadBytesPerPixel(texture->format);
         TE_CHECK(bytesPerPixel != 0, "RenderDevice::readTexture cannot read a compressed or packed texture");
         if (bytesPerPixel == 0) {
             return;
         }
-        const std::size_t expected = static_cast<std::size_t>(texture->extent.width) * static_cast<std::size_t>(texture->extent.height) * bytesPerPixel;
+
+        const RenderExtent levelExtent = getLevelExtent(texture->extent, level);
+        const std::size_t expected = static_cast<std::size_t>(levelExtent.width) * static_cast<std::size_t>(levelExtent.height) * bytesPerPixel;
         const bool sized = out.size() == expected;
-        TE_CHECK(sized, "RenderDevice::readTexture needs {0} bytes for this texture, got {1}", expected, out.size());
+        TE_CHECK(sized, "RenderDevice::readTexture needs {0} bytes for this level, got {1}", expected, out.size());
         if (!sized) {
             return;
         }
         const unsigned int pixelFormat = texture->format == GpuTextureFormat::Depth32F ? GL_DEPTH_COMPONENT : GL_RGBA;
         const unsigned int pixelType = texture->format == GpuTextureFormat::Rgba8 ? GL_UNSIGNED_BYTE : GL_FLOAT;
-        glGetTextureImage(texture->id, 0, pixelFormat, pixelType, static_cast<int>(out.size()), out.data());
+        glGetTextureSubImage(texture->id, static_cast<int>(level), 0, 0, static_cast<int>(face), levelExtent.width, levelExtent.height, 1, pixelFormat, pixelType, static_cast<int>(out.size()), out.data());
     }
 
     void GlRenderDevice::destroyTexture(const TextureHandle handle) {
@@ -221,6 +248,16 @@ namespace TechEngine {
                 return GL_RGB9_E5;
         }
         return 0;
+    }
+
+    unsigned int GlRenderDevice::getGlTextureTarget(const GpuTextureType type) const {
+        switch (type) {
+            case GpuTextureType::Texture2D:
+                return GL_TEXTURE_2D;
+            case GpuTextureType::Cube:
+                return GL_TEXTURE_CUBE_MAP;
+        }
+        return GL_TEXTURE_2D;
     }
 
     int GlRenderDevice::getGlTextureWrap(const GpuTextureWrap wrap) const {
@@ -394,22 +431,37 @@ namespace TechEngine {
             return ClientError::InvalidRenderDescription;
         }
 
-        if (depthTexture && (colorTexture->extent.width != depthTexture->extent.width || colorTexture->extent.height != depthTexture->extent.height)) {
+        if (description.colorLevel >= static_cast<std::uint32_t>(colorTexture->mipLevels)) {
+            return ClientError::InvalidRenderDescription;
+        }
+        if (description.colorFace >= getFaceCount(colorTexture->type)) {
+            return ClientError::InvalidRenderDescription;
+        }
+        if (depthTexture && depthTexture->type != GpuTextureType::Texture2D) {
+            return ClientError::InvalidRenderDescription;
+        }
+        const RenderExtent colorExtent = getLevelExtent(colorTexture->extent, description.colorLevel);
+        if (depthTexture && (colorExtent.width != depthTexture->extent.width || colorExtent.height != depthTexture->extent.height)) {
             return ClientError::InvalidRenderDescription;
         }
 
         unsigned int framebuffer = 0;
         glCreateFramebuffers(1, &framebuffer);
-        glNamedFramebufferTexture(framebuffer, GL_COLOR_ATTACHMENT0, colorTexture->id, 0);
+        if (colorTexture->type == GpuTextureType::Cube) {
+            glNamedFramebufferTextureLayer(framebuffer, GL_COLOR_ATTACHMENT0, colorTexture->id, static_cast<int>(description.colorLevel), static_cast<int>(description.colorFace));
+        } else {
+            glNamedFramebufferTexture(framebuffer, GL_COLOR_ATTACHMENT0, colorTexture->id, static_cast<int>(description.colorLevel));
+        }
         if (depthTexture != nullptr) {
             glNamedFramebufferTexture(framebuffer, GL_DEPTH_ATTACHMENT, depthTexture->id, 0);
         }
+
         const unsigned int status = glCheckNamedFramebufferStatus(framebuffer, GL_FRAMEBUFFER);
         if (status != GL_FRAMEBUFFER_COMPLETE) {
             glDeleteFramebuffers(1, &framebuffer);
             return ClientError::IncompleteRenderTarget;
         }
-        out = m_renderTargets.create(GpuRenderTarget{framebuffer, colorTexture->extent, description.color, description.depth});
+        out = m_renderTargets.create(GpuRenderTarget{framebuffer, colorExtent, description.color, description.depth});
         return {};
     }
 
@@ -749,6 +801,7 @@ namespace TechEngine {
             return ClientError::RendererStartFailed;
         }
         m_window = &window;
+        glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
         TE_PROFILER_GPU_CONTEXT();
         return {};
     }

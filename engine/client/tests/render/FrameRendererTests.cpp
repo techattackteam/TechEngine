@@ -416,12 +416,12 @@ TEST_CASE("a forward shader that fails to compile or link builds no program and 
                 const FrameShaderFailureScope failureScope{failure};
                 drawOnce(renderer, view, copies, target, full);
             }
-            device.readTexture(color, failed);
+            device.readTexture(color, 0, 0, failed);
             liveAfterFailure = device.getLiveObjectCount();
 
             copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(FORWARD_SHADER_SLOT, shaders.forward, 6)}, FIRST_FRAME + 1, finished);
             drawOnce(renderer, view, copies, target, full);
-            device.readTexture(color, rebuilt);
+            device.readTexture(color, 0, 0, rebuilt);
 
             renderer.shutdown();
             liveAfterShutdown = device.getLiveObjectCount();
@@ -478,12 +478,12 @@ TEST_CASE("the forward pass only clears until the renderer settings and their sh
             FrameView view;
             fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
             drawOnce(renderer, view, copies, target, full);
-            device.readTexture(color, beforeAny);
+            device.readTexture(color, 0, 0, beforeAny);
 
             for (std::size_t i = 0; i < arrivals.size(); i++) {
                 copies.apply(arrivals[i], FIRST_FRAME + 1 + i, finished);
                 drawOnce(renderer, view, copies, target, full);
-                device.readTexture(color, afterEach[i]);
+                device.readTexture(color, 0, 0, afterEach[i]);
             }
         },
         false);
@@ -531,12 +531,12 @@ TEST_CASE("a new upload of a forward shader rebuilds the programs from its sourc
         FrameView view;
         fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
         drawOnce(renderer, view, copies, target, full);
-        device.readTexture(color, before);
+        device.readTexture(color, 0, 0, before);
         liveBefore = device.getLiveObjectCount();
 
         copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(FORWARD_SHADER_SLOT, blue, 3)}, FIRST_FRAME + 1, finished);
         drawOnce(renderer, view, copies, target, full);
-        device.readTexture(color, after);
+        device.readTexture(color, 0, 0, after);
         liveAfter = device.getLiveObjectCount();
     });
 
@@ -594,7 +594,7 @@ TEST_CASE("a forward shader reload that fails to compile or link keeps the previ
         FrameView view;
         fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
         drawOnce(renderer, view, copies, target, full);
-        device.readTexture(color, before);
+        device.readTexture(color, 0, 0, before);
         liveBefore = device.getLiveObjectCount();
 
         copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(FORWARD_SHADER_SLOT, blue, 3)}, FIRST_FRAME + 1, finished);
@@ -602,12 +602,12 @@ TEST_CASE("a forward shader reload that fails to compile or link keeps the previ
             const FrameShaderFailureScope failureScope{failure};
             drawOnce(renderer, view, copies, target, full);
         }
-        device.readTexture(color, kept);
+        device.readTexture(color, 0, 0, kept);
         liveAfterFailure = device.getLiveObjectCount();
 
         copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(FORWARD_SHADER_SLOT, blue, 4)}, FIRST_FRAME + 2, finished);
         drawOnce(renderer, view, copies, target, full);
-        device.readTexture(color, rebuilt);
+        device.readTexture(color, 0, 0, rebuilt);
         liveAfterRebuild = device.getLiveObjectCount();
     });
 
@@ -648,24 +648,24 @@ TEST_CASE("the forward pass draws base color times its factor through the main c
         FrameView view;
         fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, false);
         drawOnce(renderer, view, copies, target, full);
-        device.readTexture(color, noCamera);
+        device.readTexture(color, 0, 0, noCamera);
 
         fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
         drawOnce(renderer, view, copies, target, full);
-        device.readTexture(color, drawn);
+        device.readTexture(color, 0, 0, drawn);
         drawOnce(renderer, view, copies, target, full);
-        device.readTexture(color, repeated);
+        device.readTexture(color, 0, 0, repeated);
 
         FrameView clearOnly;
         FramePacket clearPacket;
         fillFrame(clearPacket, clearOnly, Mat4(1.0f), {}, false);
         drawOnce(renderer, clearOnly, copies, target, full);
         drawOnce(renderer, view, copies, target, TechEngine::RenderExtent{SMALL_WIDTH, SMALL_HEIGHT});
-        device.readTexture(color, small);
+        device.readTexture(color, 0, 0, small);
 
         drawOnce(renderer, view, copies, target, TechEngine::RenderExtent{0, SMALL_HEIGHT});
         drawOnce(renderer, view, copies, target, TechEngine::RenderExtent{SMALL_WIDTH, 0});
-        device.readTexture(color, minimized);
+        device.readTexture(color, 0, 0, minimized);
     });
 
     REQUIRE(run.loaded);
@@ -702,7 +702,7 @@ TEST_CASE("a mirrored instance of a single-sided mesh is drawn, not culled", "[c
         FrameView view;
         fillFrame(packet, view, glm::scale(Mat4(1.0f), Vec3{-1.0f, 1.0f, 1.0f}), {materialHandle(GREEN_SLOT)}, true);
         drawOnce(renderer, view, copies, target, TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE});
-        device.readTexture(color, mirrored);
+        device.readTexture(color, 0, 0, mirrored);
     });
 
     REQUIRE(run.loaded);
@@ -734,10 +734,10 @@ TEST_CASE("a cut-out material discards a texel whose alpha is under its cutoff a
         FrameView view;
         fillFrame(packet, view, Mat4(1.0f), {materialHandle(DISCARDED_CUTOUT_SLOT)}, true);
         drawOnce(renderer, view, copies, target, full);
-        device.readTexture(color, discarded);
+        device.readTexture(color, 0, 0, discarded);
         fillFrame(packet, view, Mat4(1.0f), {materialHandle(KEPT_CUTOUT_SLOT)}, true);
         drawOnce(renderer, view, copies, target, full);
-        device.readTexture(color, kept);
+        device.readTexture(color, 0, 0, kept);
     });
 
     REQUIRE(run.loaded);
@@ -769,10 +769,10 @@ TEST_CASE("a null slot material draws record 0's white, and a slot past the inst
         FrameView view;
         fillFrame(packet, view, Mat4(1.0f), {ResourceHandle<Material>{}}, true);
         drawOnce(renderer, view, copies, target, full);
-        device.readTexture(color, nullMaterial);
+        device.readTexture(color, 0, 0, nullMaterial);
         fillFrame(packet, view, Mat4(1.0f), {}, true);
         drawOnce(renderer, view, copies, target, full);
-        device.readTexture(color, meshDefault);
+        device.readTexture(color, 0, 0, meshDefault);
     });
 
     REQUIRE(run.loaded);
@@ -825,14 +825,14 @@ TEST_CASE("one prepared frame draws each view through its own camera and size, a
 
         renderer.prepare(view, copies);
         renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Unlit});
-        device.readTexture(color, first);
+        device.readTexture(color, 0, 0, first);
         renderer.draw(view, copies, TechEngine::ViewDraw{.target = secondTarget, .extent = TechEngine::RenderExtent{SMALL_WIDTH, SMALL_HEIGHT}, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Unlit});
-        device.readTexture(secondColor, second);
-        device.readTexture(color, firstAfterSecond);
+        device.readTexture(secondColor, 0, 0, second);
+        device.readTexture(color, 0, 0, firstAfterSecond);
         renderer.draw(view, copies, TechEngine::ViewDraw{.target = secondTarget, .extent = full, .camera = &shortSighted, .viewMode = TechEngine::ViewMode::Unlit});
-        device.readTexture(secondColor, clipped);
+        device.readTexture(secondColor, 0, 0, clipped);
         renderer.draw(view, copies, TechEngine::ViewDraw{.target = secondTarget, .extent = full, .viewMode = TechEngine::ViewMode::Unlit});
-        device.readTexture(secondColor, cleared);
+        device.readTexture(secondColor, 0, 0, cleared);
 
         secondTargets.shutdown();
     });
@@ -953,9 +953,9 @@ TEST_CASE("a view whose record asks for the grid draws it over the frame, and a 
 
         renderer.prepare(view, copies);
         renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .drawGrid = true, .viewMode = TechEngine::ViewMode::Unlit});
-        device.readTexture(color, withGrid);
+        device.readTexture(color, 0, 0, withGrid);
         renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Unlit});
-        device.readTexture(color, withoutGrid);
+        device.readTexture(color, 0, 0, withoutGrid);
     });
 
     REQUIRE(run.loaded);
@@ -993,9 +993,9 @@ TEST_CASE("the grid is depth-tested, so a mesh between it and the camera hides i
 
         renderer.prepare(view, copies);
         renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .drawGrid = true, .viewMode = TechEngine::ViewMode::Unlit});
-        device.readTexture(color, withGrid);
+        device.readTexture(color, 0, 0, withGrid);
         renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Unlit});
-        device.readTexture(color, withoutGrid);
+        device.readTexture(color, 0, 0, withoutGrid);
     });
 
     REQUIRE(run.loaded);
@@ -1035,13 +1035,13 @@ TEST_CASE("a grid shader that fails to compile builds no grid pass and leaks not
                 renderer.prepare(view, copies);
             }
             renderer.draw(view, copies, gridView);
-            device.readTexture(color, failed);
+            device.readTexture(color, 0, 0, failed);
             liveAfterFailure = device.getLiveObjectCount();
 
             copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(GRID_SHADER_SLOT, shaders.grid, 4)}, FIRST_FRAME + 1, finished);
             renderer.prepare(view, copies);
             renderer.draw(view, copies, gridView);
-            device.readTexture(color, rebuilt);
+            device.readTexture(color, 0, 0, rebuilt);
         },
         false);
 
@@ -1078,7 +1078,7 @@ TEST_CASE("a grid shader reload that fails to compile keeps the previous grid pa
 
             renderer.prepare(view, copies);
             renderer.draw(view, copies, gridView);
-            device.readTexture(color, before);
+            device.readTexture(color, 0, 0, before);
             liveBefore = device.getLiveObjectCount();
 
             copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(GRID_SHADER_SLOT, shaders.grid, 4)}, FIRST_FRAME + 1, finished);
@@ -1087,7 +1087,7 @@ TEST_CASE("a grid shader reload that fails to compile keeps the previous grid pa
                 renderer.prepare(view, copies);
             }
             renderer.draw(view, copies, gridView);
-            device.readTexture(color, kept);
+            device.readTexture(color, 0, 0, kept);
             liveAfterFailure = device.getLiveObjectCount();
         },
         false);
@@ -1129,11 +1129,11 @@ TEST_CASE("a view whose record asks for shapes draws the packet's visualizers, t
 
         renderer.prepare(view, copies);
         renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .drawShapes = true, .viewMode = TechEngine::ViewMode::Unlit});
-        device.readTexture(color, withShapes);
+        device.readTexture(color, 0, 0, withShapes);
         renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .drawShapes = true, .selection = selection, .viewMode = TechEngine::ViewMode::Unlit});
-        device.readTexture(color, withSelection);
+        device.readTexture(color, 0, 0, withSelection);
         renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .selection = selection, .viewMode = TechEngine::ViewMode::Unlit});
-        device.readTexture(color, withoutShapes);
+        device.readTexture(color, 0, 0, withoutShapes);
     });
 
     REQUIRE(run.loaded);
@@ -1204,11 +1204,11 @@ TEST_CASE("a view in Unlit draws the base colour, a view in Lit lights a lit mat
         view.camera.settings.exposure = halfExposure;
         renderer.prepare(view, copies);
         renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera});
-        device.readTexture(color, unnamed);
+        device.readTexture(color, 0, 0, unnamed);
         renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Lit});
-        device.readTexture(color, litWithoutSun);
+        device.readTexture(color, 0, 0, litWithoutSun);
         renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Unlit});
-        device.readTexture(color, unlit);
+        device.readTexture(color, 0, 0, unlit);
 
         FramePacket sunPacket;
         FrameView sunView;
@@ -1217,7 +1217,7 @@ TEST_CASE("a view in Unlit draws the base colour, a view in Lit lights a lit mat
         sunView.camera.settings.exposure = halfExposure;
         renderer.prepare(sunView, copies);
         renderer.draw(sunView, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &sunView.camera, .viewMode = TechEngine::ViewMode::Lit});
-        device.readTexture(color, unlitMaterialInLit);
+        device.readTexture(color, 0, 0, unlitMaterialInLit);
     });
 
     REQUIRE(run.loaded);
@@ -1264,7 +1264,7 @@ TEST_CASE("the sun lights a face it shines on head-on more than one it grazes, a
             view.camera.settings.exposure = std::log2(1.0f / 1.2f);
             renderer.prepare(view, copies);
             renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Lit});
-            device.readTexture(color, out);
+            device.readTexture(color, 0, 0, out);
         };
         drawUnder(0.0f, headOn);
         drawUnder(75.0f, grazing);
@@ -1308,7 +1308,7 @@ TEST_CASE("a mirror metal reflecting a bright sun head-on writes the half-float 
         addSun(packet, view, Mat4(1.0f), 150000.0f);
         renderer.prepare(view, copies);
         renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Lit});
-        device.readTexture(target.hdrColor, std::as_writable_bytes(std::span{image}));
+        device.readTexture(target.hdrColor, 0, 0, std::as_writable_bytes(std::span{image}));
     });
 
     REQUIRE(run.loaded);
@@ -1374,7 +1374,7 @@ TEST_CASE("a point light lights the face in front of it only within its range, a
             view.camera.settings.exposure = std::log2(1.0f / 1.2f);
             renderer.prepare(view, copies);
             renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Lit});
-            device.readTexture(color, out);
+            device.readTexture(color, 0, 0, out);
         };
         drawWith(
             [&](FramePacket& packet, FrameView& view) {
@@ -1498,7 +1498,7 @@ TEST_CASE("the DFG table holds the specular's scale and bias and Chan's diffuse,
         const TechEngine::TextureHandle dfg = renderer.getDfgTable();
         tableMade = dfg.valid();
         if (tableMade) {
-            device.readTexture(dfg, std::as_writable_bytes(std::span{table}));
+            device.readTexture(dfg, 0, 0, std::as_writable_bytes(std::span{table}));
         }
     });
 
@@ -1553,9 +1553,9 @@ TEST_CASE("a view in Wireframe draws only its triangles' edges over the clear co
         fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
         renderer.prepare(view, copies);
         renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Wireframe});
-        device.readTexture(color, wireframe);
+        device.readTexture(color, 0, 0, wireframe);
         renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Unlit});
-        device.readTexture(color, unlitAfter);
+        device.readTexture(color, 0, 0, unlitAfter);
     });
 
     REQUIRE(run.loaded);
@@ -1593,12 +1593,12 @@ TEST_CASE("a view in Normals colours each surface by its world normal, not by it
         fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
         renderer.prepare(view, copies);
         renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Normals});
-        device.readTexture(color, facingBack);
+        device.readTexture(color, 0, 0, facingBack);
 
         TechEngine::PacketCamera turnedRight = view.camera;
         turnedRight.world = glm::rotate(Mat4(1.0f), glm::radians(-90.0f), Vec3{0.0f, 1.0f, 0.0f});
         renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &turnedRight, .viewMode = TechEngine::ViewMode::Normals});
-        device.readTexture(color, facingRight);
+        device.readTexture(color, 0, 0, facingRight);
     });
 
     REQUIRE(run.loaded);
@@ -1695,7 +1695,7 @@ TEST_CASE("the final pass writes a Lit view through the settings' tonemap or the
             const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
             const auto drawLit = [&](const bool overrides, const TechEngine::Tonemap tonemap, Image& out) {
                 renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .overridesTonemap = overrides, .tonemap = tonemap});
-                device.readTexture(color, out);
+                device.readTexture(color, 0, 0, out);
             };
 
             renderer.prepare(view, copies);
@@ -1705,7 +1705,7 @@ TEST_CASE("the final pass writes a Lit view through the settings' tonemap or the
             drawLit(true, TechEngine::Tonemap::AcesFitted, aces);
             drawLit(true, TechEngine::Tonemap::None, noCurve);
             renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Unlit, .overridesTonemap = true, .tonemap = TechEngine::Tonemap::Reinhard});
-            device.readTexture(color, unlit);
+            device.readTexture(color, 0, 0, unlit);
 
             copies.apply(
                 std::vector<ResourceUploadRecord>{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &changed.settings, 4, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT, DFG_SHADER_SLOT})}, FIRST_FRAME + 1, finished);
@@ -1805,7 +1805,7 @@ static ForwardRun runMaterialViews(const char* title, const std::vector<Resource
             fillFrame(packet, view, world, {materialHandle(material)}, true);
             renderer.prepare(view, copies);
             renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, .camera = &view.camera, .viewMode = mode});
-            device.readTexture(color, out);
+            device.readTexture(color, 0, 0, out);
         };
         body(drawIn);
     });

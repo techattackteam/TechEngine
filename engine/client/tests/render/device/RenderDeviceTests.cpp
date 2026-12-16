@@ -164,7 +164,7 @@ struct DeviceTriangleScene {
 
     Image read(const TechEngine::IRenderDevice& device) const {
         Image image(IMAGE_BYTES);
-        device.readTexture(color, image);
+        device.readTexture(color, 0, 0, image);
         return image;
     }
 };
@@ -703,8 +703,8 @@ TEST_CASE("readTexture returns Rgba16F as floats and Depth32F as one float per p
             pass.depthStore = TechEngine::StoreAction::Store;
             device.beginRenderPass(pass);
             device.endRenderPass();
-            device.readTexture(color, colorBytes);
-            device.readTexture(depth, depthBytes);
+            device.readTexture(color, 0, 0, colorBytes);
+            device.readTexture(depth, 0, 0, depthBytes);
         }
         device.shutdown();
         error = glGetError();
@@ -1200,4 +1200,330 @@ TEST_CASE("A pass whose target lost its colour or depth texture is refused by a 
     CHECK(firedAfterEnd == firedAfterBegin + 1);
     CHECK(firedAfterValidPass == firedAfterEnd);
     CHECK(error == GL_NO_ERROR);
+}
+
+static void clearTarget(TechEngine::IRenderDevice& device, const TechEngine::RenderTargetHandle target, const TechEngine::RenderExtent extent, const std::array<float, 4>& color) {
+    TechEngine::RenderPassDescription pass;
+    pass.target = target;
+    pass.extent = extent;
+    pass.clearColor = color;
+    device.beginRenderPass(pass);
+    device.endRenderPass();
+}
+
+static bool allTexelsAre(const std::vector<float>& rgba, const std::array<float, 4>& color) {
+    for (std::size_t i = 0; i < rgba.size(); i += 4) {
+        if (rgba[i] != color[0] || rgba[i + 1] != color[1] || rgba[i + 2] != color[2] || rgba[i + 3] != color[3]) {
+            return false;
+        }
+    }
+    return !rgba.empty();
+}
+
+TEST_CASE("A level's extent halves per level and stops at one texel, and a cube has six faces", "[client][render]") {
+    CHECK(TechEngine::getFaceCount(TechEngine::GpuTextureType::Texture2D) == 1);
+    CHECK(TechEngine::getFaceCount(TechEngine::GpuTextureType::Cube) == 6);
+
+    const TechEngine::RenderExtent base{256, 64};
+    const TechEngine::RenderExtent level0 = TechEngine::getLevelExtent(base, 0);
+    const TechEngine::RenderExtent level3 = TechEngine::getLevelExtent(base, 3);
+    const TechEngine::RenderExtent level7 = TechEngine::getLevelExtent(base, 7);
+    const TechEngine::RenderExtent level8 = TechEngine::getLevelExtent(base, 8);
+    const TechEngine::RenderExtent odd = TechEngine::getLevelExtent(TechEngine::RenderExtent{7, 5}, 1);
+    const TechEngine::RenderExtent pastIntBits = TechEngine::getLevelExtent(base, 64);
+    CHECK((level0.width == 256 && level0.height == 64));
+    CHECK((level3.width == 32 && level3.height == 8));
+    CHECK((level7.width == 2 && level7.height == 1));
+    CHECK((level8.width == 1 && level8.height == 1));
+    CHECK((odd.width == 3 && odd.height == 2));
+    CHECK((pastIntBits.width == 1 && pastIntBits.height == 1));
+}
+
+TEST_CASE("A render target names one face and one level of a cube, and a pass through it draws only that face and level", "[client][render][window][gpu]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+    TechEngine::Window window;
+    REQUIRE(window.open(320, 240, "Device cube target test") == std::error_code{});
+
+    constexpr int SIZE = 8;
+    constexpr int LEVELS = 4;
+    constexpr std::uint32_t DRAWN_LEVEL = 1;
+    constexpr std::uint32_t DRAWN_FACE = 2;
+    constexpr std::array<float, 4> CLEARED{0.0F, 0.0F, 0.0F, 0.0F};
+    constexpr std::array<float, 4> DRAWN{0.25F, 0.5F, 2.0F, 1.0F};
+    std::error_code setupError;
+    std::size_t firedAfterFittingPass = 99;
+    std::size_t firedAfterFullSizePass = 99;
+    std::vector<float> drawnFace(static_cast<std::size_t>(4 * 4 * 4));
+    std::vector<float> neighbourFace(static_cast<std::size_t>(4 * 4 * 4));
+    std::vector<float> levelAbove(static_cast<std::size_t>(SIZE * SIZE * 4));
+    std::vector<float> levelBelow(static_cast<std::size_t>(2 * 2 * 4));
+    std::vector<float> lastFaceLastLevel(4);
+    std::vector<float> flatLevel(static_cast<std::size_t>(4 * 4 * 4));
+    unsigned int error = GL_NO_ERROR;
+    const TechEngineTests::AssertHandlerGuard asserts;
+    const bool loaded = runOnContext(window, [&] {
+        TechEngine::GlRenderDevice device;
+        TechEngine::TextureHandle cube;
+        const std::error_code cubeError = device.createTexture({SIZE, SIZE, LEVELS, TechEngine::GpuTextureFormat::Rgba16F, TechEngine::GpuTextureType::Cube}, cube);
+        TechEngine::TextureHandle flat;
+        const std::error_code flatError = device.createTexture({SIZE, SIZE, 2, TechEngine::GpuTextureFormat::Rgba16F}, flat);
+        setupError = cubeError ? cubeError : flatError;
+        if (setupError) {
+            device.shutdown();
+            return;
+        }
+
+        for (std::uint32_t level = 0; level < LEVELS; level++) {
+            for (std::uint32_t face = 0; face < 6; face++) {
+                TechEngine::RenderTargetHandle target;
+                const std::error_code targetError = device.createRenderTarget({cube, TechEngine::TextureHandle{}, level, face}, target);
+                if (targetError) {
+                    setupError = targetError;
+                    device.shutdown();
+                    return;
+                }
+                clearTarget(device, target, TechEngine::getLevelExtent({SIZE, SIZE}, level), CLEARED);
+                device.destroyRenderTarget(target);
+            }
+        }
+
+        TechEngine::RenderTargetHandle drawnTarget;
+        const std::error_code drawnError = device.createRenderTarget({cube, TechEngine::TextureHandle{}, DRAWN_LEVEL, DRAWN_FACE}, drawnTarget);
+        TechEngine::RenderTargetHandle flatTarget;
+        const std::error_code flatTargetError = device.createRenderTarget({flat, TechEngine::TextureHandle{}, 1, 0}, flatTarget);
+        setupError = drawnError ? drawnError : flatTargetError;
+        if (setupError) {
+            device.shutdown();
+            return;
+        }
+        clearTarget(device, drawnTarget, TechEngine::RenderExtent{4, 4}, DRAWN);
+        firedAfterFittingPass = TechEngineTests::g_fired.size();
+        TechEngine::RenderPassDescription fullSize;
+        fullSize.target = drawnTarget;
+        fullSize.extent = TechEngine::RenderExtent{SIZE, SIZE};
+        fullSize.clearColor = CLEARED;
+        device.beginRenderPass(fullSize);
+        firedAfterFullSizePass = TechEngineTests::g_fired.size();
+        clearTarget(device, flatTarget, TechEngine::RenderExtent{4, 4}, DRAWN);
+
+        device.readTexture(cube, DRAWN_LEVEL, DRAWN_FACE, std::as_writable_bytes(std::span{drawnFace}));
+        device.readTexture(cube, DRAWN_LEVEL, DRAWN_FACE + 1, std::as_writable_bytes(std::span{neighbourFace}));
+        device.readTexture(cube, DRAWN_LEVEL - 1, DRAWN_FACE, std::as_writable_bytes(std::span{levelAbove}));
+        device.readTexture(cube, DRAWN_LEVEL + 1, DRAWN_FACE, std::as_writable_bytes(std::span{levelBelow}));
+        device.readTexture(cube, LEVELS - 1, 5, std::as_writable_bytes(std::span{lastFaceLastLevel}));
+        device.readTexture(flat, 1, 0, std::as_writable_bytes(std::span{flatLevel}));
+
+        device.shutdown();
+        error = glGetError();
+    });
+
+    REQUIRE(loaded);
+    REQUIRE(setupError == std::error_code{});
+    CHECK(firedAfterFittingPass == 0);
+    CHECK(firedAfterFullSizePass == 1);
+    CHECK(allTexelsAre(drawnFace, DRAWN));
+    CHECK(allTexelsAre(neighbourFace, CLEARED));
+    CHECK(allTexelsAre(levelAbove, CLEARED));
+    CHECK(allTexelsAre(levelBelow, CLEARED));
+    CHECK(allTexelsAre(lastFaceLastLevel, CLEARED));
+    CHECK(allTexelsAre(flatLevel, DRAWN));
+    CHECK(error == GL_NO_ERROR);
+}
+
+TEST_CASE("A cube that is not square, or a target naming a level or face its texture lacks, is refused with InvalidRenderDescription and creates nothing", "[client][render][window][gpu]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+    TechEngine::Window window;
+    REQUIRE(window.open(320, 240, "Device cube description test") == std::error_code{});
+
+    constexpr int SIZE = 8;
+    std::error_code setupError;
+    std::vector<std::error_code> refused;
+    std::error_code levelDepthError;
+    bool anyRefusedHandleSet = false;
+    bool acceptedHandleSet = false;
+    std::size_t before = 0;
+    std::size_t after = 0;
+    unsigned int error = GL_NO_ERROR;
+    const bool loaded = runOnContext(window, [&] {
+        TechEngine::GlRenderDevice device;
+        TechEngine::TextureHandle cube;
+        const std::error_code cubeError = device.createTexture({SIZE, SIZE, 2, TechEngine::GpuTextureFormat::Rgba16F, TechEngine::GpuTextureType::Cube}, cube);
+        TechEngine::TextureHandle depthCube;
+        const std::error_code depthCubeError = device.createTexture({SIZE, SIZE, 1, TechEngine::GpuTextureFormat::Depth32F, TechEngine::GpuTextureType::Cube}, depthCube);
+        TechEngine::TextureHandle flat;
+        const std::error_code flatError = device.createTexture({SIZE, SIZE, 1, TechEngine::GpuTextureFormat::Rgba16F}, flat);
+        TechEngine::TextureHandle fullDepth;
+        const std::error_code fullDepthError = device.createTexture({SIZE, SIZE, 1, TechEngine::GpuTextureFormat::Depth32F}, fullDepth);
+        TechEngine::TextureHandle levelDepth;
+        const std::error_code levelDepthTextureError = device.createTexture({SIZE / 2, SIZE / 2, 1, TechEngine::GpuTextureFormat::Depth32F}, levelDepth);
+        for (const std::error_code& step: {cubeError, depthCubeError, flatError, fullDepthError, levelDepthTextureError}) {
+            if (step && !setupError) {
+                setupError = step;
+            }
+        }
+        if (setupError) {
+            device.shutdown();
+            return;
+        }
+        before = device.getLiveObjectCount();
+
+        TechEngine::TextureHandle texture;
+        refused.push_back(device.createTexture({SIZE, SIZE / 2, 1, TechEngine::GpuTextureFormat::Rgba16F, TechEngine::GpuTextureType::Cube}, texture));
+        anyRefusedHandleSet = anyRefusedHandleSet || texture.valid();
+
+        TechEngine::RenderTargetHandle target;
+        refused.push_back(device.createRenderTarget({cube, TechEngine::TextureHandle{}, 2, 0}, target));
+        refused.push_back(device.createRenderTarget({cube, TechEngine::TextureHandle{}, 0, 6}, target));
+        refused.push_back(device.createRenderTarget({flat, TechEngine::TextureHandle{}, 0, 1}, target));
+        refused.push_back(device.createRenderTarget({flat, TechEngine::TextureHandle{}, 1, 0}, target));
+        refused.push_back(device.createRenderTarget({cube, depthCube, 0, 0}, target));
+        refused.push_back(device.createRenderTarget({cube, fullDepth, 1, 0}, target));
+        anyRefusedHandleSet = anyRefusedHandleSet || target.valid();
+        after = device.getLiveObjectCount();
+
+        TechEngine::RenderTargetHandle levelTarget;
+        levelDepthError = device.createRenderTarget({cube, levelDepth, 1, 3}, levelTarget);
+        acceptedHandleSet = levelTarget.valid();
+
+        device.shutdown();
+        error = glGetError();
+    });
+
+    REQUIRE(loaded);
+    REQUIRE(setupError == std::error_code{});
+    REQUIRE(refused.size() == 7);
+    for (const std::error_code& result: refused) {
+        CHECK(result == TechEngine::ClientError::InvalidRenderDescription);
+    }
+    CHECK_FALSE(anyRefusedHandleSet);
+    CHECK(after == before);
+    CHECK(levelDepthError == std::error_code{});
+    CHECK(acceptedHandleSet);
+    CHECK(error == GL_NO_ERROR);
+}
+
+TEST_CASE("Reading a level or face the texture lacks is caught by a check and writes nothing", "[client][render][window][gpu]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+    TechEngine::Window window;
+    REQUIRE(window.open(320, 240, "Device read range test") == std::error_code{});
+
+    constexpr int SIZE = 8;
+    constexpr std::byte UNTOUCHED{0xAB};
+    const std::size_t bytesPerPixel = TechEngine::getReadBytesPerPixel(TechEngine::GpuTextureFormat::Rgba16F);
+    std::error_code setupError;
+    std::vector<std::size_t> firedAfterEachRead;
+    std::vector<std::byte> pastLevels(2 * 2 * bytesPerPixel, UNTOUCHED);
+    std::vector<std::byte> pastCubeFaces(SIZE * SIZE * bytesPerPixel, UNTOUCHED);
+    std::vector<std::byte> pastFlatFaces(SIZE * SIZE * bytesPerPixel, UNTOUCHED);
+    unsigned int error = GL_NO_ERROR;
+    const TechEngineTests::AssertHandlerGuard asserts;
+    const bool loaded = runOnContext(window, [&] {
+        TechEngine::GlRenderDevice device;
+        TechEngine::TextureHandle cube;
+        const std::error_code cubeError = device.createTexture({SIZE, SIZE, 2, TechEngine::GpuTextureFormat::Rgba16F, TechEngine::GpuTextureType::Cube}, cube);
+        TechEngine::TextureHandle flat;
+        const std::error_code flatError = device.createTexture({SIZE, SIZE, 1, TechEngine::GpuTextureFormat::Rgba16F}, flat);
+        setupError = cubeError ? cubeError : flatError;
+        if (setupError) {
+            device.shutdown();
+            return;
+        }
+
+        device.readTexture(cube, 2, 0, pastLevels);
+        firedAfterEachRead.push_back(TechEngineTests::g_fired.size());
+        device.readTexture(cube, 0, 6, pastCubeFaces);
+        firedAfterEachRead.push_back(TechEngineTests::g_fired.size());
+        device.readTexture(flat, 0, 1, pastFlatFaces);
+        firedAfterEachRead.push_back(TechEngineTests::g_fired.size());
+
+        device.shutdown();
+        error = glGetError();
+    });
+
+    REQUIRE(loaded);
+    REQUIRE(setupError == std::error_code{});
+    REQUIRE(firedAfterEachRead.size() == 3);
+    CHECK(firedAfterEachRead[0] == 1);
+    CHECK(firedAfterEachRead[1] == 2);
+    CHECK(firedAfterEachRead[2] == 3);
+    const auto untouched = [&](const std::vector<std::byte>& bytes) {
+        return std::all_of(bytes.begin(), bytes.end(), [&](const std::byte value) {
+            return value == UNTOUCHED;
+        });
+    };
+    CHECK(untouched(pastLevels));
+    CHECK(untouched(pastCubeFaces));
+    CHECK(untouched(pastFlatFaces));
+    CHECK(error == GL_NO_ERROR);
+}
+
+TEST_CASE("A cube in an asset format takes all six faces of a level in one update and is made resident", "[client][render][window][gpu]") {
+    const TechEngineTests::AssertHandlerGuard guard;
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+    TechEngine::Window window;
+    REQUIRE(window.open(320, 240, "Device asset cube test") == std::error_code{});
+
+    constexpr int SIZE = 8;
+    constexpr int LEVELS = 2;
+    constexpr std::size_t BC7_BLOCK_BYTES = 16;
+    std::error_code createError;
+    std::size_t checksAfterUpload = 99;
+    std::size_t checksAfterOneFace = 99;
+    bool resident = false;
+    unsigned int error = GL_NO_ERROR;
+    const bool loaded = runOnContext(window, [&] {
+        TechEngine::GlRenderDevice device;
+        TechEngine::TextureHandle cube;
+        createError = device.createTexture({SIZE, SIZE, LEVELS, TechEngine::GpuTextureFormat::Bc7Srgb, TechEngine::GpuTextureType::Cube}, cube);
+        if (!createError) {
+            for (std::uint32_t level = 0; level < LEVELS; level++) {
+                const int side = std::max(1, SIZE >> level);
+                const std::size_t faceBlocks = static_cast<std::size_t>((side + 3) / 4) * static_cast<std::size_t>((side + 3) / 4);
+                device.updateTexture(cube, level, std::vector<std::byte>(6 * faceBlocks * BC7_BLOCK_BYTES));
+            }
+            checksAfterUpload = TechEngineTests::g_fired.size();
+            const std::size_t levelZeroFaceBlocks = static_cast<std::size_t>(SIZE / 4) * static_cast<std::size_t>(SIZE / 4);
+            device.updateTexture(cube, 0, std::vector<std::byte>(levelZeroFaceBlocks * BC7_BLOCK_BYTES));
+            checksAfterOneFace = TechEngineTests::g_fired.size();
+            device.makeTextureResident(cube);
+            const std::uint64_t handle = device.getBindlessHandle(cube);
+            resident = handle != 0 && glIsTextureHandleResidentARB(handle) == GL_TRUE;
+        }
+        device.shutdown();
+        error = glGetError();
+    });
+
+    REQUIRE(loaded);
+    REQUIRE(createError == std::error_code{});
+    CHECK(checksAfterUpload == 0);
+    CHECK(checksAfterOneFace == 1);
+    CHECK(resident);
+    CHECK(error == GL_NO_ERROR);
+}
+
+TEST_CASE("Start turns on seamless filtering across a cube's faces", "[client][render][window][gpu]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+    TechEngine::Window window;
+    REQUIRE(window.open(320, 240, "Device seamless cube test") == std::error_code{});
+
+    std::error_code startError;
+    unsigned char seamless = GL_FALSE;
+    {
+        std::jthread owner([&] {
+            TechEngine::GlRenderDevice device;
+            startError = device.start(window);
+            if (!startError) {
+                seamless = glIsEnabled(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+            }
+            device.shutdown();
+        });
+    }
+
+    REQUIRE(startError == std::error_code{});
+    CHECK(seamless == GL_TRUE);
 }

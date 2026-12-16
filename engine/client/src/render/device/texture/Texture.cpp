@@ -1,5 +1,8 @@
 #include <render/device/texture/Texture.hpp>
 
+#include <algorithm>
+#include <limits>
+
 namespace TechEngine {
     std::size_t getReadBytesPerPixel(const GpuTextureFormat format) {
         switch (format) {
@@ -16,5 +19,23 @@ namespace TechEngine {
                 return 0;
         }
         return 0;
+    }
+
+    std::uint32_t getFaceCount(const GpuTextureType type) {
+        switch (type) {
+            case GpuTextureType::Texture2D:
+                return 1;
+            case GpuTextureType::Cube:
+                return 6;
+        }
+        return 1;
+    }
+
+    RenderExtent getLevelExtent(const RenderExtent extent, const std::uint32_t level) {
+        if (level >= static_cast<std::uint32_t>(std::numeric_limits<int>::digits)) {
+            return RenderExtent{1, 1};
+        }
+        const int levelIndex = static_cast<int>(level);
+        return RenderExtent{std::max(1, extent.width >> levelIndex), std::max(1, extent.height >> levelIndex)};
     }
 }
