@@ -74,7 +74,7 @@ namespace TechEngine {
 
         std::uint64_t getNativeTexture(TextureHandle texture) const override;
 
-        void readTexture(TextureHandle handle, std::span<std::byte> out) const override;
+        void readTexture(TextureHandle handle, std::uint32_t level, std::uint32_t face, std::span<std::byte> out) const override;
 
         void destroyTexture(TextureHandle handle) override;
 #pragma endregion
@@ -145,6 +145,8 @@ namespace TechEngine {
         const GpuPipeline* getBoundPipeline(const char* caller) const;
 
         unsigned int getGlTextureFormat(GpuTextureFormat format) const;
+
+        unsigned int getGlTextureTarget(GpuTextureType type) const;
 
         int getGlTextureWrap(GpuTextureWrap wrap) const;
 

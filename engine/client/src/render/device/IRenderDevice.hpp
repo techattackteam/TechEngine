@@ -31,6 +31,7 @@ namespace TechEngine {
 #pragma region Textures
         virtual std::error_code createTexture(const TextureDescription& description, TextureHandle& out) = 0;
 
+        // A cube's data holds all six faces of the level, in GL's order: +X, -X, +Y, -Y, +Z, -Z.
         virtual void updateTexture(TextureHandle texture, std::uint32_t level, std::span<const std::byte> data) = 0;
 
         virtual void makeTextureResident(TextureHandle texture) = 0;
@@ -41,7 +42,7 @@ namespace TechEngine {
         // For a backend outside the device, such as ImGui's, that binds the texture itself.
         virtual std::uint64_t getNativeTexture(TextureHandle texture) const = 0;
 
-        virtual void readTexture(TextureHandle handle, std::span<std::byte> out) const = 0;
+        virtual void readTexture(TextureHandle handle, std::uint32_t level, std::uint32_t face, std::span<std::byte> out) const = 0;
 
         virtual void destroyTexture(TextureHandle handle) = 0;
 #pragma endregion
