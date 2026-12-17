@@ -2,6 +2,8 @@
 
 #include <imgui.h>
 
+#include <functional>
+
 namespace TechEngineTests {
     inline constexpr float IMGUI_TEST_FRAME = 1.0f / 60.0f;
 
@@ -37,5 +39,15 @@ namespace TechEngineTests {
         io.AddKeyEvent(ImGuiMod_Shift, down && (mods & ImGuiMod_Shift) != 0);
         io.AddKeyEvent(ImGuiMod_Alt, down && (mods & ImGuiMod_Alt) != 0);
         io.AddKeyEvent(static_cast<ImGuiKey>(chord & ~ImGuiMod_Mask_), down);
+    }
+
+    // ImGui applies one change of each kind per frame, so the move, the press and the release each get a frame.
+    inline void clickAt(const ImVec2 position, const ImGuiMouseButton button, const std::function<void()>& frame) {
+        ImGui::GetIO().AddMousePosEvent(position.x, position.y);
+        frame();
+        ImGui::GetIO().AddMouseButtonEvent(button, true);
+        frame();
+        ImGui::GetIO().AddMouseButtonEvent(button, false);
+        frame();
     }
 }

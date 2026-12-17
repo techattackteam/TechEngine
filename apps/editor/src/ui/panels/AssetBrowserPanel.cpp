@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -538,7 +539,7 @@ namespace TechEngine {
     void AssetBrowserPanel::openDeleteDialog(std::vector<std::string> paths) {
         m_deleteSequence++;
         m_deletePaths = std::move(paths);
-        m_commands->previewDelete(m_deletePaths, m_deleteSequence);
+        m_previewSubmitError = m_commands->previewDelete(m_deletePaths, m_deleteSequence);
         m_deleteRequested = true;
     }
 
@@ -561,7 +562,9 @@ namespace TechEngine {
 
         const DeletePreview& preview = snapshot.deletePreview;
         const bool answered = preview.sequence == m_deleteSequence;
-        if (!answered) {
+        if (m_previewSubmitError) {
+            ImGui::TextColored(DELETE_REFUSAL_COLOR, "Cannot find the files that use it: %s", m_previewSubmitError.message().c_str());
+        } else if (!answered) {
             ImGui::TextDisabled("Finding the files that use it...");
         } else {
             if (preview.heldFileCount > 0) {

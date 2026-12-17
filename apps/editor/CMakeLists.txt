@@ -183,6 +183,7 @@ techengine_app(editor
           tests/project/ProjectErrorTests.cpp
           tests/project/ProjectTests.cpp
           tests/ui/AssetBrowserPanelTests.cpp
+          tests/ui/HierarchyPanelTests.cpp
           tests/ui/RendererPanelTests.cpp
           tests/ui/SceneViewPanelTests.cpp
           tests/ui/ShortcutListTests.cpp

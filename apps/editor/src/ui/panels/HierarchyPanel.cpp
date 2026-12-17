@@ -14,6 +14,7 @@
 #include <cstring>
 #include <span>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -46,6 +47,10 @@ namespace TechEngine {
                 beginRename(snapshot, m_active);
             }
         });
+    }
+
+    const std::vector<Entity>& HierarchyPanel::getSelection() const {
+        return m_selection;
     }
 
     void HierarchyPanel::onDraw(const EditorSnapshot& snapshot) {
@@ -169,8 +174,11 @@ namespace TechEngine {
     }
 
     void HierarchyPanel::sendSelection() {
-        m_sentSequence++;
-        m_commands->select(m_selection, m_active, m_sentSequence);
+        const std::uint64_t sequence = m_sentSequence + 1;
+        const std::error_code submitError = m_commands->select(m_selection, m_active, sequence);
+        if (!submitError) {
+            m_sentSequence = sequence;
+        }
     }
 
     bool HierarchyPanel::resolveDraggedDrop(const EditorSnapshot& snapshot, const std::vector<Entity>& dragged, const Entity parent, const std::size_t gap, std::size_t& position) {

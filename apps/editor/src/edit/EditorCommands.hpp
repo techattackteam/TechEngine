@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <system_error>
 #include <vector>
 
 namespace TechEngine {
@@ -49,53 +50,53 @@ namespace TechEngine {
     public:
         EditorCommands(App& app, EditSession& session, ComponentRegistry& registry, FileAccess& files, ResourceCache& resources, const ResourceHandle<SceneBytes>& sceneHandle, AssetIndex& assets, const Project& project, BackgroundTasks& tasks);
 
-        void create(Entity parent);
+        std::error_code create(Entity parent);
 
-        void destroy(std::vector<Entity> entities);
+        std::error_code destroy(std::vector<Entity> entities);
 
-        void reparent(std::vector<Entity> children, Entity parent, std::size_t position);
+        std::error_code reparent(std::vector<Entity> children, Entity parent, std::size_t position);
 
-        void rename(std::vector<Entity> entities, std::string name);
+        std::error_code rename(std::vector<Entity> entities, std::string name);
 
-        void select(std::vector<Entity> selection, Entity active, std::uint64_t sequence);
+        std::error_code select(std::vector<Entity> selection, Entity active, std::uint64_t sequence);
 
-        void setField(std::vector<Entity> entities, ComponentTypeId component, std::uint32_t field, FieldValue value);
+        std::error_code setField(std::vector<Entity> entities, ComponentTypeId component, std::uint32_t field, FieldValue value);
 
-        void setAssetField(std::vector<Entity> entities, ComponentTypeId component, std::uint32_t field, ResourceId id);
+        std::error_code setAssetField(std::vector<Entity> entities, ComponentTypeId component, std::uint32_t field, ResourceId id);
 
-        void setRotationAxis(std::vector<Entity> entities, Entity active, Quat activeRotation, std::uint32_t axis, float degrees);
+        std::error_code setRotationAxis(std::vector<Entity> entities, Entity active, Quat activeRotation, std::uint32_t axis, float degrees);
 
-        void setWorldAxis(std::vector<Entity> entities, Entity active, Quat activeRotation, TransformPart part, std::uint32_t axis, float value);
+        std::error_code setWorldAxis(std::vector<Entity> entities, Entity active, Quat activeRotation, TransformPart part, std::uint32_t axis, float value);
 
-        void gizmoEdit(std::vector<Entity> entities, Entity active, const Mat4& world, std::uint64_t gesture);
+        std::error_code gizmoEdit(std::vector<Entity> entities, Entity active, const Mat4& world, std::uint64_t gesture);
 
-        void addComponent(std::vector<Entity> entities, ComponentTypeId component);
+        std::error_code addComponent(std::vector<Entity> entities, ComponentTypeId component);
 
-        void removeComponent(std::vector<Entity> entities, ComponentTypeId component);
+        std::error_code removeComponent(std::vector<Entity> entities, ComponentTypeId component);
 
-        void placeModel(std::string path, Entity parent);
+        std::error_code placeModel(std::string path, Entity parent);
 
-        void refreshAssets();
+        std::error_code refreshAssets();
 
-        void reloadShaders();
+        std::error_code reloadShaders();
 
-        void createModel(ModelImportRequest request);
+        std::error_code createModel(ModelImportRequest request);
 
-        void createSky(SkyImportRequest request);
+        std::error_code createSky(SkyImportRequest request);
 
-        void createMaterial(MaterialCreateRequest request);
+        std::error_code createMaterial(MaterialCreateRequest request);
 
-        void createFolder(FolderCreateRequest request);
+        std::error_code createFolder(FolderCreateRequest request);
 
-        void previewDelete(std::vector<std::string> paths, std::uint64_t sequence);
+        std::error_code previewDelete(std::vector<std::string> paths, std::uint64_t sequence);
 
-        void deleteAssets(std::vector<std::string> paths);
+        std::error_code deleteAssets(std::vector<std::string> paths);
 
-        void save();
+        std::error_code save();
 
-        void saveAndClose();
+        std::error_code saveAndClose();
 
     private:
-        void submit(std::unique_ptr<Command> command);
+        std::error_code submit(std::unique_ptr<Command> command);
     };
 }
