@@ -1,4 +1,4 @@
-#include "ForwardCommon.glsl"
+#include "shaders/forward/ForwardCommon.glsl"
 
 layout (location = 0) in vec3 inPosition;
 layout (location = 1) in vec4 inColor;

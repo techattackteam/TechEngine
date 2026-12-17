@@ -1,7 +1,8 @@
 #include "ForwardCommon.glsl"
-#include "ColorSpace.glsl"
-#include "StandardSurface.glsl"
-#include "Lobes.glsl"
+#include "shaders/image/ColorSpace.glsl"
+#include "shaders/surface/StandardSurface.glsl"
+#include "shaders/lighting/Lobes.glsl"
+#include "shaders/lighting/Sh.glsl"
 
 in vec2 uv0;
 in vec3 worldPosition;
@@ -89,6 +90,14 @@ vec3 lightLocal(ShadingInputs shading, vec3 toView, vec3 dfg, GpuLight light) {
     return evaluateLobes(shading, toView, toLight, toLight, dfg) * light.intensity * distanceAttenuation * coneAttenuation;
 }
 
+vec3 lightSky(ShadingInputs shading, vec3 toView, vec3 dfg) {
+    vec3 reflected = reflect(-toView, shading.normal);
+    vec3 radiance = textureLod(samplerCube(skyCube), reflected, shading.roughness * skyLastMip).rgb;
+    // TODO(S13-T17): the specular as Fdez-Aguera's split of radiance with F0, plus diffuseAlbedo x dfg.b x
+    // shIrradiance(skyIrradiance, shading.normal) / PI, both times skyIntensity and the occlusion.
+    return vec3(0.0);
+}
+
 vec3 lightSurface(ShadingInputs shading) {
     vec3 toView = normalize(cameraPosition - worldPosition);
     float NoV = clamp(dot(shading.normal, toView), 0.0, 1.0);
@@ -105,6 +114,9 @@ vec3 lightSurface(ShadingInputs shading) {
     for (uint i = 0u; i < lightCount; i++) {
         float lightVisibility = 1.0;
         color += lightVisibility * lightLocal(shading, toView, dfg, lights[i]);
+    }
+    if (skyCube != uvec2(0)) {
+        color += lightSky(shading, toView, dfg);
     }
     return color;
 }

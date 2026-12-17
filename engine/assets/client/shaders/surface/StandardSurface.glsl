@@ -1,4 +1,4 @@
-#include "ForwardCommon.glsl"
+#include "shaders/forward/ForwardCommon.glsl"
 #include "Surface.glsl"
 
 // The order of GpuMaterial's textureHandles, set in engine/client/src/render/device/material/Material.hpp.

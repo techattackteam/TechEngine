@@ -51,6 +51,11 @@ layout(std140, binding = 0) uniform FrameUniforms {
     float sunAngularRadius;
     // Lights is not bound when this is 0, so it must not be read.
     uint lightCount;
+    // Both zero until a sky is baked, and a zero handle must not be sampled.
+    uvec2 skyCube;
+    uvec2 skyIrradiance;
+    float skyIntensity;
+    float skyLastMip;
 };
 
 layout(std430, binding = 0) readonly buffer Materials {

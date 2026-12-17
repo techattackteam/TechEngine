@@ -1,4 +1,4 @@
-#include "ForwardCommon.glsl"
+#include "shaders/forward/ForwardCommon.glsl"
 
 out vec3 worldPosition;
 

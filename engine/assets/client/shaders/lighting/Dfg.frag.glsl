@@ -1,25 +1,10 @@
-#include "Lobes.glsl"
+#include "Sampling.glsl"
 
 // The table's size is also DFG_TABLE_SIZE in engine/client/src/render/FrameRenderer.cpp; change both together.
 const float DFG_TABLE_SIZE = 128.0;
 const uint SAMPLE_COUNT = 1024u;
 
 out vec4 outColor;
-
-vec2 hammersley(uint i, uint count) {
-    float u = float(i) / float(count);
-    float v = float(bitfieldReverse(i)) * 2.3283064365386963e-10;     // the radical inverse: 1 / 2^32
-    return vec2(u, v);
-}
-
-// In the tangent frame of a normal along +Z.
-vec3 importanceSampleGgx(vec2 point, float alpha) {
-    float a2 = alpha * alpha;
-    float phi = 2 * PI * point.x;
-    float cosTheta = sqrt((1 - point.y) / (1 + (a2 - 1) * point.y));
-    float sinTheta = sqrt(1 - cosTheta * cosTheta);
-    return vec3(sinTheta * cos(phi), sinTheta * sin(phi), cosTheta);
-}
 
 void main() {
     outColor = vec4(0.0, 0.0, 0.0, 1.0);
