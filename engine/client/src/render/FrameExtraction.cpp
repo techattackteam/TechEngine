@@ -5,6 +5,7 @@
 #include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/components/light/DirectionalLight.hpp>
 #include <TechEngine/core/components/light/PointLight.hpp>
+#include <TechEngine/core/components/light/SkyLight.hpp>
 #include <TechEngine/core/components/light/SpotLight.hpp>
 #include <TechEngine/core/scene/ComponentFlag.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
@@ -87,6 +88,18 @@ namespace TechEngine {
         }
     }
 
+    void FrameExtraction::extractSkyLight(const Scene& scene, FramePacket& out) {
+        out.hasSkyLight = false;
+        out.skyLight = SkyLight{};
+        Entity skyLightEntity;
+        const bool found = ComponentFlag::findFirst(scene, &SkyLight::active, skyLightEntity);
+        if (!found) {
+            return;
+        }
+        out.hasSkyLight = true;
+        out.skyLight = scene.getComponent<SkyLight>(skyLightEntity);
+    }
+
     void FrameExtraction::extractFramePacket(const Scene& scene, bool& warnedNoCamera, FramePacket& out) {
         extractInstances(scene, out);
         extractCameras(scene, warnedNoCamera, out);
@@ -94,5 +107,6 @@ namespace TechEngine {
         extractSun(scene, out);
         extractLights(scene, out.pointLights);
         extractLights(scene, out.spotLights);
+        extractSkyLight(scene, out);
     }
 }

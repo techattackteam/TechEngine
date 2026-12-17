@@ -1,3 +1,6 @@
+#include <TechEngine/base/math/Math.hpp>
+#include <TechEngine/base/stringid/StringId.hpp>
+#include <TechEngine/core/resources/AssetRef.hpp>
 #include <TechEngine/core/resources/ResourceHandle.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
@@ -13,6 +16,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 struct RegistryPosition {
@@ -89,6 +93,63 @@ struct RegistryAssignCounted {
 
     template<typename Archive>
     friend void visit(Archive& archive, RegistryAssignCounted& value) {
+        archive.field("health", value.health);
+    }
+};
+
+struct RegistryFlaggedAsset {};
+
+struct RegistryFlagged {
+    std::uint32_t health = 0;
+    TechEngine::Vec3 offset = TechEngine::Vec3(0.0f);
+    std::vector<std::uint32_t> samples;
+    std::int8_t int8 = 0;
+    std::uint8_t uint8 = 0;
+    std::int16_t int16 = 0;
+    std::uint16_t uint16 = 0;
+    std::int32_t int32 = 0;
+    std::int64_t int64 = 0;
+    std::uint64_t uint64 = 0;
+    float single = 0.0f;
+    double precise = 0.0;
+    std::string label;
+    TechEngine::StringId group;
+    TechEngine::Entity target;
+    TechEngine::AssetRef<RegistryFlaggedAsset> asset;
+    bool before = true;
+    bool chosen = true;
+    bool after = true;
+
+    template<typename Archive>
+    friend void visit(Archive& archive, RegistryFlagged& value) {
+        archive.field("health", value.health);
+        archive.field("offset", value.offset);
+        archive.field("samples", value.samples);
+        archive.field("int8", value.int8);
+        archive.field("uint8", value.uint8);
+        archive.field("int16", value.int16);
+        archive.field("uint16", value.uint16);
+        archive.field("int32", value.int32);
+        archive.field("int64", value.int64);
+        archive.field("uint64", value.uint64);
+        archive.field("single", value.single);
+        archive.field("precise", value.precise);
+        archive.field("label", value.label);
+        archive.field("group", value.group);
+        archive.field("target", value.target);
+        archive.field("asset", value.asset);
+        archive.field("before", value.before);
+        archive.field("chosen", value.chosen);
+        archive.field("after", value.after);
+    }
+};
+
+struct RegistryUnreachedFlag {
+    std::uint32_t health = 0;
+    bool hidden = true;
+
+    template<typename Archive>
+    friend void visit(Archive& archive, RegistryUnreachedFlag& value) {
         archive.field("health", value.health);
     }
 };
@@ -310,4 +371,41 @@ TEST_CASE("a component's edit walk writes through a copy and assigns it back onc
     CHECK(recorder.fields == expected);
     CHECK(component.health == 9);
     CHECK(component.assignments == 1);
+}
+
+TEST_CASE("a flagged registration records its flag's index in visit order, one per field walked before it", "[core][scene][flag]") {
+    TechEngine::ComponentRegistry registry;
+    const TechEngine::ComponentTypeRecord* record = registry.find(registry.registerComponent<RegistryFlagged, &RegistryFlagged::chosen>("TechEngine.Flagged"));
+    REQUIRE(record != nullptr);
+
+    RegistryFlagged component;
+    TechEngineTests::FieldRecorder recorder;
+    record->visitFields(recorder, &component);
+    std::uint32_t expected = 0;
+    while (expected < recorder.fields.size() && recorder.fields[expected].name != "chosen") {
+        expected++;
+    }
+    REQUIRE(expected < recorder.fields.size());
+
+    CHECK(record->flagField == expected);
+    CHECK(record->flagField == 17);
+    CHECK(record->setFlagOnly != nullptr);
+    CHECK(record->countFlagged != nullptr);
+}
+
+TEST_CASE("a component registered without a flag has no flag functions", "[core][scene][flag]") {
+    TechEngine::ComponentRegistry registry;
+    const TechEngine::ComponentTypeRecord* record = registry.find(registry.registerComponent<RegistryVisited>("TechEngine.Visited"));
+    REQUIRE(record != nullptr);
+
+    CHECK(record->setFlagOnly == nullptr);
+    CHECK(record->countFlagged == nullptr);
+    CHECK(record->flagField == 0);
+}
+
+TEST_CASE("a flag that its component's visit never reaches is refused at registration", "[core][scene][flag]") {
+    const TechEngineTests::FatalAssertGuard guard;
+    TechEngine::ComponentRegistry registry;
+
+    REQUIRE_THROWS_AS((registry.registerComponent<RegistryUnreachedFlag, &RegistryUnreachedFlag::hidden>("TechEngine.UnreachedFlag")), TechEngineTests::AssertFired);
 }

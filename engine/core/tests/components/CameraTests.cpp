@@ -1,5 +1,6 @@
 #include <TechEngine/core/components/Camera.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
+#include <TechEngine/core/scene/ComponentFlag.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
@@ -19,6 +20,7 @@
 #include <vector>
 
 using TechEngine::Camera;
+using TechEngine::ComponentFlag;
 using TechEngine::ComponentRegistry;
 using TechEngine::Entity;
 using TechEngine::FieldLabels;
@@ -33,7 +35,7 @@ static constexpr const char* NO_CAMERA_WARNING = "No entity has a Camera with ma
 
 static ComponentRegistry& registerCameraComponents(ComponentRegistry& registry) {
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<Camera>(Camera::tag);
+    registry.registerComponent<Camera, &Camera::main>(Camera::tag);
     return registry;
 }
 
@@ -196,7 +198,7 @@ static bool contains(const std::vector<Entity>& entities, const Entity entity) {
     return false;
 }
 
-TEST_CASE("setting a camera main turns main off on every other camera and lists each one", "[core][camera]") {
+TEST_CASE("setting a camera main turns main off on every other camera and lists each one", "[core][camera][flag]") {
     ComponentRegistry registry;
     Scene scene(registerCameraComponents(registry));
     const Entity first = scene.createEntity();
@@ -208,9 +210,11 @@ TEST_CASE("setting a camera main turns main off on every other camera and lists 
     addCamera(scene, off, false);
     addCamera(scene, target, false);
 
+    bool wasSet = true;
     std::vector<Entity> cleared;
-    CHECK(TechEngine::Camera::Camera::setMainCamera(scene, target, cleared));
+    CHECK(ComponentFlag::setOnly(scene, &Camera::main, target, wasSet, cleared));
 
+    CHECK_FALSE(wasSet);
     CHECK(scene.getComponent<Camera>(target).main);
     CHECK_FALSE(scene.getComponent<Camera>(first).main);
     CHECK_FALSE(scene.getComponent<Camera>(second).main);
@@ -218,10 +222,10 @@ TEST_CASE("setting a camera main turns main off on every other camera and lists 
     CHECK(cleared.size() == 2);
     CHECK(contains(cleared, first));
     CHECK(contains(cleared, second));
-    CHECK(TechEngine::Camera::countMainCameras(scene) == 1);
+    CHECK(ComponentFlag::count(scene, &Camera::main) == 1);
 }
 
-TEST_CASE("setting the camera that is already main changes nothing and clears nothing", "[core][camera]") {
+TEST_CASE("setting the camera that is already main changes nothing, clears nothing and reports it was set", "[core][camera][flag]") {
     ComponentRegistry registry;
     Scene scene(registerCameraComponents(registry));
     const Entity only = scene.createEntity();
@@ -229,23 +233,26 @@ TEST_CASE("setting the camera that is already main changes nothing and clears no
     addCamera(scene, only, true);
     addCamera(scene, off, false);
 
+    bool wasSet = false;
     std::vector<Entity> cleared;
-    CHECK(TechEngine::Camera::setMainCamera(scene, only, cleared));
+    CHECK(ComponentFlag::setOnly(scene, &Camera::main, only, wasSet, cleared));
+    CHECK(wasSet);
     CHECK(scene.getComponent<Camera>(only).main);
     CHECK_FALSE(scene.getComponent<Camera>(off).main);
     CHECK(cleared.empty());
 }
 
-TEST_CASE("setting main on an entity with no Camera is refused and changes nothing", "[core][camera]") {
+TEST_CASE("setting main on an entity with no Camera is refused and changes nothing", "[core][camera][flag]") {
     ComponentRegistry registry;
     Scene scene(registerCameraComponents(registry));
     const Entity camera = scene.createEntity();
     const Entity bare = scene.createEntity();
     addCamera(scene, camera, true);
 
+    bool wasSet = false;
     std::vector<Entity> cleared;
-    CHECK_FALSE(TechEngine::Camera::setMainCamera(scene, bare, cleared));
-    CHECK_FALSE(TechEngine::Camera::setMainCamera(scene, Entity{}, cleared));
+    CHECK_FALSE(ComponentFlag::setOnly(scene, &Camera::main, bare, wasSet, cleared));
+    CHECK_FALSE(ComponentFlag::setOnly(scene, &Camera::main, Entity{}, wasSet, cleared));
     CHECK(scene.getComponent<Camera>(camera).main);
     CHECK_FALSE(scene.hasComponent<Camera>(bare));
     CHECK(cleared.empty());
@@ -255,12 +262,12 @@ TEST_CASE("only cameras with main set are counted, and a scene without the Camer
     SECTION("cameras with and without main") {
         ComponentRegistry registry;
         Scene scene(registerCameraComponents(registry));
-        CHECK(TechEngine::Camera::countMainCameras(scene) == 0);
+        CHECK(ComponentFlag::count(scene, &Camera::main) == 0);
         addCamera(scene, scene.createEntity(), false);
-        CHECK(TechEngine::Camera::countMainCameras(scene) == 0);
+        CHECK(ComponentFlag::count(scene, &Camera::main) == 0);
         addCamera(scene, createChild(scene, scene.createEntity()), true);
         addCamera(scene, scene.createEntity(), true);
-        CHECK(TechEngine::Camera::countMainCameras(scene) == 2);
+        CHECK(ComponentFlag::count(scene, &Camera::main) == 2);
     }
 
     SECTION("a registry that never registered Camera") {
@@ -268,7 +275,7 @@ TEST_CASE("only cameras with main set are counted, and a scene without the Camer
         TechEngineTests::registerBuiltInSceneComponents(registry);
         Scene scene(registry);
         scene.createEntity();
-        CHECK(TechEngine::Camera::countMainCameras(scene) == 0);
+        CHECK(ComponentFlag::count(scene, &Camera::main) == 0);
     }
 }
 
@@ -294,7 +301,7 @@ TEST_CASE("a loaded scene with two main cameras warns once, keeps both, and the 
     const std::error_code readError = asset.read(bytes, loaded);
     REQUIRE(!readError);
     CHECK(logs.getMessages().size() == 1);
-    CHECK(TechEngine::Camera::countMainCameras(loaded) == 2);
+    CHECK(ComponentFlag::count(loaded, &Camera::main) == 2);
 
     const std::vector<Entity> roots = loaded.getRoots();
     REQUIRE(roots.size() == 2);

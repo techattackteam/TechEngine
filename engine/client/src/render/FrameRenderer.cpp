@@ -52,10 +52,21 @@ namespace TechEngine {
         std::uint32_t appliesTonemap = 0;
     };
 
+    struct SkyPassUniforms {
+        // 1. block --- 64 bytes ---
+        Mat4 inverseViewProjection = Mat4(1.0f);
+        // 2. block --- 16 bytes ---
+        std::uint64_t image = 0;
+        float scale = 0.0f;
+        std::uint32_t padding = 0;
+    };
+
     // The engine's forward shaders declare these bindings by number, in engine/assets/client/shaders/ForwardCommon.glsl.
     static constexpr std::uint32_t FRAME_UNIFORM_BINDING = 0;
     // Declared by number in engine/assets/client/shaders/Final.frag.glsl.
     static constexpr std::uint32_t FINAL_UNIFORM_BINDING = 1;
+    // Declared by number in engine/assets/client/shaders/Sky.frag.glsl.
+    static constexpr std::uint32_t SKY_UNIFORM_BINDING = 2;
     static constexpr std::uint32_t MATERIAL_STORAGE_BINDING = 0;
     static constexpr std::uint32_t INSTANCE_WORLD_STORAGE_BINDING = 1;
     static constexpr std::uint32_t DRAW_INSTANCE_STORAGE_BINDING = 2;
@@ -88,7 +99,7 @@ namespace TechEngine {
     // Two triangles, whose corners Grid.vert.glsl makes from gl_VertexID.
     static constexpr std::uint32_t GRID_VERTEX_COUNT = 6;
 
-    // One triangle that covers the target, whose corners Final.vert.glsl and Dfg.vert.glsl make from gl_VertexID.
+    // One triangle that covers the target, whose corners Final.vert.glsl, Dfg.vert.glsl and Sky.vert.glsl make from gl_VertexID.
     static constexpr std::uint32_t FULLSCREEN_VERTEX_COUNT = 3;
 
     static constexpr int DFG_TABLE_SIZE = 128;
@@ -137,6 +148,10 @@ namespace TechEngine {
                 buildPassProgram(dfgShader->vertexShaderSource, dfgShader->fragmentShaderSource, describeFullscreenPipeline(), "DFG", m_dfgProgram, m_dfgPipeline);
                 renderDfgTable();
             }
+            const GpuCopy* skyShader = copies.findCopy(settingsCopy->skyShader);
+            if (skyShader != nullptr) {
+                buildPassProgram(skyShader->vertexShaderSource, skyShader->fragmentShaderSource, describeFullscreenPipeline(), "sky", m_skyProgram, m_skyPipeline);
+            }
             const GpuCopy* forwardShader = copies.findCopy(settingsCopy->forwardShader);
             if (forwardShader == nullptr) {
                 return;
@@ -167,15 +182,64 @@ namespace TechEngine {
         if (m_device == nullptr || view.target == nullptr || view.extent.width == 0 || view.extent.height == 0) {
             return;
         }
-        drawForward(frame, copies, view);
+        const bool drewSky = drawSky(frame, copies, view);
+        drawForward(frame, copies, view, drewSky);
         drawFinal(frame, view);
     }
 
-    void FrameRenderer::drawForward(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view) {
+    bool FrameRenderer::drawSky(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view) {
+        TE_PROFILER_GPU_SITE(skyZone, "Sky");
+        const GpuCopy* image = findSkyImage(frame, copies, view);
+        if (image == nullptr) {
+            return false;
+        }
+
+        SkyPassUniforms uniforms;
+        const float aspect = static_cast<float>(view.extent.width) / static_cast<float>(view.extent.height);
+        Mat4 viewRotation = glm::inverse(view.camera->world);
+        viewRotation[3] = Vec4(0.0f, 0.0f, 0.0f, 1.0f);
+        uniforms.inverseViewProjection = glm::inverse(view.camera->settings.getProjection(aspect) * viewRotation);
+        uniforms.image = m_device->getBindlessHandle(image->texture);
+        uniforms.scale = frame.packet->skyLight.intensity * getExposure(view.camera->settings.exposure);
+
+        const std::error_code writeError = writeStream(m_skyUniforms, std::as_bytes(std::span{&uniforms, 1}));
+        if (writeError) {
+            TE_LOGGER_ERROR("The sky pass skipped a view because its uniforms were not written: {0}", writeError.message());
+            return false;
+        }
+
+        RenderPassDescription pass{view.target->hdrTarget, view.extent, LoadAction::DontCare, frame.clearColor, StoreAction::Store, LoadAction::DontCare, 1.0F};
+        pass.debugName = "Sky";
+        pass.gpuZone = &skyZone;
+        m_device->beginRenderPass(pass);
+        m_device->bindUniformBuffer(SKY_UNIFORM_BINDING, m_skyUniforms.buffer, 0, sizeof(SkyPassUniforms));
+        m_device->bindPipeline(m_skyPipeline);
+        m_device->draw(FULLSCREEN_VERTEX_COUNT, 0);
+        m_device->endRenderPass();
+        return true;
+    }
+
+    const GpuCopy* FrameRenderer::findSkyImage(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view) const {
+        if (view.viewMode != ViewMode::Lit || view.camera == nullptr || frame.packet == nullptr || !m_skyPipeline.valid()) {
+            return nullptr;
+        }
+        const FramePacket& packet = *frame.packet;
+        if (!packet.hasSkyLight || !packet.skyLight.drawAsBackground) {
+            return nullptr;
+        }
+        const GpuCopy* image = copies.findCopy(packet.skyLight.image.handle.slot());
+        if (image == nullptr || !image->texture.valid()) {
+            return nullptr;
+        }
+        return image;
+    }
+
+    void FrameRenderer::drawForward(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view, const bool keepsColor) {
         TE_PROFILER_GPU_SITE(viewZone, "View");
         TE_PROFILER_GPU_SITE(windowZone, "Window");
         const bool isWindow = !view.target->displayTarget.valid();
-        RenderPassDescription pass{view.target->hdrTarget, view.extent, LoadAction::Clear, frame.clearColor, StoreAction::Store, LoadAction::Clear, 1.0F};
+        const LoadAction colorLoad = keepsColor ? LoadAction::Load : LoadAction::Clear;
+        RenderPassDescription pass{view.target->hdrTarget, view.extent, colorLoad, frame.clearColor, StoreAction::Store, LoadAction::Clear, 1.0F};
         pass.debugName = isWindow ? "Window" : "View";
         pass.gpuZone = isWindow ? &windowZone : &viewZone;
         m_device->beginRenderPass(pass);
@@ -265,6 +329,7 @@ namespace TechEngine {
         if (m_device == nullptr) {
             return;
         }
+        destroyStream(m_skyUniforms);
         destroyStream(m_finalUniforms);
         destroyStream(m_shapeStream);
         destroyStream(m_lightStream);
@@ -280,6 +345,7 @@ namespace TechEngine {
             m_device->destroyTexture(m_dfgTable);
             m_dfgTable = {};
         }
+        destroyPassProgram(m_skyProgram, m_skyPipeline);
         destroyPassProgram(m_dfgProgram, m_dfgPipeline);
         destroyPassProgram(m_finalProgram, m_finalPipeline);
         destroyPassProgram(m_gridProgram, m_gridPipeline);

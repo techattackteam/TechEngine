@@ -21,6 +21,7 @@ namespace TechEngine {
         writer.write(gridShader);
         writer.write(finalShader);
         writer.write(dfgShader);
+        writer.write(skyShader);
         writer.write(static_cast<std::uint8_t>(tonemap));
     }
 
@@ -41,6 +42,7 @@ namespace TechEngine {
         AssetRef<Shader> readGridShader;
         AssetRef<Shader> readFinalShader;
         AssetRef<Shader> readDfgShader;
+        AssetRef<Shader> readSkyShader;
         std::uint8_t readTonemap = 0;
         reader.read(readId);
         reader.read(readForwardShader);
@@ -48,6 +50,7 @@ namespace TechEngine {
         reader.read(readGridShader);
         reader.read(readFinalShader);
         reader.read(readDfgShader);
+        reader.read(readSkyShader);
         reader.read(readTonemap);
 
         if (!reader.ok()) {
@@ -64,6 +67,7 @@ namespace TechEngine {
         gridShader = readGridShader;
         finalShader = readFinalShader;
         dfgShader = readDfgShader;
+        skyShader = readSkyShader;
         tonemap = static_cast<Tonemap>(readTonemap);
         return {};
     }
@@ -90,6 +94,9 @@ namespace TechEngine {
         }
         if (settings->dfgShader.id != ResourceId{}) {
             dependencies.push_back(settings->dfgShader.id);
+        }
+        if (settings->skyShader.id != ResourceId{}) {
+            dependencies.push_back(settings->skyShader.id);
         }
         return {};
     }

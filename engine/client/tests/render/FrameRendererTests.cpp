@@ -125,6 +125,7 @@ static constexpr ResourceSlotId SHAPE_SHADER_SLOT{22, 0};
 static constexpr ResourceSlotId GRID_SHADER_SLOT{23, 0};
 static constexpr ResourceSlotId FINAL_SHADER_SLOT{24, 0};
 static constexpr ResourceSlotId DFG_SHADER_SLOT{25, 0};
+static constexpr ResourceSlotId SKY_SHADER_SLOT{26, 0};
 static constexpr ResourceId SETTINGS_ID{0x6101};
 
 static constexpr const char* FORWARD_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Forward.teshader";
@@ -132,6 +133,7 @@ static constexpr const char* SHAPE_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/
 static constexpr const char* GRID_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Grid.teshader";
 static constexpr const char* FINAL_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Final.teshader";
 static constexpr const char* DFG_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Dfg.teshader";
+static constexpr const char* SKY_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Sky.teshader";
 
 static constexpr std::uint64_t VIEW_TOKEN = TechEngine::VIEW_TEXTURE_TOKEN_BIT | 1;
 static constexpr std::uint64_t SECOND_VIEW_TOKEN = TechEngine::VIEW_TEXTURE_TOKEN_BIT | 2;
@@ -228,6 +230,7 @@ struct RendererShaders {
     Shader grid;
     Shader finalPass;
     Shader dfg;
+    Shader sky;
     RendererSettings settings;
 };
 
@@ -237,17 +240,19 @@ static bool readRendererShaders(RendererShaders& out) {
     const bool gridRead = readEngineShader(GRID_SHADER_PATH, out.grid);
     const bool finalRead = readEngineShader(FINAL_SHADER_PATH, out.finalPass);
     const bool dfgRead = readEngineShader(DFG_SHADER_PATH, out.dfg);
+    const bool skyRead = readEngineShader(SKY_SHADER_PATH, out.sky);
     out.settings.id = SETTINGS_ID;
     out.settings.forwardShader = TechEngine::AssetRef<Shader>{out.forward.id, {}};
     out.settings.shapeShader = TechEngine::AssetRef<Shader>{out.shape.id, {}};
     out.settings.gridShader = TechEngine::AssetRef<Shader>{out.grid.id, {}};
     out.settings.finalShader = TechEngine::AssetRef<Shader>{out.finalPass.id, {}};
     out.settings.dfgShader = TechEngine::AssetRef<Shader>{out.dfg.id, {}};
-    return forwardRead && shapeRead && gridRead && finalRead && dfgRead;
+    out.settings.skyShader = TechEngine::AssetRef<Shader>{out.sky.id, {}};
+    return forwardRead && shapeRead && gridRead && finalRead && dfgRead && skyRead;
 }
 
 static ResourceUploadRecord settingsUpload(const RendererShaders& shaders, const std::uint64_t token) {
-    return uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &shaders.settings, token, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT, DFG_SHADER_SLOT});
+    return uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &shaders.settings, token, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT, DFG_SHADER_SLOT, SKY_SHADER_SLOT});
 }
 
 static ResourceUploadRecord shaderUpload(const ResourceSlotId slot, const Shader& shader, const std::uint64_t token) {
@@ -331,7 +336,7 @@ static ForwardRun runForward(const char* title, Body&& body, const bool uploadSh
     ForwardRun run;
     RendererShaders shaders;
     run.shadersRead = !uploadShaders || readRendererShaders(shaders);
-    INFO("The engine's shaders are read from " << FORWARD_SHADER_PATH << ", " << SHAPE_SHADER_PATH << ", " << GRID_SHADER_PATH << ", " << FINAL_SHADER_PATH << " and " << DFG_SHADER_PATH);
+    INFO("The engine's shaders are read from " << FORWARD_SHADER_PATH << ", " << SHAPE_SHADER_PATH << ", " << GRID_SHADER_PATH << ", " << FINAL_SHADER_PATH << ", " << DFG_SHADER_PATH << " and " << SKY_SHADER_PATH);
     REQUIRE(run.shadersRead);
     REQUIRE(window.open(320, 240, title) == std::error_code{});
     run.loaded = runOnContext(window, [&] {
@@ -354,6 +359,7 @@ static ForwardRun runForward(const char* title, Body&& body, const bool uploadSh
                     shaderUpload(GRID_SHADER_SLOT, shaders.grid, FIRST_SHADER_TOKEN + 3),
                     shaderUpload(FINAL_SHADER_SLOT, shaders.finalPass, FIRST_SHADER_TOKEN + 4),
                     shaderUpload(DFG_SHADER_SLOT, shaders.dfg, FIRST_SHADER_TOKEN + 5),
+                    shaderUpload(SKY_SHADER_SLOT, shaders.sky, FIRST_SHADER_TOKEN + 6),
                 };
                 std::vector<TechEngine::FinishedUpload> finished;
                 copies.apply(records, FIRST_FRAME, finished);
@@ -1708,7 +1714,9 @@ TEST_CASE("the final pass writes a Lit view through the settings' tonemap or the
             device.readTexture(color, 0, 0, unlit);
 
             copies.apply(
-                std::vector<ResourceUploadRecord>{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &changed.settings, 4, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT, DFG_SHADER_SLOT})}, FIRST_FRAME + 1, finished);
+                std::vector<ResourceUploadRecord>{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &changed.settings, 4, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT, DFG_SHADER_SLOT, SKY_SHADER_SLOT})},
+                FIRST_FRAME + 1,
+                finished);
             renderer.prepare(view, copies);
             drawLit(false, TechEngine::Tonemap::Reinhard, fromChangedSettings);
         },
@@ -1726,6 +1734,84 @@ TEST_CASE("the final pass writes a Lit view through the settings' tonemap or the
     CHECK(showsColor(unlit, HDR_COLOR));
     const bool changedSettingsTonemapIsAces = fromChangedSettings == aces;
     CHECK(changedSettingsTonemapIsAces);
+}
+
+static constexpr ResourceSlotId SKY_IMAGE_SLOT{60, 0};
+static constexpr ResourceId SKY_IMAGE_ID{0x6201};
+
+// RGB9E5 at the shared exponent 16, where a mantissa of 256 is 1.0.
+static Texture solidSkyTexture(const std::uint32_t red, const std::uint32_t green, const std::uint32_t blue) {
+    constexpr std::uint32_t EXPONENT = 16;
+    const std::uint32_t packed = red | (green << 9) | (blue << 18) | (EXPONENT << 27);
+    Texture texture;
+    texture.id = SKY_IMAGE_ID;
+    texture.format = TextureFormat::Rgb9E5;
+    texture.width = 1;
+    texture.height = 1;
+    texture.sampler = TechEngine::TextureSampler{TechEngine::TextureWrap::Repeat, TechEngine::TextureWrap::Clamp, TechEngine::TextureFilter::Linear};
+    std::vector<std::byte> level(4);
+    for (std::size_t i = 0; i < level.size(); i++) {
+        level[i] = static_cast<std::byte>((packed >> (8 * i)) & 0xFF);
+    }
+    texture.mips.push_back(std::move(level));
+    return texture;
+}
+
+TEST_CASE("a Lit view draws its sky light's image behind the scene, scaled by the intensity and the exposure, and any other view keeps the clear colour", "[client][render][window][gpu][sky]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    const Texture sky = solidSkyTexture(128, 64, 256);
+    Image drawn{};
+    Image unlit{};
+    Image noCamera{};
+    Image noBackground{};
+    Image noImage{};
+    Image noSkyLight{};
+    const ForwardRun run = runForward("Sky test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SKY_IMAGE_SLOT, TechEngine::TEXTURE_TYPE_TAG, SKY_IMAGE_ID, &sky, 1)}, FIRST_FRAME, finished);
+
+        FramePacket packet;
+        FrameView view;
+        fillGridFrame(packet, view);
+        const ResourceHandle<Texture> image{SKY_IMAGE_SLOT.index, SKY_IMAGE_SLOT.generation};
+        packet.hasSkyLight = true;
+        // 1.2 cancels the exposure at EV100 0, so the image reaches the final pass unscaled.
+        packet.skyLight.intensity = 1.2f;
+        packet.skyLight.image = TechEngine::AssetRef<Texture>{SKY_IMAGE_ID, image};
+        const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
+        const auto drawView = [&](const TechEngine::PacketCamera* camera, const TechEngine::ViewMode mode, Image& out) {
+            renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = camera, .viewMode = mode, .overridesTonemap = true, .tonemap = TechEngine::Tonemap::None});
+            device.readTexture(color, 0, 0, out);
+        };
+
+        renderer.prepare(view, copies);
+        drawView(&view.camera, TechEngine::ViewMode::Lit, drawn);
+        drawView(&view.camera, TechEngine::ViewMode::Unlit, unlit);
+        drawView(nullptr, TechEngine::ViewMode::Lit, noCamera);
+        packet.skyLight.drawAsBackground = false;
+        drawView(&view.camera, TechEngine::ViewMode::Lit, noBackground);
+        packet.skyLight.drawAsBackground = true;
+        packet.skyLight.image.handle = ResourceHandle<Texture>{SKY_IMAGE_SLOT.index + 1, SKY_IMAGE_SLOT.generation};
+        drawView(&view.camera, TechEngine::ViewMode::Lit, noImage);
+        packet.skyLight.image.handle = image;
+        packet.hasSkyLight = false;
+        drawView(&view.camera, TechEngine::ViewMode::Lit, noSkyLight);
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    CHECK(showsColor(drawn, LinearColor{0.5f, 0.25f, 1.0f}));
+    CHECK(pixelAt(drawn, 0, 0) == pixelAt(drawn, IMAGE_SIZE / 2, IMAGE_SIZE / 2));
+    CHECK(pixelAt(drawn, IMAGE_SIZE - 1, IMAGE_SIZE - 1) == pixelAt(drawn, IMAGE_SIZE / 2, IMAGE_SIZE / 2));
+    const LinearColor clear{RED_CLEAR[0], RED_CLEAR[1], RED_CLEAR[2]};
+    CHECK(showsColor(unlit, clear));
+    CHECK(showsColor(noCamera, clear));
+    CHECK(showsColor(noBackground, clear));
+    CHECK(showsColor(noImage, clear));
+    CHECK(showsColor(noSkyLight, clear));
 }
 
 static bool showsData(const Image& image, const LinearColor& expected) {

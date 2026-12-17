@@ -312,6 +312,22 @@ TEST_CASE("a .hdr that is not a Radiance file is refused and writes nothing", "[
     CHECK_FALSE(fixture.exists("assets/client/Empty.tetexture"));
 }
 
+TEST_CASE("a .hdr cut short after its header is refused and writes no black sky", "[editor][assets][image][d11][os]") {
+    SkyImportFixture fixture{"imageImportCutShort"};
+    const std::string flat = TechEngineTests::gradientRadianceFile(8, 4);
+    const std::string encoded = TechEngineTests::rleGradientRadianceFile(8, 4);
+    fixture.scratch.writeFile("assets/client/Sky.hdr", flat.substr(0, TechEngineTests::radiancePixelOffset(flat)));
+    fixture.scratch.writeFile("assets/client/Encoded.hdr", encoded.substr(0, encoded.size() / 2));
+    SkyImportResult result;
+
+    CHECK(fixture.importSky(SKY_SOURCE, result) == ProjectError::ImageUnreadable);
+    CHECK(fixture.importSky("project://assets/client/Encoded.hdr", result) == ProjectError::ImageUnreadable);
+
+    CHECK_FALSE(fixture.exists("assets/client/Sky.tetexture"));
+    CHECK_FALSE(fixture.exists("assets/client/Encoded.tetexture"));
+    CHECK(result.records.empty());
+}
+
 TEST_CASE("a source outside a side folder of the assets folder is refused", "[editor][assets][image][os]") {
     SkyImportFixture fixture{"imageImportOutsideAssets"};
     fixture.scratch.writeFile("Sky.hdr", TechEngineTests::gradientRadianceFile(8, 4));

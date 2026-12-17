@@ -1,5 +1,4 @@
 #include <TechEngine/base/diagnostics/Log.hpp>
-#include <TechEngine/core/components/Camera.hpp>
 #include <TechEngine/core/components/MeshRenderer.hpp>
 #include <TechEngine/core/components/Name.hpp>
 #include <TechEngine/core/components/Transform.hpp>
@@ -31,8 +30,6 @@
 namespace TechEngine {
     // rotation.w's position in Transform's visit, so reordering that visit moves it.
     static constexpr std::uint32_t TRANSFORM_ROTATION_W_FIELD = 3;
-    // main's position in Camera's visit, so reordering that visit moves it.
-    static constexpr std::uint32_t CAMERA_MAIN_FIELD = 4;
 
     struct WorldAxisTarget {
         Entity entity;
@@ -68,8 +65,8 @@ namespace TechEngine {
             return;
         }
 
-        if (m_component == componentTypeId<Camera>() && m_field == CAMERA_MAIN_FIELD && m_value == FieldValue{true}) {
-            applyMainCamera(scene);
+        if (record->setFlagOnly != nullptr && m_field == record->flagField && m_value == FieldValue{true}) {
+            applyFlagOnly(scene, *record);
             return;
         }
 
@@ -110,49 +107,44 @@ namespace TechEngine {
         }
     }
 
-    void SetFieldCommand::applyMainCamera(Scene& scene) {
+    void SetFieldCommand::applyFlagOnly(Scene& scene, const ComponentTypeRecord& record) {
         if (m_entities.size() != 1) {
-            TE_LOGGER_WARN("Cannot set main camera: exactly one entity must be selected");
+            TE_LOGGER_WARN("Cannot set the flag of {0}: exactly one entity must be selected", record.tag);
             return;
         }
 
-        const Entity camera = m_entities[0];
-        if (!camera.valid()) {
+        const Entity target = m_entities[0];
+        if (!target.valid()) {
             TE_LOGGER_WARN("SetFieldCommand applied with an invalid entity");
             return;
         }
-        if (!scene.contains(camera) || !scene.hasComponent<Camera>(camera)) {
-            TE_LOGGER_WARN("SetFieldCommand applied to entity {0} without component {1}", camera, componentTypeId<Camera>().stringId());
-            return;
-        }
 
-        const Camera& initial = scene.getComponent<Camera>(camera);
-        const bool targetWasMain = initial.main;
+        bool targetWasSet = false;
         std::vector<Entity> cleared;
-        if (!Camera::setMainCamera(scene, camera, cleared)) {
-            TE_LOGGER_WARN("SetFieldCommand: camera {0} could not be set as main", camera);
+        if (!record.setFlagOnly(scene, target, targetWasSet, cleared)) {
+            TE_LOGGER_WARN("SetFieldCommand applied to entity {0} without component {1}", target, m_component.stringId());
             return;
         }
 
-        if (!targetWasMain) {
-            recordMainEdit(camera, false);
+        if (!targetWasSet) {
+            recordFlagEdit(target, record, false);
         }
 
         for (const Entity entity: cleared) {
-            recordMainEdit(entity, true);
+            recordFlagEdit(entity, record, true);
         }
 
-        if (!targetWasMain || !cleared.empty()) {
+        if (!targetWasSet || !cleared.empty()) {
             m_session->recordSceneChange();
         }
     }
 
-    void SetFieldCommand::recordMainEdit(const Entity camera, const bool oldMain) {
+    void SetFieldCommand::recordFlagEdit(const Entity entity, const ComponentTypeRecord& record, const bool oldValue) {
         FieldEditRecord edit;
-        edit.entity = camera;
-        edit.component = componentTypeId<Camera>();
-        edit.field = CAMERA_MAIN_FIELD;
-        edit.oldValue = FieldValue{oldMain};
+        edit.entity = entity;
+        edit.component = record.id;
+        edit.field = record.flagField;
+        edit.oldValue = FieldValue{oldValue};
         m_session->record(std::move(edit));
     }
 
@@ -436,7 +428,7 @@ namespace TechEngine {
         return depth;
     }
 
-    AddComponentCommand::AddComponentCommand(EditSession& session, std::vector<Entity> entities, const ComponentTypeId component) : m_session(&session), m_entities(std::move(entities)), m_component(component) {
+    AddComponentCommand::AddComponentCommand(EditSession& session, const ComponentRegistry& registry, std::vector<Entity> entities, const ComponentTypeId component) : m_session(&session), m_registry(&registry), m_entities(std::move(entities)), m_component(component) {
     }
 
     void AddComponentCommand::apply(Scene& scene) {
@@ -456,10 +448,7 @@ namespace TechEngine {
                     TE_LOGGER_WARN("AddComponentCommand: Failed to add component {0} to entity {1}", m_component.stringId(), entity);
                     continue;
                 }
-                // The count includes this camera, which is main by default.
-                if (m_component == componentTypeId<Camera>() && Camera::countMainCameras(scene) > 1) {
-                    scene.getComponent<Camera>(entity).main = false;
-                }
+                clearFlagIfTaken(scene, entity);
 
                 ComponentAddedRecord record;
                 record.entity = entity;
@@ -468,6 +457,16 @@ namespace TechEngine {
                 m_session->recordSceneChange();
             }
         }
+    }
+
+    void AddComponentCommand::clearFlagIfTaken(Scene& scene, const Entity entity) const {
+        const ComponentTypeRecord* record = m_registry->find(m_component);
+        if (record == nullptr || record->countFlagged == nullptr || record->countFlagged(scene) <= 1) {
+            return;
+        }
+        const FieldValue cleared{false};
+        FieldSetter setter(record->flagField, cleared);
+        record->editFields(setter, scene.componentRaw(entity, m_component));
     }
 
     RemoveComponentCommand::RemoveComponentCommand(EditSession& session, const ComponentRegistry& registry, std::vector<Entity> entities, const ComponentTypeId component) : m_session(&session), m_registry(&registry), m_entities(std::move(entities)), m_component(component) {

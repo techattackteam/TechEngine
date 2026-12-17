@@ -5,6 +5,7 @@
 #include <TechEngine/core/components/Camera.hpp>
 #include <TechEngine/core/components/light/DirectionalLight.hpp>
 #include <TechEngine/core/components/light/PointLight.hpp>
+#include <TechEngine/core/components/light/SkyLight.hpp>
 #include <TechEngine/core/components/light/SpotLight.hpp>
 #include <TechEngine/core/resources/ResourceHandle.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
@@ -61,6 +62,9 @@ namespace TechEngine {
         std::vector<PacketLight<DirectionalLight>> directionalLights;
         std::vector<PacketLight<PointLight>> pointLights;
         std::vector<PacketLight<SpotLight>> spotLights;
+        bool hasSkyLight = false;
+        // Read only when hasSkyLight is set.
+        SkyLight skyLight;
         std::vector<PacketInstance> instances;
         std::vector<ResourceHandle<Material>> materials;
     };

@@ -258,7 +258,7 @@ TEST_CASE("set field, add and remove refuse a type the registry does not know, a
     }
 
     SECTION("add") {
-        AddComponentCommand command{edit.session, {entity}, unknown};
+        AddComponentCommand command{edit.session, edit.getRegistry(), {entity}, unknown};
         command.apply(edit.scene);
     }
 
@@ -355,7 +355,7 @@ TEST_CASE("add component gives the entity a default one, publishes it and record
     edit.selectOnly(entity);
     const EditorSnapshot before = edit.snapshot();
 
-    AddComponentCommand command{edit.session, {entity}, sampleType()};
+    AddComponentCommand command{edit.session, edit.getRegistry(), {entity}, sampleType()};
     command.apply(edit.scene);
 
     REQUIRE(edit.scene.hasComponent<InspectedSample>(entity));
@@ -380,17 +380,17 @@ TEST_CASE("add component refuses a built-in, a type the entity holds and a dead 
     const EditorSnapshot before = edit.snapshot();
 
     SECTION("Transform") {
-        AddComponentCommand command{edit.session, {entity}, transformType()};
+        AddComponentCommand command{edit.session, edit.getRegistry(), {entity}, transformType()};
         command.apply(edit.scene);
     }
 
     SECTION("Name") {
-        AddComponentCommand command{edit.session, {entity}, TechEngine::componentTypeId<TechEngine::Name>()};
+        AddComponentCommand command{edit.session, edit.getRegistry(), {entity}, TechEngine::componentTypeId<TechEngine::Name>()};
         command.apply(edit.scene);
     }
 
     SECTION("a type the entity already holds") {
-        AddComponentCommand command{edit.session, {entity}, sampleType()};
+        AddComponentCommand command{edit.session, edit.getRegistry(), {entity}, sampleType()};
         command.apply(edit.scene);
 
         CHECK(edit.scene.getComponent<InspectedSample>(entity).count == 11);
@@ -400,7 +400,7 @@ TEST_CASE("add component refuses a built-in, a type the entity holds and a dead 
         const Entity dead = edit.createNamed("Dead");
         REQUIRE(edit.scene.destroyEntity(dead));
 
-        AddComponentCommand command{edit.session, {dead}, sampleType()};
+        AddComponentCommand command{edit.session, edit.getRegistry(), {dead}, sampleType()};
         command.apply(edit.scene);
     }
 
@@ -543,7 +543,7 @@ TEST_CASE("an add over a mixed selection adds only where the type is missing", "
     edit.scene.getComponent<InspectedSample>(holds).count = 11;
     const EditorSnapshot before = edit.snapshot();
 
-    AddComponentCommand command{edit.session, {holds, first, second}, sampleType()};
+    AddComponentCommand command{edit.session, edit.getRegistry(), {holds, first, second}, sampleType()};
     command.apply(edit.scene);
 
     CHECK(edit.scene.getComponent<InspectedSample>(holds).count == 11);

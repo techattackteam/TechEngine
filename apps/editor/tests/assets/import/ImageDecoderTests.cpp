@@ -81,6 +81,123 @@ TEST_CASE("a file cut inside its header is refused", "[editor][assets][decoder]"
     CHECK(ImageDecoder::decodeFloat(asBytes(cut), image) == ProjectError::ImageUnreadable);
 }
 
+TEST_CASE("a run-length Radiance file decodes to the same pixels as the flat file of the same image", "[editor][assets][decoder][d11]") {
+    FloatImage flat;
+    FloatImage encoded;
+    REQUIRE(ImageDecoder::decodeFloat(asBytes(TechEngineTests::gradientRadianceFile(9, 3)), flat) == std::error_code{});
+    REQUIRE(ImageDecoder::decodeFloat(asBytes(TechEngineTests::rleGradientRadianceFile(9, 3)), encoded) == std::error_code{});
+
+    CHECK(encoded.width == 9);
+    CHECK(encoded.height == 3);
+    CHECK(encoded.pixels == flat.pixels);
+}
+
+TEST_CASE("a flat Radiance file cut short after its header is refused and leaves the output as it was", "[editor][assets][decoder][d11]") {
+    const std::string whole = TechEngineTests::gradientRadianceFile(5, 3);
+    const std::size_t pixels = TechEngineTests::radiancePixelOffset(whole);
+    std::string cut;
+
+    SECTION("no pixel at all") {
+        cut = whole.substr(0, pixels);
+    }
+
+    SECTION("half the pixels") {
+        cut = whole.substr(0, pixels + (whole.size() - pixels) / 2);
+    }
+
+    SECTION("one byte short of the last pixel") {
+        cut = whole.substr(0, whole.size() - 1);
+    }
+
+    FloatImage floatImage;
+    floatImage.width = 7;
+    ByteImage byteImage;
+    byteImage.width = 7;
+    CHECK(ImageDecoder::decodeFloat(asBytes(cut), floatImage) == ProjectError::ImageUnreadable);
+    CHECK(ImageDecoder::decodeBytes(asBytes(cut), byteImage) == ProjectError::ImageUnreadable);
+    CHECK(floatImage.width == 7);
+    CHECK(floatImage.pixels.empty());
+    CHECK(byteImage.width == 7);
+}
+
+TEST_CASE("a run-length Radiance file cut short is refused, wherever the cut falls", "[editor][assets][decoder][d11]") {
+    const std::uint32_t width = 9;
+    const std::string whole = TechEngineTests::rleGradientRadianceFile(width, 3);
+    const std::size_t pixels = TechEngineTests::radiancePixelOffset(whole);
+    const std::size_t scanline = 4 + 4 * (1 + width);
+    REQUIRE(whole.size() == pixels + 3 * scanline);
+    std::string cut;
+
+    SECTION("at the end of the first scanline, which stb_image would read on as flat black pixels") {
+        cut = whole.substr(0, pixels + scanline);
+    }
+
+    SECTION("inside the last literal of the first scanline") {
+        cut = whole.substr(0, pixels + scanline - 3);
+    }
+
+    SECTION("right after the first scanline's opening") {
+        cut = whole.substr(0, pixels + 4);
+    }
+
+    SECTION("inside the second scanline's opening") {
+        cut = whole.substr(0, pixels + scanline + 2);
+    }
+
+    SECTION("inside the first channel of the last scanline") {
+        cut = whole.substr(0, pixels + 2 * scanline + 4 + 5);
+    }
+
+    SECTION("one byte short of the end") {
+        cut = whole.substr(0, whole.size() - 1);
+    }
+
+    FloatImage image;
+    CHECK(ImageDecoder::decodeFloat(asBytes(cut), image) == ProjectError::ImageUnreadable);
+    CHECK(image.pixels.empty());
+}
+
+TEST_CASE("a Radiance file cut inside its resolution line, before the line ends, is refused", "[editor][assets][decoder][d11]") {
+    const std::string whole = TechEngineTests::gradientRadianceFile(5, 3);
+    const std::string cut = whole.substr(0, TechEngineTests::radiancePixelOffset(whole) - 1);
+
+    FloatImage image;
+    CHECK(ImageDecoder::decodeFloat(asBytes(cut), image) == ProjectError::ImageUnreadable);
+    CHECK(image.pixels.empty());
+}
+
+TEST_CASE("a run-length scanline that names another width, counts zero pixels or runs past its width is refused", "[editor][assets][decoder][d11]") {
+    std::string file = TechEngineTests::rleGradientRadianceFile(9, 2);
+    const std::size_t pixels = TechEngineTests::radiancePixelOffset(file);
+
+    SECTION("an opening that names a width of 10") {
+        file[pixels + 3] = static_cast<char>(10);
+    }
+
+    SECTION("a literal of zero pixels") {
+        file[pixels + 4] = static_cast<char>(0);
+    }
+
+    SECTION("a run of 10 pixels in a scanline 9 wide") {
+        file[pixels + 4] = static_cast<char>(128 + 10);
+    }
+
+    FloatImage image;
+    CHECK(ImageDecoder::decodeFloat(asBytes(file), image) == ProjectError::ImageUnreadable);
+    CHECK(image.pixels.empty());
+}
+
+TEST_CASE("a Radiance file with bytes after its last pixel still decodes", "[editor][assets][decoder][d11]") {
+    std::string flat = TechEngineTests::gradientRadianceFile(5, 3);
+    flat += "trailing";
+    std::string encoded = TechEngineTests::rleGradientRadianceFile(9, 2);
+    encoded += "trailing";
+
+    FloatImage image;
+    CHECK(ImageDecoder::decodeFloat(asBytes(flat), image) == std::error_code{});
+    CHECK(ImageDecoder::decodeFloat(asBytes(encoded), image) == std::error_code{});
+}
+
 TEST_CASE("a side longer than the editor's limit is refused by both decoders, and one at the limit decodes", "[editor][assets][decoder]") {
     const std::uint32_t limit = ImageDecoder::MAX_IMAGE_SIDE;
     const TechEngineTests::RgbePixel grey{128, 128, 128, 128};

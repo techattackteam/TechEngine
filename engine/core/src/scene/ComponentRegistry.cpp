@@ -1,6 +1,8 @@
 #include <TechEngine/base/diagnostics/Assert.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
 
+#include <scene/BoolFieldFinder.hpp>
+
 namespace TechEngine {
     ComponentRegistry::ComponentRegistry(std::uint32_t typeLimit) : m_typeLimit(typeLimit) {
         TE_CHECK(typeLimit <= ComponentDenseId::VALUE_COUNT, "Component type limit exceeds the dense id capacity: {0}", typeLimit);
@@ -70,5 +72,22 @@ namespace TechEngine {
         m_componentRecords.emplace_back(typeId, denseId, std::string{tag}, createStorage, writePayload, readPayload, visitReferences, visitFields, editFields);
         m_indexById.emplace(typeId, recordIndex);
         return typeId;
+    }
+
+    void ComponentRegistry::setFlag(const ComponentTypeId id, bool (*setFlagOnly)(Scene&, Entity, bool&, std::vector<Entity>&), std::size_t (*countFlagged)(const Scene&), const std::uint32_t flagField) {
+        TE_CHECK(!m_frozen, "Component registration is closed - a flag is set after the registry was frozen");
+        const auto it = m_indexById.find(id);
+        TE_CHECK(it != m_indexById.end(), "A flag is set on a component type that is not registered");
+        ComponentTypeRecord& record = m_componentRecords[it->second];
+        record.setFlagOnly = setFlagOnly;
+        record.countFlagged = countFlagged;
+        record.flagField = flagField;
+    }
+
+    std::uint32_t ComponentRegistry::findBoolField(void (*visitFields)(FieldVisitor&, void*), void* instance, const bool* flag) {
+        BoolFieldFinder finder(flag);
+        visitFields(finder, instance);
+        TE_CHECK(finder.wasFound(), "Flag is not a field of the component's visit");
+        return finder.getIndex();
     }
 }

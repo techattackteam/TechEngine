@@ -7,6 +7,7 @@
 #include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/components/light/DirectionalLight.hpp>
 #include <TechEngine/core/components/light/PointLight.hpp>
+#include <TechEngine/core/components/light/SkyLight.hpp>
 #include <TechEngine/core/components/light/SpotLight.hpp>
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
@@ -47,10 +48,11 @@ namespace TechEngine {
     void RuntimeApp::configureSimulation() {
         ClientApp::configureSimulation();
         m_registry.registerComponent<MeshRenderer>(MeshRenderer::tag);
-        m_registry.registerComponent<Camera>(Camera::tag);
-        m_registry.registerComponent<DirectionalLight>(DirectionalLight::tag);
+        m_registry.registerComponent<Camera, &Camera::main>(Camera::tag);
+        m_registry.registerComponent<DirectionalLight, &DirectionalLight::sun>(DirectionalLight::tag);
         m_registry.registerComponent<PointLight>(PointLight::tag);
         m_registry.registerComponent<SpotLight>(SpotLight::tag);
+        m_registry.registerComponent<SkyLight, &SkyLight::active>(SkyLight::tag);
         m_resources.registerLoader<SceneBytes>(SCENE_KIND, SCENE_TYPE_TAG, &SceneBytes::loadPayload);
         m_resources.registerLoader<Mesh>(MESH_KIND, MESH_TYPE_TAG, &Mesh::loadPayload);
         m_resources.registerLoader<Texture>(TEXTURE_KIND, TEXTURE_TYPE_TAG, &Texture::loadPayload);

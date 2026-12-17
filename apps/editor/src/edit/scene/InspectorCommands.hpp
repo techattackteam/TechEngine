@@ -39,9 +39,9 @@ namespace TechEngine {
         void apply(Scene& scene) override;
 
     private:
-        void applyMainCamera(Scene& scene);
+        void applyFlagOnly(Scene& scene, const ComponentTypeRecord& record);
 
-        void recordMainEdit(Entity camera, bool oldMain);
+        void recordFlagEdit(Entity entity, const ComponentTypeRecord& record, bool oldValue);
 
         void logFieldAfterEdit(const Scene& scene, const ComponentTypeRecord& record, Entity entity, void* component, const FieldSetter& setter) const;
     };
@@ -122,13 +122,18 @@ namespace TechEngine {
     class AddComponentCommand final : public Command {
     private:
         EditSession* m_session = nullptr;
+        const ComponentRegistry* m_registry = nullptr;
         std::vector<Entity> m_entities;
         ComponentTypeId m_component;
 
     public:
-        AddComponentCommand(EditSession& session, std::vector<Entity> entities, ComponentTypeId component);
+        AddComponentCommand(EditSession& session, const ComponentRegistry& registry, std::vector<Entity> entities, ComponentTypeId component);
 
         void apply(Scene& scene) override;
+
+    private:
+        // A new component has its flag set by default, so one added beside another with the flag set starts cleared.
+        void clearFlagIfTaken(Scene& scene, Entity entity) const;
     };
 
     class RemoveComponentCommand final : public Command {

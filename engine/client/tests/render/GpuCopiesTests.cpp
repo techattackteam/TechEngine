@@ -326,6 +326,7 @@ static constexpr ResourceId SHAPE_SHADER_ID{0x5103};
 static constexpr ResourceId GRID_SHADER_ID{0x5104};
 static constexpr ResourceId FINAL_SHADER_ID{0x5105};
 static constexpr ResourceId DFG_SHADER_ID{0x5106};
+static constexpr ResourceId SKY_SHADER_ID{0x5107};
 
 static constexpr ResourceSlotId SETTINGS_SLOT{11, 0};
 static constexpr ResourceSlotId FORWARD_SHADER_SLOT{12, 0};
@@ -333,6 +334,7 @@ static constexpr ResourceSlotId SHAPE_SHADER_SLOT{13, 0};
 static constexpr ResourceSlotId GRID_SHADER_SLOT{14, 0};
 static constexpr ResourceSlotId FINAL_SHADER_SLOT{15, 0};
 static constexpr ResourceSlotId DFG_SHADER_SLOT{16, 0};
+static constexpr ResourceSlotId SKY_SHADER_SLOT{17, 0};
 
 static Shader shaderWithStages(const std::string& vertexSource, const std::string& fragmentSource) {
     Shader shader;
@@ -400,7 +402,7 @@ TEST_CASE("a shader reload replaces both stage sources its copy keeps", "[client
     CHECK(copy->fragmentShaderSource == "// second fragment");
 }
 
-TEST_CASE("a renderer settings copy finds its forward, shape, grid, final and DFG shaders through the upload's slots, in that order, and keeps its tonemap", "[client][render][upload][shader]") {
+TEST_CASE("a renderer settings copy finds its forward, shape, grid, final, DFG and sky shaders through the upload's slots, in that order, and keeps its tonemap", "[client][render][upload][shader]") {
     GpuCopies copies;
     RendererSettings settings;
     settings.id = SETTINGS_ID;
@@ -409,8 +411,9 @@ TEST_CASE("a renderer settings copy finds its forward, shape, grid, final and DF
     settings.gridShader = TechEngine::AssetRef<Shader>{GRID_SHADER_ID, {}};
     settings.finalShader = TechEngine::AssetRef<Shader>{FINAL_SHADER_ID, {}};
     settings.dfgShader = TechEngine::AssetRef<Shader>{DFG_SHADER_ID, {}};
+    settings.skyShader = TechEngine::AssetRef<Shader>{SKY_SHADER_ID, {}};
     settings.tonemap = TechEngine::Tonemap::AcesFitted;
-    const std::vector<ResourceUploadRecord> records{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &settings, 9, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT, DFG_SHADER_SLOT})};
+    const std::vector<ResourceUploadRecord> records{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &settings, 9, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT, DFG_SHADER_SLOT, SKY_SHADER_SLOT})};
     std::vector<FinishedUpload> finished;
 
     copies.apply(records, FIRST_FRAME, finished);
@@ -424,6 +427,7 @@ TEST_CASE("a renderer settings copy finds its forward, shape, grid, final and DF
     CHECK(copy->gridShader == GRID_SHADER_SLOT);
     CHECK(copy->finalShader == FINAL_SHADER_SLOT);
     CHECK(copy->dfgShader == DFG_SHADER_SLOT);
+    CHECK(copy->skyShader == SKY_SHADER_SLOT);
     CHECK(copy->tonemap == TechEngine::Tonemap::AcesFitted);
 }
 
@@ -459,6 +463,7 @@ TEST_CASE("renderer settings naming no shader upload with null slots", "[client]
     CHECK(copy->gridShader == ResourceSlotId{});
     CHECK(copy->finalShader == ResourceSlotId{});
     CHECK(copy->dfgShader == ResourceSlotId{});
+    CHECK(copy->skyShader == ResourceSlotId{});
     CHECK(copy->tonemap == TechEngine::Tonemap::PbrNeutral);
 }
 

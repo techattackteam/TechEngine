@@ -23,6 +23,7 @@ techengine_module(core
           src/resources/ResourceSlots.cpp
           src/scene/Archetype.cpp
           src/scene/ArchetypeStorage.cpp
+          src/scene/BoolFieldFinder.cpp
           src/scene/ComponentRegistry.cpp
           src/scene/EntitySlots.cpp
           src/scene/Scene.cpp
@@ -55,6 +56,7 @@ techengine_module(core
           include/TechEngine/core/components/Transform.hpp
           include/TechEngine/core/components/light/DirectionalLight.hpp
           include/TechEngine/core/components/light/PointLight.hpp
+          include/TechEngine/core/components/light/SkyLight.hpp
           include/TechEngine/core/components/light/SpotLight.hpp
           include/TechEngine/core/events/EventRegistry.hpp
           include/TechEngine/core/events/EventTypeId.hpp
@@ -113,6 +115,7 @@ techengine_module(core
           src/resources/ResourceSlots.hpp
           src/scene/Archetype.hpp
           src/scene/ArchetypeStorage.hpp
+          src/scene/BoolFieldFinder.hpp
           src/scene/EntitySlots.hpp
           src/scene/SceneAssetEntity.hpp
           src/scene/SceneAssetHandleFiller.hpp
