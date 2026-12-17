@@ -32,6 +32,9 @@ namespace TechEngine {
         // The image texture that m_cube and m_irradiance were baked from. Null when they hold no bake, so the next update
         // bakes again.
         TextureHandle m_bakedImage;
+        // The image whose bake could not create its textures. It is not tried again until the image or the bake shaders
+        // change, so the failure logs once instead of every frame.
+        TextureHandle m_failedImage;
 
     public:
         SkyLighting() = default;

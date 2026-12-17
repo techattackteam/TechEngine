@@ -42,7 +42,8 @@ void main() {
 
     // Filtered importance sampling (Colbert and Krivanek 2007, "GPU-Based Importance Sampling"; Lagarde and de Rousiers
     // 2014, "Moving Frostbite to PBR", Listing 19): each sample reads the source mip whose texels match the solid angle the
-    // sample stands for, so 32 samples give the blur that plain importance sampling needs about a thousand for. The + 1 is
+    // sample stands for. For a sky without a sun, 32 samples are enough this way; a sun in the image still needs
+    // SAMPLE_COUNT and compressHdr to leave no pattern. The + 1 is
     // Filament's K = 4 ("Physically Based Rendering in Filament", 9.2.2): each footprint covers four times the sample's
     // solid angle, so neighbouring samples overlap instead of showing the sample pattern. With the view along the normal,
     // L = 2(N.H)H - N and the pdf of L is D(N.H) / 4.

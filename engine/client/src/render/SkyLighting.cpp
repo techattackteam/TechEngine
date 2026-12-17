@@ -51,10 +51,11 @@ namespace TechEngine {
             m_shPass.build(*m_device, shShader->vertexShaderSource, shShader->fragmentShaderSource, PassProgram::describeFullscreen(), "sky SH");
         }
         m_bakedImage = {};
+        m_failedImage = {};
     }
 
     void SkyLighting::update(const GpuCopy* image) {
-        if (m_device == nullptr || image == nullptr || holds(*image)) {
+        if (m_device == nullptr || image == nullptr || holds(*image) || image->texture == m_failedImage) {
             return;
         }
         if (!m_cubePass.pipeline.valid() || !m_prefilterPass.pipeline.valid() || !m_shPass.pipeline.valid()) {
@@ -87,6 +88,7 @@ namespace TechEngine {
             }
         }
         m_bakedImage = {};
+        m_failedImage = {};
         m_shPass.destroy(*m_device);
         m_prefilterPass.destroy(*m_device);
         m_cubePass.destroy(*m_device);
@@ -129,6 +131,7 @@ namespace TechEngine {
 
     void SkyLighting::bake(const GpuCopy& image) {
         if (!createTextures()) {
+            m_failedImage = image.texture;
             return;
         }
         renderSource(image);
