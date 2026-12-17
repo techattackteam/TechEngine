@@ -99,16 +99,18 @@ struct RegistryFlagged {
     std::uint32_t health = 0;
     TechEngine::Vec3 offset = TechEngine::Vec3(0.0f);
     std::vector<std::uint32_t> samples;
-    bool other = false;
+    bool before = true;
     bool chosen = true;
+    bool after = true;
 
     template<typename Archive>
     friend void visit(Archive& archive, RegistryFlagged& value) {
         archive.field("health", value.health);
         archive.field("offset", value.offset);
         archive.field("samples", value.samples);
-        archive.field("other", value.other);
+        archive.field("before", value.before);
         archive.field("chosen", value.chosen);
+        archive.field("after", value.after);
     }
 };
 

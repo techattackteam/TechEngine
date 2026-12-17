@@ -13,7 +13,7 @@ namespace TechEngine {
     }
 
     void BoolFieldFinder::visitBool(std::string_view, bool& value, const FieldLabels&) {
-        if (m_target && value == *m_target) {
+        if (&value == m_target) {
             m_wasFound = true;
             m_foundIndex = m_index;
         }
