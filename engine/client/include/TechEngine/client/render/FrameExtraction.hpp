@@ -23,6 +23,8 @@ namespace TechEngine {
 
         static void extractSun(const Scene& scene, FramePacket& out);
 
+        static void extractSkyLight(const Scene& scene, FramePacket& out);
+
         static void extractInstances(const Scene& scene, FramePacket& out);
     };
 }

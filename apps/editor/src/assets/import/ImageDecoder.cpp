@@ -19,6 +19,12 @@
 namespace TechEngine {
     static constexpr int RGBA_CHANNELS = 4;
     static constexpr std::string_view DDS_MAGIC = "DDS ";
+    static constexpr std::string_view RADIANCE_MAGIC = "#?RADIANCE";
+    static constexpr std::string_view RGBE_MAGIC = "#?RGBE";
+    static constexpr std::uint32_t MIN_RUN_LENGTH_WIDTH = 8;
+    static constexpr std::uint32_t MAX_RUN_LENGTH_WIDTH = 32767;
+    static constexpr std::size_t SCANLINE_OPENING_SIZE = 4;
+    static constexpr std::uint32_t RUN_FLAG = 128;
     static constexpr std::uint32_t DDS_HEADER_SIZE = 124;
     static constexpr std::size_t HEADER_SIZE_OFFSET = 4;
     static constexpr std::size_t HEIGHT_OFFSET = 12;
@@ -148,7 +154,73 @@ namespace TechEngine {
         if (stbi_info_from_memory(reinterpret_cast<const stbi_uc*>(bytes.data()), static_cast<int>(bytes.size()), &width, &height, &channels) == 0) {
             return false;
         }
-        return width > 0 && height > 0 && static_cast<std::uint32_t>(width) <= MAX_IMAGE_SIDE && static_cast<std::uint32_t>(height) <= MAX_IMAGE_SIDE;
+        if (width <= 0 || height <= 0 || static_cast<std::uint32_t>(width) > MAX_IMAGE_SIDE || static_cast<std::uint32_t>(height) > MAX_IMAGE_SIDE) {
+            return false;
+        }
+        return !isRadianceCutShort(bytes, static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height));
+    }
+
+    // stb_image reads a byte past the end as 0 and carries on, so a Radiance file cut short decodes with black pixels
+    // instead of failing. A run-length file cut at a scanline's end reads the next scanline's missing header as a flat
+    // pixel of 0, and from there decodes the rest of the image flat.
+    bool ImageDecoder::isRadianceCutShort(const std::span<const std::byte> bytes, const std::uint32_t width, const std::uint32_t height) {
+        const std::string_view text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        if (!text.starts_with(RADIANCE_MAGIC) && !text.starts_with(RGBE_MAGIC)) {
+            return false;
+        }
+        const std::size_t headerEnd = text.find("\n\n");
+        if (headerEnd == std::string_view::npos) {
+            return true;
+        }
+        const std::size_t resolutionEnd = text.find('\n', headerEnd + 2);
+        if (resolutionEnd == std::string_view::npos) {
+            return true;
+        }
+
+        const std::size_t size = bytes.size();
+        std::size_t position = resolutionEnd + 1;
+        const bool mayRunLength = width >= MIN_RUN_LENGTH_WIDTH && width <= MAX_RUN_LENGTH_WIDTH;
+        for (std::uint32_t y = 0; y < height; y++) {
+            if (size - position < SCANLINE_OPENING_SIZE) {
+                return true;
+            }
+            const std::uint32_t first = std::to_integer<std::uint32_t>(bytes[position]);
+            const std::uint32_t second = std::to_integer<std::uint32_t>(bytes[position + 1]);
+            const std::uint32_t lengthHigh = std::to_integer<std::uint32_t>(bytes[position + 2]);
+            const std::uint32_t lengthLow = std::to_integer<std::uint32_t>(bytes[position + 3]);
+            const bool runLength = mayRunLength && first == 2 && second == 2 && (lengthHigh & 0x80) == 0;
+            if (!runLength) {
+                const std::uint64_t needed = static_cast<std::uint64_t>(height - y) * width * CHANNELS;
+                return size - position < needed;
+            }
+            if (((lengthHigh << 8) | lengthLow) != width) {
+                return false;
+            }
+            position += SCANLINE_OPENING_SIZE;
+
+            for (std::size_t channel = 0; channel < CHANNELS; channel++) {
+                std::uint32_t x = 0;
+                while (x < width) {
+                    if (position >= size) {
+                        return true;
+                    }
+                    const std::uint32_t count = std::to_integer<std::uint32_t>(bytes[position]);
+                    position++;
+                    const bool isRun = count > RUN_FLAG;
+                    const std::uint32_t pixels = isRun ? count - RUN_FLAG : count;
+                    if (pixels == 0 || pixels > width - x) {
+                        return false;
+                    }
+                    const std::size_t dataBytes = isRun ? 1 : pixels;
+                    if (size - position < dataBytes) {
+                        return true;
+                    }
+                    position += dataBytes;
+                    x += pixels;
+                }
+            }
+        }
+        return false;
     }
 
     std::error_code ImageDecoder::readDdsLayout(const std::span<const std::byte> bytes, DdsLayout& layout, std::size_t& dataOffset) {

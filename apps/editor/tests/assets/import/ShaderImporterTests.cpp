@@ -838,6 +838,7 @@ static constexpr ResourceId ENGINE_SHAPE_ID{0x5e77000000000003};
 static constexpr ResourceId ENGINE_GRID_ID{0x5e77000000000004};
 static constexpr ResourceId ENGINE_FINAL_ID{0x5e77000000000005};
 static constexpr ResourceId ENGINE_DFG_ID{0x5e77000000000006};
+static constexpr ResourceId ENGINE_SKY_ID{0x5e77000000000007};
 static constexpr ResourceId STALE_SHADER_ID{0x5e77000000000099};
 
 static TechEngine::AssetRecord engineShaderRecord(const ResourceId id, const std::string_view name) {
@@ -862,7 +863,7 @@ TEST_CASE("refreshRendererSettings names each engine shader by its name and keep
     empty.id = ENGINE_SETTINGS_ID;
     writeEngineSettings(fixture, empty);
     const std::vector<TechEngine::AssetRecord> records{
-        engineShaderRecord(ENGINE_FORWARD_ID, "Forward"), engineShaderRecord(ENGINE_SHAPE_ID, "Shape"), engineShaderRecord(ENGINE_GRID_ID, "Grid"), engineShaderRecord(ENGINE_FINAL_ID, "Final"), engineShaderRecord(ENGINE_DFG_ID, "Dfg")};
+        engineShaderRecord(ENGINE_FORWARD_ID, "Forward"), engineShaderRecord(ENGINE_SHAPE_ID, "Shape"), engineShaderRecord(ENGINE_GRID_ID, "Grid"), engineShaderRecord(ENGINE_FINAL_ID, "Final"), engineShaderRecord(ENGINE_DFG_ID, "Dfg"), engineShaderRecord(ENGINE_SKY_ID, "Sky")};
     TechEngine::AssetRecord out;
 
     REQUIRE(fixture.importer().refreshRendererSettings(ENGINE_SETTINGS_PATH, ENGINE_SHADERS, records, out) == std::error_code{});
@@ -874,6 +875,7 @@ TEST_CASE("refreshRendererSettings names each engine shader by its name and keep
     CHECK(refreshed.gridShader.id == ENGINE_GRID_ID);
     CHECK(refreshed.finalShader.id == ENGINE_FINAL_ID);
     CHECK(refreshed.dfgShader.id == ENGINE_DFG_ID);
+    CHECK(refreshed.skyShader.id == ENGINE_SKY_ID);
     CHECK(out.id == ENGINE_SETTINGS_ID);
     CHECK(out.typeTag == TechEngine::RENDERER_SETTINGS_TYPE_TAG);
     CHECK(out.side == Side::Client);
@@ -905,7 +907,7 @@ TEST_CASE("refreshRendererSettings rewrites an older settings version at the cur
     writer.write(ENGINE_FORWARD_ID.value());
     TechEngineTests::writeBytes(fixture.scratch, ENGINE_SETTINGS_FILE, older);
     const std::vector<TechEngine::AssetRecord> records{
-        engineShaderRecord(ENGINE_FORWARD_ID, "Forward"), engineShaderRecord(ENGINE_SHAPE_ID, "Shape"), engineShaderRecord(ENGINE_GRID_ID, "Grid"), engineShaderRecord(ENGINE_FINAL_ID, "Final"), engineShaderRecord(ENGINE_DFG_ID, "Dfg")};
+        engineShaderRecord(ENGINE_FORWARD_ID, "Forward"), engineShaderRecord(ENGINE_SHAPE_ID, "Shape"), engineShaderRecord(ENGINE_GRID_ID, "Grid"), engineShaderRecord(ENGINE_FINAL_ID, "Final"), engineShaderRecord(ENGINE_DFG_ID, "Dfg"), engineShaderRecord(ENGINE_SKY_ID, "Sky")};
     TechEngine::AssetRecord out;
 
     REQUIRE(fixture.importer().refreshRendererSettings(ENGINE_SETTINGS_PATH, ENGINE_SHADERS, records, out) == std::error_code{});
@@ -917,6 +919,7 @@ TEST_CASE("refreshRendererSettings rewrites an older settings version at the cur
     CHECK(refreshed.gridShader.id == ENGINE_GRID_ID);
     CHECK(refreshed.finalShader.id == ENGINE_FINAL_ID);
     CHECK(refreshed.dfgShader.id == ENGINE_DFG_ID);
+    CHECK(refreshed.skyShader.id == ENGINE_SKY_ID);
     CHECK(refreshed.tonemap == TechEngine::Tonemap::PbrNeutral);
     CHECK(out.id == ENGINE_SETTINGS_ID);
 }
@@ -947,13 +950,14 @@ TEST_CASE("refreshRendererSettings does not write a file that already names each
     current.gridShader = TechEngine::AssetRef<Shader>{ENGINE_GRID_ID, {}};
     current.finalShader = TechEngine::AssetRef<Shader>{ENGINE_FINAL_ID, {}};
     current.dfgShader = TechEngine::AssetRef<Shader>{ENGINE_DFG_ID, {}};
+    current.skyShader = TechEngine::AssetRef<Shader>{ENGINE_SKY_ID, {}};
     current.tonemap = TechEngine::Tonemap::Reinhard;
     writeEngineSettings(fixture, current);
     const std::filesystem::path file = fixture.scratch.root() / ENGINE_SETTINGS_FILE;
     const std::filesystem::file_time_type past = std::filesystem::last_write_time(file) - std::chrono::hours(24);
     std::filesystem::last_write_time(file, past);
     const std::vector<TechEngine::AssetRecord> records{
-        engineShaderRecord(ENGINE_FORWARD_ID, "Forward"), engineShaderRecord(ENGINE_SHAPE_ID, "Shape"), engineShaderRecord(ENGINE_GRID_ID, "Grid"), engineShaderRecord(ENGINE_FINAL_ID, "Final"), engineShaderRecord(ENGINE_DFG_ID, "Dfg")};
+        engineShaderRecord(ENGINE_FORWARD_ID, "Forward"), engineShaderRecord(ENGINE_SHAPE_ID, "Shape"), engineShaderRecord(ENGINE_GRID_ID, "Grid"), engineShaderRecord(ENGINE_FINAL_ID, "Final"), engineShaderRecord(ENGINE_DFG_ID, "Dfg"), engineShaderRecord(ENGINE_SKY_ID, "Sky")};
     TechEngine::AssetRecord out;
 
     REQUIRE(fixture.importer().refreshRendererSettings(ENGINE_SETTINGS_PATH, ENGINE_SHADERS, records, out) == std::error_code{});

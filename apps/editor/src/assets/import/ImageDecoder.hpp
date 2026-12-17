@@ -40,7 +40,8 @@ namespace TechEngine {
         static constexpr std::uint32_t MAX_IMAGE_SIDE = 16384;
 
         // Reads PNG, JPEG, TGA and Radiance HDR. An 8-bit file is converted to linear with stb_image's 2.2 gamma, and a
-        // file with no alpha gets 1. Every decode call refuses a side above MAX_IMAGE_SIDE before decoding.
+        // file with no alpha gets 1. Every decode call refuses a side above MAX_IMAGE_SIDE, and a Radiance file cut short,
+        // before decoding.
         static std::error_code decodeFloat(std::span<const std::byte> bytes, FloatImage& out);
 
         // A DDS file goes through decodeDds, and PNG, JPEG, TGA and Radiance HDR through stb_image. A Radiance HDR file is
@@ -56,6 +57,8 @@ namespace TechEngine {
 
     private:
         static bool isDecodable(std::span<const std::byte> bytes);
+
+        static bool isRadianceCutShort(std::span<const std::byte> bytes, std::uint32_t width, std::uint32_t height);
 
         static std::error_code readDdsLayout(std::span<const std::byte> bytes, DdsLayout& layout, std::size_t& dataOffset);
 

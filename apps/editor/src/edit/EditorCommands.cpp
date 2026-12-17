@@ -68,7 +68,7 @@ namespace TechEngine {
     }
 
     std::error_code EditorCommands::addComponent(std::vector<Entity> entities, const ComponentTypeId component) {
-        return submit(std::make_unique<AddComponentCommand>(*m_session, std::move(entities), component));
+        return submit(std::make_unique<AddComponentCommand>(*m_session, *m_registry, std::move(entities), component));
     }
 
     std::error_code EditorCommands::removeComponent(std::vector<Entity> entities, const ComponentTypeId component) {

@@ -23,6 +23,7 @@
 
 namespace TechEngine {
     struct FrameView;
+    struct GpuCopy;
     struct PacketCamera;
     struct ViewTarget;
     class GpuCopies;
@@ -88,6 +89,10 @@ namespace TechEngine {
         TextureHandle m_dfgTable;
         RenderTargetHandle m_dfgTarget;
 
+        ProgramHandle m_skyProgram;
+        PipelineHandle m_skyPipeline;
+        FrameStreamBuffer m_skyUniforms{{}, 0, "Sky uniforms"};
+
         Tonemap m_settingsTonemap = Tonemap::PbrNeutral;
         bool m_prepared = false;
 
@@ -140,7 +145,13 @@ namespace TechEngine {
 
         const std::array<PipelineHandle, DRAW_BUCKET_COUNT>& getPipelines(ViewMode mode) const;
 
-        void drawForward(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view);
+        // True when it drew, so the forward pass keeps the image's colour instead of clearing it.
+        bool drawSky(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view);
+
+        // Null when the view draws no sky.
+        const GpuCopy* findSkyImage(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view) const;
+
+        void drawForward(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view, bool keepsColor);
 
         std::error_code writeViewUniforms(const FrameView& frame, const PacketCamera& camera, const ViewDraw& view);
 

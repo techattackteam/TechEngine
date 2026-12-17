@@ -2,6 +2,7 @@
 #include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/components/light/DirectionalLight.hpp>
 #include <TechEngine/core/components/light/PointLight.hpp>
+#include <TechEngine/core/components/light/SkyLight.hpp>
 #include <TechEngine/core/components/light/SpotLight.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 
@@ -98,6 +99,7 @@ namespace TechEngine {
             {DirectionalLight::tag, "Light/Directional Light", &InspectorPanel::drawFields},
             {PointLight::tag, "Light/Point Light", &InspectorPanel::drawFields},
             {SpotLight::tag, "Light/Spot Light", &InspectorPanel::drawFields},
+            {SkyLight::tag, "Light/Sky Light", &InspectorPanel::drawFields},
         };
     }
 

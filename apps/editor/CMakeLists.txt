@@ -172,7 +172,7 @@ techengine_app(editor
           tests/edit/scene/GizmoEditCommandTests.cpp
           tests/edit/scene/HierarchyCommandsTests.cpp
           tests/edit/scene/InspectorCommandsTests.cpp
-          tests/edit/scene/MainCameraCommandsTests.cpp
+          tests/edit/scene/FlaggedComponentCommandsTests.cpp
           tests/edit/scene/MaterialSlotRebuildTests.cpp
           tests/edit/scene/PlaceModelCommandTests.cpp
           tests/edit/session/EditSessionTests.cpp

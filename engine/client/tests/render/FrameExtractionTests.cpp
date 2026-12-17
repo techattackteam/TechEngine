@@ -7,6 +7,7 @@
 #include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/components/light/DirectionalLight.hpp>
 #include <TechEngine/core/components/light/PointLight.hpp>
+#include <TechEngine/core/components/light/SkyLight.hpp>
 #include <TechEngine/core/components/light/SpotLight.hpp>
 #include <TechEngine/core/resources/AssetRef.hpp>
 #include <TechEngine/core/resources/ResourceHandle.hpp>
@@ -38,7 +39,9 @@ using TechEngine::PointLight;
 using TechEngine::ResourceHandle;
 using TechEngine::ResourceId;
 using TechEngine::Scene;
+using TechEngine::SkyLight;
 using TechEngine::SpotLight;
+using TechEngine::Texture;
 using TechEngine::Transform;
 using TechEngine::TransformValues;
 using TechEngine::Vec3;
@@ -57,6 +60,7 @@ static ComponentRegistry& registerFrameComponents(ComponentRegistry& registry) {
     registry.registerComponent<DirectionalLight>(DirectionalLight::tag);
     registry.registerComponent<PointLight>(PointLight::tag);
     registry.registerComponent<SpotLight>(SpotLight::tag);
+    registry.registerComponent<SkyLight>(SkyLight::tag);
     return registry;
 }
 
@@ -455,6 +459,94 @@ TEST_CASE("a scene whose registry has no camera or light types gives empty lists
     CHECK_FALSE(packet.hasSun);
     CHECK(packet.pointLights.empty());
     CHECK(packet.spotLights.empty());
+    CHECK_FALSE(packet.hasSkyLight);
+}
+
+static void addSkyLight(Scene& scene, const Entity entity, const bool active, const float intensity, const std::uint32_t imageIndex) {
+    SkyLight light;
+    light.active = active;
+    light.intensity = intensity;
+    light.image = AssetRef<Texture>{ResourceId{0x3000 + imageIndex}, ResourceHandle<Texture>{imageIndex, 1}};
+    scene.addComponent<SkyLight>(entity, light);
+}
+
+TEST_CASE("a packet carries the first SkyLight in hierarchy order whose active is set, with its image, intensity and flag", "[client][extraction][light][sky]") {
+    ComponentRegistry registry;
+    Scene scene(registerFrameComponents(registry));
+    const Entity first = scene.createEntity();
+    const Entity inactive = scene.createEntity();
+    const Entity laterRoot = scene.createEntity();
+    const Entity child = createChild(scene, first);
+    addSkyLight(scene, inactive, false, 5.0f, 1);
+    addSkyLight(scene, laterRoot, true, 20.0f, 2);
+    addSkyLight(scene, child, true, 30000.0f, 3);
+    scene.getComponent<SkyLight>(child).drawAsBackground = false;
+
+    FramePacket packet;
+    bool warnedNoCamera = false;
+    TechEngine::FrameExtraction::extractFramePacket(scene, warnedNoCamera, packet);
+
+    REQUIRE(packet.hasSkyLight);
+    CHECK(packet.skyLight.intensity == 30000.0f);
+    CHECK(packet.skyLight.image.id == ResourceId{0x3003});
+    CHECK(packet.skyLight.image.handle == ResourceHandle<Texture>{3, 1});
+    CHECK_FALSE(packet.skyLight.drawAsBackground);
+    CHECK(packet.skyLight.active);
+}
+
+TEST_CASE("a scene with no SkyLight set as active gives a packet with no sky light, even when the packet had one", "[client][extraction][light][sky]") {
+    ComponentRegistry registry;
+    Scene scene(registerFrameComponents(registry));
+    addSkyLight(scene, scene.createEntity(), false, 10.0f, 1);
+    addSkyLight(scene, scene.createEntity(), false, 10.0f, 2);
+
+    FramePacket packet;
+    packet.hasSkyLight = true;
+    packet.skyLight.intensity = 9.0f;
+    bool warnedNoCamera = false;
+    TechEngine::FrameExtraction::extractFramePacket(scene, warnedNoCamera, packet);
+
+    CHECK_FALSE(packet.hasSkyLight);
+}
+
+TEST_CASE("extracting again moves the packet's sky light when the active flag moves", "[client][extraction][light][sky]") {
+    ComponentRegistry registry;
+    Scene scene(registerFrameComponents(registry));
+    const Entity day = scene.createEntity();
+    const Entity night = scene.createEntity();
+    addSkyLight(scene, day, true, 10000.0f, 1);
+    addSkyLight(scene, night, false, 0.5f, 2);
+
+    FramePacket packet;
+    bool warnedNoCamera = false;
+    TechEngine::FrameExtraction::extractFramePacket(scene, warnedNoCamera, packet);
+    REQUIRE(packet.hasSkyLight);
+    CHECK(packet.skyLight.intensity == 10000.0f);
+
+    scene.getComponent<SkyLight>(day).active = false;
+    scene.getComponent<SkyLight>(night).active = true;
+    TechEngine::FrameExtraction::extractFramePacket(scene, warnedNoCamera, packet);
+
+    REQUIRE(packet.hasSkyLight);
+    CHECK(packet.skyLight.intensity == 0.5f);
+    CHECK(packet.skyLight.image.id == ResourceId{0x3002});
+}
+
+TEST_CASE("removing the only active SkyLight takes the sky light out of the next packet", "[client][extraction][light][sky]") {
+    ComponentRegistry registry;
+    Scene scene(registerFrameComponents(registry));
+    const Entity sky = scene.createEntity();
+    addSkyLight(scene, sky, true, 10000.0f, 1);
+
+    FramePacket packet;
+    bool warnedNoCamera = false;
+    TechEngine::FrameExtraction::extractFramePacket(scene, warnedNoCamera, packet);
+    REQUIRE(packet.hasSkyLight);
+
+    scene.removeComponent<SkyLight>(sky);
+    TechEngine::FrameExtraction::extractFramePacket(scene, warnedNoCamera, packet);
+
+    CHECK_FALSE(packet.hasSkyLight);
 }
 
 TEST_CASE("extracting again drops the cameras and lights the scene no longer holds", "[client][extraction][light][camera]") {

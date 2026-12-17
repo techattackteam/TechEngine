@@ -1,7 +1,9 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/core/components/light/DirectionalLight.hpp>
 #include <TechEngine/core/components/light/PointLight.hpp>
+#include <TechEngine/core/components/light/SkyLight.hpp>
 #include <TechEngine/core/components/light/SpotLight.hpp>
+#include <TechEngine/core/resources/AssetRef.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/ComponentFlag.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
@@ -10,6 +12,7 @@
 #include <TechEngine/core/scene/SceneAsset.hpp>
 #include <TechEngine/core/serialization/FieldLabels.hpp>
 #include <TechEngine/core/serialization/Writer.hpp>
+#include <TechEngine/testing/LogCapture.hpp>
 
 #include <scene/SceneTestRegistry.hpp>
 #include <serialization/FieldRecorder.hpp>
@@ -30,6 +33,7 @@ using TechEngine::PointLight;
 using TechEngine::ResourceId;
 using TechEngine::Scene;
 using TechEngine::SceneAsset;
+using TechEngine::SkyLight;
 using TechEngine::SpotLight;
 using TechEngine::Vec3;
 using TechEngine::Writer;
@@ -193,6 +197,91 @@ TEST_CASE("a scene saves and loads every SpotLight field", "[core][light][scene]
     CHECK(light.outerConeAngle == saved.outerConeAngle);
 }
 
+TEST_CASE("a scene saves and loads every SkyLight field", "[core][light][scene]") {
+    SkyLight saved;
+    saved.image = TechEngine::AssetRef<TechEngine::Texture>{ResourceId{0x5C7000000000000A}, {}};
+    saved.intensity = 30000.0f;
+    saved.drawAsBackground = false;
+    saved.active = false;
+
+    const SkyLight light = saveAndLoad(saved);
+
+    CHECK(light.image.id == saved.image.id);
+    CHECK(light.intensity == saved.intensity);
+    CHECK(light.drawAsBackground == saved.drawAsBackground);
+    CHECK(light.active == saved.active);
+}
+
+template<typename Light, bool Light::* Flag>
+static void checkTwoFlaggedLoadWarnsOnce() {
+    std::vector<std::byte> bytes;
+    {
+        ComponentRegistry registry;
+        TechEngineTests::registerBuiltInSceneComponents(registry);
+        registry.registerComponent<Light, Flag>(Light::tag);
+        Scene source(registry);
+        source.addComponent<Light>(source.createEntity(), Light{});
+        source.addComponent<Light>(source.createEntity(), Light{});
+        SceneAsset{LIGHT_SCENE_ID}.write(source, bytes);
+    }
+
+    ComponentRegistry registry;
+    TechEngineTests::registerBuiltInSceneComponents(registry);
+    registry.registerComponent<Light, Flag>(Light::tag);
+    Scene loaded(registry);
+    const TechEngineTests::LogCaptureGuard logs{TechEngine::Level::Warn};
+
+    SceneAsset asset;
+    REQUIRE(!asset.read(bytes, loaded));
+    CHECK(logs.getMessages().size() == 1);
+    CHECK(ComponentFlag::count(loaded, Flag) == 2);
+}
+
+template<typename Light, bool Light::* Flag>
+static void checkOneFlaggedLoadDoesNotWarn() {
+    std::vector<std::byte> bytes;
+    {
+        ComponentRegistry registry;
+        TechEngineTests::registerBuiltInSceneComponents(registry);
+        registry.registerComponent<Light, Flag>(Light::tag);
+        Scene source(registry);
+        Light cleared;
+        cleared.*Flag = false;
+        source.addComponent<Light>(source.createEntity(), Light{});
+        source.addComponent<Light>(source.createEntity(), cleared);
+        SceneAsset{LIGHT_SCENE_ID}.write(source, bytes);
+    }
+
+    ComponentRegistry registry;
+    TechEngineTests::registerBuiltInSceneComponents(registry);
+    registry.registerComponent<Light, Flag>(Light::tag);
+    Scene loaded(registry);
+    const TechEngineTests::LogCaptureGuard logs{TechEngine::Level::Warn};
+
+    SceneAsset asset;
+    REQUIRE(!asset.read(bytes, loaded));
+    CHECK(logs.getMessages().empty());
+}
+
+TEST_CASE("a loaded scene with two suns or two active sky lights warns once and keeps both", "[core][light][scene][flag]") {
+    checkTwoFlaggedLoadWarnsOnce<DirectionalLight, &DirectionalLight::sun>();
+    checkTwoFlaggedLoadWarnsOnce<SkyLight, &SkyLight::active>();
+}
+
+TEST_CASE("a loaded scene with one sun or one active sky light does not warn", "[core][light][scene][flag]") {
+    checkOneFlaggedLoadDoesNotWarn<DirectionalLight, &DirectionalLight::sun>();
+    checkOneFlaggedLoadDoesNotWarn<SkyLight, &SkyLight::active>();
+}
+
+TEST_CASE("a new SkyLight is active, draws as the background, names no image and leaves the image unscaled", "[core][light]") {
+    const SkyLight light;
+
+    CHECK(light.active);
+    CHECK(light.drawAsBackground);
+    CHECK(light.image.id == ResourceId{});
+    CHECK(light.intensity == 1.0f);
+}
+
 template<typename Light>
 static FieldRecorder recordFields() {
     Light light;
@@ -245,6 +334,7 @@ TEST_CASE("every field of a light explains itself in a tooltip", "[core][light][
     checkEveryFieldHasTooltip<DirectionalLight>();
     checkEveryFieldHasTooltip<PointLight>();
     checkEveryFieldHasTooltip<SpotLight>();
+    checkEveryFieldHasTooltip<SkyLight>();
 }
 
 TEST_CASE("a light's colour is one colour field, drawn as one picker", "[core][light][labels]") {
@@ -257,6 +347,7 @@ TEST_CASE("every float field of a light carries a range that starts at zero or a
     checkFloatFieldsHaveRanges<DirectionalLight>();
     checkFloatFieldsHaveRanges<PointLight>();
     checkFloatFieldsHaveRanges<SpotLight>();
+    checkFloatFieldsHaveRanges<SkyLight>();
 }
 
 TEST_CASE("a light still writes the bytes it wrote with three colour fields, so a saved scene loads", "[core][light][labels]") {

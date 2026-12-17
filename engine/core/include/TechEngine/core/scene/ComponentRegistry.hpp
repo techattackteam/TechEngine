@@ -1,7 +1,9 @@
 #pragma once
 
+#include <TechEngine/core/scene/ComponentFlag.hpp>
 #include <TechEngine/core/scene/ComponentStorage.hpp>
 #include <TechEngine/core/scene/ComponentTypeId.hpp>
+#include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/core/serialization/FieldVisitor.hpp>
 #include <TechEngine/core/serialization/Reader.hpp>
 #include <TechEngine/core/serialization/ReferenceVisitor.hpp>
@@ -29,6 +31,11 @@ namespace TechEngine {
         void (*visitReferences)(ReferenceVisitor& visitor, void* component) = nullptr;
         void (*visitFields)(FieldVisitor& visitor, void* component) = nullptr;
         void (*editFields)(FieldVisitor& visitor, void* component) = nullptr;
+        // Null for a component with no flag that a scene allows on one entity only, such as Camera::main.
+        bool (*setFlagOnly)(Scene& scene, Entity entity, bool& wasSet, std::vector<Entity>& cleared) = nullptr;
+        std::size_t (*countFlagged)(const Scene& scene) = nullptr;
+        // The flag's index in a visitFields or editFields walk, read only when setFlagOnly is set.
+        std::uint32_t flagField = 0;
     };
 
     class ComponentRegistry {
@@ -68,6 +75,17 @@ namespace TechEngine {
             return id;
         }
 
+        // For a component that a scene allows Flag on one entity only. Flag must be a field of T's visit.
+        template<ComponentValue T, bool T::* Flag>
+        ComponentTypeId registerComponent(const std::string_view tag) {
+            static_assert(Visitable<T, FieldVisitor>, "A flagged component needs a visit that reaches its flag");
+            const ComponentTypeId id = registerComponent<T>(tag);
+            T instance{};
+            const std::uint32_t flagField = findBoolField(&visitComponentFields<T>, &instance, &(instance.*Flag));
+            setFlag(id, &setComponentFlagOnly<T, Flag>, &countComponentFlagged<T, Flag>, flagField);
+            return id;
+        }
+
         // A record pointer, and the span from records(), dangle after the next registration, which can
         // reallocate the records. Once the registry is frozen they never move.
         const ComponentTypeRecord* find(ComponentTypeId id) const;
@@ -94,6 +112,22 @@ namespace TechEngine {
             void (*visitReferences)(ReferenceVisitor&, void*),
             void (*visitFields)(FieldVisitor&, void*),
             void (*editFields)(FieldVisitor&, void*));
+
+        void setFlag(ComponentTypeId id, bool (*setFlagOnly)(Scene&, Entity, bool&, std::vector<Entity>&), std::size_t (*countFlagged)(const Scene&), std::uint32_t flagField);
+
+        // The index of the bool at flag in a visitFields walk of instance, one per visit call, which is the index an
+        // editor's field edit names. Checks that the walk reaches flag.
+        static std::uint32_t findBoolField(void (*visitFields)(FieldVisitor&, void*), void* instance, const bool* flag);
+
+        template<ComponentValue T, bool T::* Flag>
+        static bool setComponentFlagOnly(Scene& scene, const Entity entity, bool& wasSet, std::vector<Entity>& cleared) {
+            return ComponentFlag::setOnly(scene, Flag, entity, wasSet, cleared);
+        }
+
+        template<ComponentValue T, bool T::* Flag>
+        static std::size_t countComponentFlagged(const Scene& scene) {
+            return ComponentFlag::count(scene, Flag);
+        }
 
         template<ComponentValue T>
         static void writeComponentPayload(Writer& writer, const void* component) {
