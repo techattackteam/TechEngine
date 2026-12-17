@@ -34,6 +34,9 @@ namespace TechEngine {
         // A cube's data holds all six faces of the level, in GL's order: +X, -X, +Y, -Y, +Z, -Z.
         virtual void updateTexture(TextureHandle texture, std::uint32_t level, std::span<const std::byte> data) = 0;
 
+        // Overwrites every level after 0 with a box-filtered copy of level 0. A cube filters each face on its own, so the seams do not blend.
+        virtual void generateMipmaps(TextureHandle texture) = 0;
+
         virtual void makeTextureResident(TextureHandle texture) = 0;
 
         // 0 until makeTextureResident.

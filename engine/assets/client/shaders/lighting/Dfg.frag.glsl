@@ -1,3 +1,4 @@
+#include "shaders/common/Math.glsl"
 #include "Sampling.glsl"
 
 // The table's size is also DFG_TABLE_SIZE in engine/client/src/render/FrameRenderer.cpp; change both together.

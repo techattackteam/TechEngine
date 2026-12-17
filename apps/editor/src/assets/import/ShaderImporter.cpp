@@ -32,18 +32,22 @@ namespace TechEngine {
     static constexpr std::string_view INCLUDE_DIRECTIVE = "include";
 
     struct RendererShaderField {
-        std::string_view name;
+        // Under the shaders folder, with no extension.
+        std::string_view path;
         AssetRef<Shader> RendererSettings::* field;
     };
 
     // A RendererSettings shader field with no row here is written null.
-    static constexpr std::array<RendererShaderField, 6> RENDERER_SHADER_FIELDS{{
-        {"Forward", &RendererSettings::forwardShader},
-        {"Shape", &RendererSettings::shapeShader},
-        {"Grid", &RendererSettings::gridShader},
-        {"Final", &RendererSettings::finalShader},
-        {"Dfg", &RendererSettings::dfgShader},
-        {"Sky", &RendererSettings::skyShader},
+    static constexpr std::array<RendererShaderField, 9> RENDERER_SHADER_FIELDS{{
+        {"forward/Forward", &RendererSettings::forwardShader},
+        {"editor/Shape", &RendererSettings::shapeShader},
+        {"editor/Grid", &RendererSettings::gridShader},
+        {"image/Final", &RendererSettings::finalShader},
+        {"lighting/Dfg", &RendererSettings::dfgShader},
+        {"sky/Sky", &RendererSettings::skyShader},
+        {"sky/SkyCube", &RendererSettings::skyCubeShader},
+        {"sky/SkyPrefilter", &RendererSettings::skyPrefilterShader},
+        {"sky/SkySh", &RendererSettings::skyShShader},
     }};
 
     ShaderImporter::ShaderImporter(FileAccess& files, std::function<ResourceId()> generateId) : m_files(&files), m_generateId(std::move(generateId)) {
@@ -282,7 +286,7 @@ namespace TechEngine {
         }
         settings.id = ResourceId(id);
         for (const RendererShaderField& row: RENDERER_SHADER_FIELDS) {
-            const std::string shaderPath = AssetPaths::join(shadersFolder, std::string(row.name) + std::string(SHADER_EXTENSION));
+            const std::string shaderPath = AssetPaths::join(shadersFolder, std::string(row.path) + std::string(SHADER_EXTENSION));
             const auto record = std::ranges::find_if(records, [&shaderPath](const AssetRecord& candidate) {
                 return candidate.typeTag == SHADER_TYPE_TAG && candidate.path == shaderPath;
             });

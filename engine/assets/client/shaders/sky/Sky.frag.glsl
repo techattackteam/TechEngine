@@ -1,3 +1,4 @@
+#include "shaders/common/Math.glsl"
 #include "Equirect.glsl"
 
 // The binding number is also a constant in engine/client/src/render/FrameRenderer.cpp; change both together.
@@ -16,5 +17,5 @@ void main() {
     vec4 farPoint = inverseViewProjection * vec4(clipPosition, 1.0, 1.0);
     vec3 direction = normalize(farPoint.xyz / farPoint.w);
     vec3 color = textureLod(sampler2D(image), equirectUv(direction), 0.0).rgb * scale;
-    outColor = vec4(min(color, vec3(65504.0)), 1.0);
+    outColor = vec4(min(color, vec3(HALF_FLOAT_MAX)), 1.0);
 }

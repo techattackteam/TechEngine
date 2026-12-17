@@ -68,6 +68,8 @@ namespace TechEngine {
 
         void updateTexture(TextureHandle texture, std::uint32_t level, std::span<const std::byte> data) override;
 
+        void generateMipmaps(TextureHandle texture) override;
+
         void makeTextureResident(TextureHandle texture) override;
 
         std::uint64_t getBindlessHandle(TextureHandle texture) const override;

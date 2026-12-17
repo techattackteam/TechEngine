@@ -13,7 +13,6 @@ flat in uint materialRecord;
 out vec4 outColor;
 
 // The largest finite value of the half-float colour target; anything above it would be written as infinity.
-const float HALF_FLOAT_MAX = 65504.0;
 
 // Moves the reflected ray to the nearest point on the sun's disk (Lagarde and de Rousiers 2014, "Moving Frostbite to
 // PBR"), so a smooth surface shows a round highlight instead of a dot.
@@ -90,12 +89,23 @@ vec3 lightLocal(ShadingInputs shading, vec3 toView, vec3 dfg, GpuLight light) {
     return evaluateLobes(shading, toView, toLight, toLight, dfg) * light.intensity * distanceAttenuation * coneAttenuation;
 }
 
+// Fdez-Aguera 2019, "A Multiple-Scattering Microfacet Model for Real-Time Image-based Lighting", Listing 1: the DFG
+// table's scale and bias give the single-scattered specular, and the energy it loses, 1 - Ess, comes back as
+// multiple scattering lit by the irradiance.
 vec3 lightSky(ShadingInputs shading, vec3 toView, vec3 dfg) {
     vec3 reflected = reflect(-toView, shading.normal);
     vec3 radiance = textureLod(samplerCube(skyCube), reflected, shading.roughness * skyLastMip).rgb;
-    // TODO(S13-T17): the specular as Fdez-Aguera's split of radiance with F0, plus diffuseAlbedo x dfg.b x
-    // shIrradiance(skyIrradiance, shading.normal) / PI, both times skyIntensity and the occlusion.
-    return vec3(0.0);
+    vec3 irradiance = shIrradiance(skyIrradiance, shading.normal) / PI;
+
+    vec3 singleScatter = shading.f0 * dfg.r + shading.f90 * dfg.g;
+    float singleScatterAlbedo = dfg.r + dfg.g;
+    vec3 averageFresnel = shading.f0 + (1.0 - shading.f0) / 21.0;
+    vec3 multipleScatter = singleScatter * averageFresnel / (1.0 - averageFresnel * (1.0 - singleScatterAlbedo));
+    vec3 specular = singleScatter * radiance + multipleScatter * (1.0 - singleScatterAlbedo) * irradiance;
+
+    vec3 diffuse = shading.diffuseAlbedo * dfg.b * irradiance;
+
+    return (specular + diffuse) * skyIntensity * shading.occlusion;
 }
 
 vec3 lightSurface(ShadingInputs shading) {

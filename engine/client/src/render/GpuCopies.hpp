@@ -62,6 +62,9 @@ namespace TechEngine {
         ResourceSlotId finalShader;
         ResourceSlotId dfgShader;
         ResourceSlotId skyShader;
+        ResourceSlotId skyCubeShader;
+        ResourceSlotId skyPrefilterShader;
+        ResourceSlotId skyShShader;
         Tonemap tonemap = Tonemap::PbrNeutral;
         bool released = false;
     };

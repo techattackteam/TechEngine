@@ -126,14 +126,20 @@ static constexpr ResourceSlotId GRID_SHADER_SLOT{23, 0};
 static constexpr ResourceSlotId FINAL_SHADER_SLOT{24, 0};
 static constexpr ResourceSlotId DFG_SHADER_SLOT{25, 0};
 static constexpr ResourceSlotId SKY_SHADER_SLOT{26, 0};
+static constexpr ResourceSlotId SKY_CUBE_SHADER_SLOT{27, 0};
+static constexpr ResourceSlotId SKY_PREFILTER_SHADER_SLOT{28, 0};
+static constexpr ResourceSlotId SKY_SH_SHADER_SLOT{29, 0};
 static constexpr ResourceId SETTINGS_ID{0x6101};
 
-static constexpr const char* FORWARD_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Forward.teshader";
-static constexpr const char* SHAPE_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Shape.teshader";
-static constexpr const char* GRID_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Grid.teshader";
-static constexpr const char* FINAL_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Final.teshader";
-static constexpr const char* DFG_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Dfg.teshader";
-static constexpr const char* SKY_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/Sky.teshader";
+static constexpr const char* FORWARD_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/forward/Forward.teshader";
+static constexpr const char* SHAPE_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/editor/Shape.teshader";
+static constexpr const char* GRID_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/editor/Grid.teshader";
+static constexpr const char* FINAL_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/image/Final.teshader";
+static constexpr const char* DFG_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/lighting/Dfg.teshader";
+static constexpr const char* SKY_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/sky/Sky.teshader";
+static constexpr const char* SKY_CUBE_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/sky/SkyCube.teshader";
+static constexpr const char* SKY_PREFILTER_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/sky/SkyPrefilter.teshader";
+static constexpr const char* SKY_SH_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/sky/SkySh.teshader";
 
 static constexpr std::uint64_t VIEW_TOKEN = TechEngine::VIEW_TEXTURE_TOKEN_BIT | 1;
 static constexpr std::uint64_t SECOND_VIEW_TOKEN = TechEngine::VIEW_TEXTURE_TOKEN_BIT | 2;
@@ -231,6 +237,9 @@ struct RendererShaders {
     Shader finalPass;
     Shader dfg;
     Shader sky;
+    Shader skyCube;
+    Shader skyPrefilter;
+    Shader skySh;
     RendererSettings settings;
 };
 
@@ -241,6 +250,9 @@ static bool readRendererShaders(RendererShaders& out) {
     const bool finalRead = readEngineShader(FINAL_SHADER_PATH, out.finalPass);
     const bool dfgRead = readEngineShader(DFG_SHADER_PATH, out.dfg);
     const bool skyRead = readEngineShader(SKY_SHADER_PATH, out.sky);
+    const bool skyCubeRead = readEngineShader(SKY_CUBE_SHADER_PATH, out.skyCube);
+    const bool skyPrefilterRead = readEngineShader(SKY_PREFILTER_SHADER_PATH, out.skyPrefilter);
+    const bool skyShRead = readEngineShader(SKY_SH_SHADER_PATH, out.skySh);
     out.settings.id = SETTINGS_ID;
     out.settings.forwardShader = TechEngine::AssetRef<Shader>{out.forward.id, {}};
     out.settings.shapeShader = TechEngine::AssetRef<Shader>{out.shape.id, {}};
@@ -248,11 +260,20 @@ static bool readRendererShaders(RendererShaders& out) {
     out.settings.finalShader = TechEngine::AssetRef<Shader>{out.finalPass.id, {}};
     out.settings.dfgShader = TechEngine::AssetRef<Shader>{out.dfg.id, {}};
     out.settings.skyShader = TechEngine::AssetRef<Shader>{out.sky.id, {}};
-    return forwardRead && shapeRead && gridRead && finalRead && dfgRead && skyRead;
+    out.settings.skyCubeShader = TechEngine::AssetRef<Shader>{out.skyCube.id, {}};
+    out.settings.skyPrefilterShader = TechEngine::AssetRef<Shader>{out.skyPrefilter.id, {}};
+    out.settings.skyShShader = TechEngine::AssetRef<Shader>{out.skySh.id, {}};
+    return forwardRead && shapeRead && gridRead && finalRead && dfgRead && skyRead && skyCubeRead && skyPrefilterRead && skyShRead;
 }
 
 static ResourceUploadRecord settingsUpload(const RendererShaders& shaders, const std::uint64_t token) {
-    return uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &shaders.settings, token, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT, DFG_SHADER_SLOT, SKY_SHADER_SLOT});
+    return uploadOf(
+        SETTINGS_SLOT,
+        TechEngine::RENDERER_SETTINGS_TYPE_TAG,
+        SETTINGS_ID,
+        &shaders.settings,
+        token,
+        {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT, DFG_SHADER_SLOT, SKY_SHADER_SLOT, SKY_CUBE_SHADER_SLOT, SKY_PREFILTER_SHADER_SLOT, SKY_SH_SHADER_SLOT});
 }
 
 static ResourceUploadRecord shaderUpload(const ResourceSlotId slot, const Shader& shader, const std::uint64_t token) {
@@ -336,7 +357,9 @@ static ForwardRun runForward(const char* title, Body&& body, const bool uploadSh
     ForwardRun run;
     RendererShaders shaders;
     run.shadersRead = !uploadShaders || readRendererShaders(shaders);
-    INFO("The engine's shaders are read from " << FORWARD_SHADER_PATH << ", " << SHAPE_SHADER_PATH << ", " << GRID_SHADER_PATH << ", " << FINAL_SHADER_PATH << ", " << DFG_SHADER_PATH << " and " << SKY_SHADER_PATH);
+    INFO(
+        "The engine's shaders are read from " << FORWARD_SHADER_PATH << ", " << SHAPE_SHADER_PATH << ", " << GRID_SHADER_PATH << ", " << FINAL_SHADER_PATH << ", " << DFG_SHADER_PATH << ", " << SKY_SHADER_PATH << ", " << SKY_CUBE_SHADER_PATH << ", " << SKY_PREFILTER_SHADER_PATH
+                                              << " and " << SKY_SH_SHADER_PATH);
     REQUIRE(run.shadersRead);
     REQUIRE(window.open(320, 240, title) == std::error_code{});
     run.loaded = runOnContext(window, [&] {
@@ -360,6 +383,9 @@ static ForwardRun runForward(const char* title, Body&& body, const bool uploadSh
                     shaderUpload(FINAL_SHADER_SLOT, shaders.finalPass, FIRST_SHADER_TOKEN + 4),
                     shaderUpload(DFG_SHADER_SLOT, shaders.dfg, FIRST_SHADER_TOKEN + 5),
                     shaderUpload(SKY_SHADER_SLOT, shaders.sky, FIRST_SHADER_TOKEN + 6),
+                    shaderUpload(SKY_CUBE_SHADER_SLOT, shaders.skyCube, FIRST_SHADER_TOKEN + 7),
+                    shaderUpload(SKY_PREFILTER_SHADER_SLOT, shaders.skyPrefilter, FIRST_SHADER_TOKEN + 8),
+                    shaderUpload(SKY_SH_SHADER_SLOT, shaders.skySh, FIRST_SHADER_TOKEN + 9),
                 };
                 std::vector<TechEngine::FinishedUpload> finished;
                 copies.apply(records, FIRST_FRAME, finished);
@@ -1714,7 +1740,13 @@ TEST_CASE("the final pass writes a Lit view through the settings' tonemap or the
             device.readTexture(color, 0, 0, unlit);
 
             copies.apply(
-                std::vector<ResourceUploadRecord>{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &changed.settings, 4, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT, DFG_SHADER_SLOT, SKY_SHADER_SLOT})},
+                std::vector<ResourceUploadRecord>{uploadOf(
+                    SETTINGS_SLOT,
+                    TechEngine::RENDERER_SETTINGS_TYPE_TAG,
+                    SETTINGS_ID,
+                    &changed.settings,
+                    4,
+                    {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT, DFG_SHADER_SLOT, SKY_SHADER_SLOT, SKY_CUBE_SHADER_SLOT, SKY_PREFILTER_SHADER_SLOT, SKY_SH_SHADER_SLOT})},
                 FIRST_FRAME + 1,
                 finished);
             renderer.prepare(view, copies);
@@ -1739,29 +1771,37 @@ TEST_CASE("the final pass writes a Lit view through the settings' tonemap or the
 static constexpr ResourceSlotId SKY_IMAGE_SLOT{60, 0};
 static constexpr ResourceId SKY_IMAGE_ID{0x6201};
 
-// RGB9E5 at the shared exponent 16, where a mantissa of 256 is 1.0.
-static Texture solidSkyTexture(const std::uint32_t red, const std::uint32_t green, const std::uint32_t blue) {
-    constexpr std::uint32_t EXPONENT = 16;
-    const std::uint32_t packed = red | (green << 9) | (blue << 18) | (EXPONENT << 27);
+// RGB9E5: at the shared exponent 16 a mantissa of 256 is 1.0, and each step of the exponent doubles it.
+static std::uint32_t packSkyTexel(const std::uint32_t red, const std::uint32_t green, const std::uint32_t blue, const std::uint32_t exponent = 16) {
+    return red | (green << 9) | (blue << 18) | (exponent << 27);
+}
+
+// Row 0 is the image's top, which equirectUv gives to +Y.
+static Texture skyTexture(const ResourceId id, const std::uint32_t width, const std::uint32_t height, const std::span<const std::uint32_t> texels) {
     Texture texture;
-    texture.id = SKY_IMAGE_ID;
+    texture.id = id;
     texture.format = TextureFormat::Rgb9E5;
-    texture.width = 1;
-    texture.height = 1;
+    texture.width = width;
+    texture.height = height;
     texture.sampler = TechEngine::TextureSampler{TechEngine::TextureWrap::Repeat, TechEngine::TextureWrap::Clamp, TechEngine::TextureFilter::Linear};
-    std::vector<std::byte> level(4);
+    std::vector<std::byte> level(texels.size() * 4);
     for (std::size_t i = 0; i < level.size(); i++) {
-        level[i] = static_cast<std::byte>((packed >> (8 * i)) & 0xFF);
+        level[i] = static_cast<std::byte>((texels[i / 4] >> (8 * (i % 4))) & 0xFF);
     }
     texture.mips.push_back(std::move(level));
     return texture;
+}
+
+static Texture solidSkyTexture(const ResourceId id, const std::uint32_t red, const std::uint32_t green, const std::uint32_t blue) {
+    const std::array<std::uint32_t, 1> texel{packSkyTexel(red, green, blue)};
+    return skyTexture(id, 1, 1, texel);
 }
 
 TEST_CASE("a Lit view draws its sky light's image behind the scene, scaled by the intensity and the exposure, and any other view keeps the clear colour", "[client][render][window][gpu][sky]") {
     const TechEngineTests::WindowTerminateGuard scope;
     REQUIRE(TechEngine::Window::initialize() == std::error_code{});
 
-    const Texture sky = solidSkyTexture(128, 64, 256);
+    const Texture sky = solidSkyTexture(SKY_IMAGE_ID, 128, 64, 256);
     Image drawn{};
     Image unlit{};
     Image noCamera{};
@@ -2078,4 +2118,429 @@ TEST_CASE("a double-sided material's normal faces the camera from either side of
     CHECK(showsData(backSide, {0.5f, 0.5f, 1.0f}));
     CHECK(showsData(mirroredFrontSide, {0.5f, 0.5f, 1.0f}));
     CHECK(showsData(mirroredBackSide, {0.5f, 0.5f, 1.0f}));
+}
+
+static constexpr ResourceSlotId SECOND_SKY_IMAGE_SLOT{61, 0};
+static constexpr ResourceId SECOND_SKY_IMAGE_ID{0x6210};
+static constexpr int SKY_CUBE_SIZE = 256;
+static constexpr int SKY_SH_COEFFICIENT_COUNT = 9;
+static constexpr int SKY_SH_UP_COEFFICIENT = 2;
+static constexpr float SH_Y00 = 0.282095f;
+static constexpr float SH_Y1 = 0.488603f;
+// The cosine lobe's convolution of bands 0 and 1.
+static constexpr double SH_BAND0_CONVOLUTION = std::numbers::pi;
+static constexpr double SH_BAND1_CONVOLUTION = 2.0 * std::numbers::pi / 3.0;
+// The coefficients are a sum over a 16 x 16 cube stored in half floats.
+static constexpr double SH_TOLERANCE = 0.03;
+// The cube's mips are importance sampled and the DFG table is a Monte Carlo estimate, both in half floats.
+static constexpr double AMBIENT_TOLERANCE = 0.03;
+
+using SkyCoefficients = std::array<float, static_cast<std::size_t>(SKY_SH_COEFFICIENT_COUNT) * 4>;
+
+static void addSkyLight(FramePacket& packet, const ResourceSlotId slot, const ResourceId id, const float intensity) {
+    packet.hasSkyLight = true;
+    packet.skyLight.image = TechEngine::AssetRef<Texture>{id, ResourceHandle<Texture>{slot.index, slot.generation}};
+    packet.skyLight.intensity = intensity;
+    packet.skyLight.drawAsBackground = false;
+}
+
+struct SkyBakeRun {
+    ForwardRun run;
+    bool baked = false;
+};
+
+static SkyBakeRun readSkyCoefficients(const char* title, const Texture& sky, SkyCoefficients& out) {
+    SkyBakeRun result;
+    result.run = runForward(title, [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget&) {
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SKY_IMAGE_SLOT, TechEngine::TEXTURE_TYPE_TAG, sky.id, &sky, 1)}, FIRST_FRAME, finished);
+        FramePacket packet;
+        FrameView view;
+        fillGridFrame(packet, view);
+        addSkyLight(packet, SKY_IMAGE_SLOT, sky.id, 1.0f);
+        renderer.prepare(view, copies);
+        const TechEngine::TextureHandle irradiance = renderer.getSkyIrradiance();
+        result.baked = irradiance.valid();
+        if (result.baked) {
+            device.readTexture(irradiance, 0, 0, std::as_writable_bytes(std::span{out}));
+        }
+    });
+    return result;
+}
+
+TEST_CASE("the SH of a uniform sky holds only the constant term, the radiance times 4 pi Y00 convolved with the cosine lobe", "[client][render][window][gpu][sky][sh]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    const Texture sky = solidSkyTexture(SKY_IMAGE_ID, 128, 128, 128);
+    SkyCoefficients coefficients{};
+    const SkyBakeRun bake = readSkyCoefficients("Uniform sky SH test", sky, coefficients);
+
+    REQUIRE(bake.run.loaded);
+    REQUIRE(bake.run.initialized);
+    CHECK(bake.run.error == GL_NO_ERROR);
+    REQUIRE(bake.baked);
+    const double constant = SH_BAND0_CONVOLUTION * 0.5 * 4.0 * std::numbers::pi * SH_Y00;
+    for (std::size_t channel = 0; channel < 3; channel++) {
+        INFO("channel " << channel);
+        CHECK(coefficients[channel] == Catch::Approx(constant).margin(SH_TOLERANCE));
+        for (std::size_t coefficient = 1; coefficient < SKY_SH_COEFFICIENT_COUNT; coefficient++) {
+            INFO("coefficient " << coefficient);
+            CHECK(coefficients[coefficient * 4 + channel] == Catch::Approx(0.0).margin(SH_TOLERANCE));
+        }
+    }
+}
+
+TEST_CASE("the SH of a sky lit only from above holds its linear term in L10, the engine's up axis, and nothing in the other linear or quadratic terms", "[client][render][window][gpu][sky][sh]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    constexpr std::uint32_t WIDTH = 4;
+    constexpr std::uint32_t HEIGHT = 64;
+    std::vector<std::uint32_t> texels(static_cast<std::size_t>(WIDTH) * HEIGHT, packSkyTexel(0, 0, 0));
+    std::fill(texels.begin(), texels.begin() + static_cast<std::ptrdiff_t>(WIDTH * HEIGHT / 2), packSkyTexel(256, 256, 256));
+    const Texture sky = skyTexture(SKY_IMAGE_ID, WIDTH, HEIGHT, texels);
+    SkyCoefficients coefficients{};
+    const SkyBakeRun bake = readSkyCoefficients("Upper sky SH test", sky, coefficients);
+
+    REQUIRE(bake.run.loaded);
+    REQUIRE(bake.run.initialized);
+    CHECK(bake.run.error == GL_NO_ERROR);
+    REQUIRE(bake.baked);
+    // A radiance of 1 over the upper hemisphere: its solid angle is 2 pi and the integral of y over it is pi. The
+    // integral of 3y^2 - 1 over it is 0, so L20 holds nothing either.
+    const double constant = SH_BAND0_CONVOLUTION * 2.0 * std::numbers::pi * SH_Y00;
+    const double up = SH_BAND1_CONVOLUTION * std::numbers::pi * SH_Y1;
+    for (std::size_t channel = 0; channel < 3; channel++) {
+        INFO("channel " << channel);
+        CHECK(coefficients[channel] == Catch::Approx(constant).margin(SH_TOLERANCE));
+        CHECK(coefficients[SKY_SH_UP_COEFFICIENT * 4 + channel] == Catch::Approx(up).margin(SH_TOLERANCE));
+        for (const std::size_t coefficient: {1, 3, 4, 5, 6, 7, 8}) {
+            INFO("coefficient " << coefficient);
+            CHECK(coefficients[coefficient * 4 + channel] == Catch::Approx(0.0).margin(SH_TOLERANCE));
+        }
+    }
+}
+
+TEST_CASE("the sky cube's first level holds, at the centre of each face, the colour the image holds along that face's axis", "[client][render][window][gpu][sky]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    constexpr std::uint32_t WIDTH = 8;
+    constexpr std::uint32_t HEIGHT = 4;
+    const std::uint32_t up = packSkyTexel(256, 0, 0);
+    const std::uint32_t down = packSkyTexel(0, 256, 0);
+    const std::uint32_t negativeX = packSkyTexel(0, 0, 256);
+    const std::uint32_t negativeZ = packSkyTexel(256, 256, 0);
+    const std::uint32_t positiveX = packSkyTexel(0, 256, 256);
+    const std::uint32_t positiveZ = packSkyTexel(256, 0, 256);
+    // Each horizontal axis's u falls between two columns of its own colour: -X at 0.25, -Z at 0.5, +X at 0.75, +Z at 0 and 1.
+    const std::array<std::uint32_t, WIDTH> band{positiveZ, negativeX, negativeX, negativeZ, negativeZ, positiveX, positiveX, positiveZ};
+    std::vector<std::uint32_t> texels(WIDTH, up);
+    texels.insert(texels.end(), band.begin(), band.end());
+    texels.insert(texels.end(), band.begin(), band.end());
+    texels.insert(texels.end(), WIDTH, down);
+    const Texture sky = skyTexture(SKY_IMAGE_ID, WIDTH, HEIGHT, texels);
+
+    std::array<std::vector<float>, 6> faces;
+    bool baked = false;
+    const ForwardRun run = runForward("Sky cube axes test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget&) {
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SKY_IMAGE_SLOT, TechEngine::TEXTURE_TYPE_TAG, SKY_IMAGE_ID, &sky, 1)}, FIRST_FRAME, finished);
+        FramePacket packet;
+        FrameView view;
+        fillGridFrame(packet, view);
+        addSkyLight(packet, SKY_IMAGE_SLOT, SKY_IMAGE_ID, 1.0f);
+        renderer.prepare(view, copies);
+        const TechEngine::TextureHandle cube = renderer.getSkyCube();
+        baked = cube.valid();
+        if (baked) {
+            for (std::uint32_t face = 0; face < faces.size(); face++) {
+                faces[face].resize(static_cast<std::size_t>(SKY_CUBE_SIZE) * SKY_CUBE_SIZE * 4);
+                device.readTexture(cube, 0, face, std::as_writable_bytes(std::span{faces[face]}));
+            }
+        }
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    REQUIRE(baked);
+    // GL's face order: +X, -X, +Y, -Y, +Z, -Z.
+    const std::array<LinearColor, 6> expected{LinearColor{0.0f, 1.0f, 1.0f}, LinearColor{0.0f, 0.0f, 1.0f}, LinearColor{1.0f, 0.0f, 0.0f}, LinearColor{0.0f, 1.0f, 0.0f}, LinearColor{1.0f, 0.0f, 1.0f}, LinearColor{1.0f, 1.0f, 0.0f}};
+    const std::size_t centre = (static_cast<std::size_t>(SKY_CUBE_SIZE / 2) * SKY_CUBE_SIZE + SKY_CUBE_SIZE / 2) * 4;
+    for (std::size_t face = 0; face < faces.size(); face++) {
+        INFO("face " << face);
+        for (std::size_t channel = 0; channel < 3; channel++) {
+            CHECK(faces[face][centre + channel] == Catch::Approx(expected[face][channel]).margin(0.01));
+        }
+    }
+}
+
+// The ambient term a uniform sky of radiance 1 gives through Fdez-Aguera's split, read from the grid integral of the lobes.
+static double uniformSkyAmbient(const double NoV, const double roughness, const double f0, const double albedo) {
+    const DfgTexel texel = integrateDfg(NoV, roughness);
+    const double singleScatterAlbedo = texel.scale + texel.bias;
+    const double singleScatter = f0 * texel.scale + texel.bias;
+    const double averageFresnel = f0 + (1.0 - f0) / 21.0;
+    const double multipleScatter = singleScatter * averageFresnel / (1.0 - averageFresnel * (1.0 - singleScatterAlbedo));
+    return singleScatter + multipleScatter * (1.0 - singleScatterAlbedo) + albedo * texel.diffuse;
+}
+
+// The face the camera sees has normal +Z, and a 90 degree field of view makes a pixel's ray (ndc x, ndc y, -1).
+static double pixelNoV(const int x, const int y) {
+    const double ndcX = (x + 0.5) / IMAGE_SIZE * 2.0 - 1.0;
+    const double ndcY = (y + 0.5) / IMAGE_SIZE * 2.0 - 1.0;
+    return 1.0 / std::sqrt(ndcX * ndcX + ndcY * ndcY + 1.0);
+}
+
+static std::size_t hdrIndex(const int x, const int y) {
+    return (static_cast<std::size_t>(y) * IMAGE_SIZE + static_cast<std::size_t>(x)) * 4;
+}
+
+static constexpr std::array<float, 5> FURNACE_ROUGHNESSES{0.045f, 0.25f, 0.5f, 0.75f, 1.0f};
+static constexpr std::uint32_t FURNACE_FIRST_SLOT = 70;
+static constexpr std::uint64_t FURNACE_FIRST_ID = 0x6301;
+
+TEST_CASE("under a uniform grey sky a white metal reflects the sky's radiance at every roughness, and a white dielectric reflects the grid integral of its lobes", "[client][render][window][gpu][sky][lit]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    constexpr float SKY_RADIANCE = 0.5f;
+    const Texture sky = solidSkyTexture(SKY_IMAGE_ID, 128, 128, 128);
+    const Mesh cube = makeInwardCube(ResourceId{});
+    std::vector<Material> materials;
+    for (std::size_t i = 0; i < FURNACE_ROUGHNESSES.size(); i++) {
+        Material metal = makeMaterial(ResourceId{FURNACE_FIRST_ID + 2 * i}, Vec4(1.0f));
+        metal.metallicFactor = 1.0f;
+        metal.roughnessFactor = FURNACE_ROUGHNESSES[i];
+        Material dielectric = makeMaterial(ResourceId{FURNACE_FIRST_ID + 2 * i + 1}, Vec4(1.0f));
+        dielectric.metallicFactor = 0.0f;
+        dielectric.roughnessFactor = FURNACE_ROUGHNESSES[i];
+        materials.push_back(metal);
+        materials.push_back(dielectric);
+    }
+    const auto slotOf = [](const std::size_t material) {
+        return ResourceSlotId{FURNACE_FIRST_SLOT + static_cast<std::uint32_t>(material), 0};
+    };
+    std::vector<std::vector<float>> images(materials.size(), std::vector<float>(static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE * 4));
+    const ForwardRun run = runForward("White furnace test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget& target) {
+        std::vector<ResourceUploadRecord> records{uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1), uploadOf(SKY_IMAGE_SLOT, TechEngine::TEXTURE_TYPE_TAG, SKY_IMAGE_ID, &sky, 2)};
+        for (std::size_t i = 0; i < materials.size(); i++) {
+            records.push_back(uploadOf(slotOf(i), TechEngine::MATERIAL_TYPE_TAG, materials[i].id, &materials[i], 3 + i));
+        }
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(records, FIRST_FRAME, finished);
+
+        const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
+        for (std::size_t i = 0; i < materials.size(); i++) {
+            FramePacket packet;
+            FrameView view;
+            fillFrame(packet, view, Mat4(1.0f), {materialHandle(slotOf(i))}, true);
+            addSkyLight(packet, SKY_IMAGE_SLOT, SKY_IMAGE_ID, 1.0f);
+            view.camera.settings.exposure = std::log2(1.0f / 1.2f);
+            renderer.prepare(view, copies);
+            renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Lit});
+            device.readTexture(target.hdrColor, 0, 0, std::as_writable_bytes(std::span{images[i]}));
+        }
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    // The centre sees the face head-on and the left edge at about 45 degrees, as two points of a sphere would.
+    const std::array<std::array<int, 2>, 2> pixels{std::array<int, 2>{IMAGE_SIZE / 2, IMAGE_SIZE / 2}, std::array<int, 2>{0, IMAGE_SIZE / 2}};
+    for (std::size_t i = 0; i < FURNACE_ROUGHNESSES.size(); i++) {
+        for (const std::array<int, 2>& pixel: pixels) {
+            const double NoV = pixelNoV(pixel[0], pixel[1]);
+            const std::size_t at = hdrIndex(pixel[0], pixel[1]);
+            INFO("roughness " << FURNACE_ROUGHNESSES[i] << ", NoV " << NoV);
+            CHECK(images[2 * i][at] == Catch::Approx(SKY_RADIANCE).epsilon(AMBIENT_TOLERANCE));
+            const double dielectric = SKY_RADIANCE * uniformSkyAmbient(NoV, FURNACE_ROUGHNESSES[i], 0.04, 1.0);
+            CHECK(images[2 * i + 1][at] == Catch::Approx(dielectric).epsilon(AMBIENT_TOLERANCE));
+        }
+    }
+}
+
+TEST_CASE("the sky's ambient term follows a new image and a reimported one, scales with the intensity, and is gone without an active sky light", "[client][render][window][gpu][sky][lit]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    const Texture grey = solidSkyTexture(SKY_IMAGE_ID, 128, 128, 128);
+    const Texture darker = solidSkyTexture(SECOND_SKY_IMAGE_ID, 64, 64, 64);
+    const Texture reimported = solidSkyTexture(SKY_IMAGE_ID, 32, 32, 32);
+    const Mesh cube = makeInwardCube(ResourceId{});
+    Material matte = makeMaterial(GREEN_ID, Vec4(1.0f));
+    matte.metallicFactor = 0.0f;
+    matte.roughnessFactor = 1.0f;
+    float first = 0.0f;
+    float otherImage = 0.0f;
+    float reimportedImage = 0.0f;
+    float doubled = 0.0f;
+    float noSkyLight = -1.0f;
+    const ForwardRun run = runForward("Sky ambient change test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget& target) {
+        const std::vector<ResourceUploadRecord> records{
+            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
+            uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &matte, 2),
+            uploadOf(SKY_IMAGE_SLOT, TechEngine::TEXTURE_TYPE_TAG, SKY_IMAGE_ID, &grey, 3),
+            uploadOf(SECOND_SKY_IMAGE_SLOT, TechEngine::TEXTURE_TYPE_TAG, SECOND_SKY_IMAGE_ID, &darker, 4),
+        };
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(records, FIRST_FRAME, finished);
+
+        std::vector<float> image(static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE * 4);
+        FramePacket packet;
+        FrameView view;
+        fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
+        view.camera.settings.exposure = std::log2(1.0f / 1.2f);
+        const auto drawCentre = [&] {
+            renderer.prepare(view, copies);
+            renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Lit});
+            device.readTexture(target.hdrColor, 0, 0, std::as_writable_bytes(std::span{image}));
+            return image[hdrIndex(IMAGE_SIZE / 2, IMAGE_SIZE / 2)];
+        };
+
+        addSkyLight(packet, SKY_IMAGE_SLOT, SKY_IMAGE_ID, 1.0f);
+        first = drawCentre();
+        addSkyLight(packet, SECOND_SKY_IMAGE_SLOT, SECOND_SKY_IMAGE_ID, 1.0f);
+        otherImage = drawCentre();
+        addSkyLight(packet, SKY_IMAGE_SLOT, SKY_IMAGE_ID, 1.0f);
+        copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SKY_IMAGE_SLOT, TechEngine::TEXTURE_TYPE_TAG, SKY_IMAGE_ID, &reimported, 5)}, FIRST_FRAME + 1, finished);
+        reimportedImage = drawCentre();
+        packet.skyLight.intensity = 2.0f;
+        doubled = drawCentre();
+        packet.hasSkyLight = false;
+        noSkyLight = drawCentre();
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    CHECK(first > 0.0f);
+    CHECK(otherImage == Catch::Approx(first / 2.0f).epsilon(AMBIENT_TOLERANCE));
+    CHECK(reimportedImage == Catch::Approx(first / 4.0f).epsilon(AMBIENT_TOLERANCE));
+    CHECK(doubled == Catch::Approx(first / 2.0f).epsilon(AMBIENT_TOLERANCE));
+    CHECK(noSkyLight == 0.0f);
+}
+
+TEST_CASE("the surface's occlusion scales the sky's ambient term and leaves the sun's light as it is", "[client][render][window][gpu][sky][lit]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    constexpr std::uint8_t OCCLUSION_BYTE = 63;
+    const Texture sky = solidSkyTexture(SKY_IMAGE_ID, 128, 128, 128);
+    const Mesh cube = makeInwardCube(ResourceId{});
+    const Texture packedMap = solidTexture(PACKED_TEXTURE_ID, TextureFormat::Bc7Unorm, solidBc7Block({OCCLUSION_BYTE, 255, 255, 255}));
+    Material unoccluded = makeMaterial(FACTORS_ID, Vec4(1.0f));
+    unoccluded.metallicFactor = 0.0f;
+    unoccluded.roughnessFactor = 1.0f;
+    Material occluded = unoccluded;
+    occluded.id = PACKED_ID;
+    occluded.occlusionStrength = 1.0f;
+    occluded.occlusionRoughnessMetallicTexture.id = PACKED_TEXTURE_ID;
+    std::array<float, 4> centres{};
+    const ForwardRun run = runForward("Sky occlusion test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget& target) {
+        const std::vector<ResourceUploadRecord> records{
+            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
+            uploadOf(SKY_IMAGE_SLOT, TechEngine::TEXTURE_TYPE_TAG, SKY_IMAGE_ID, &sky, 2),
+            uploadOf(PACKED_TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, PACKED_TEXTURE_ID, &packedMap, 3),
+            uploadOf(FACTORS_SLOT, TechEngine::MATERIAL_TYPE_TAG, FACTORS_ID, &unoccluded, 4),
+            uploadOf(PACKED_SLOT, TechEngine::MATERIAL_TYPE_TAG, PACKED_ID, &occluded, 5, {PACKED_TEXTURE_SLOT}),
+        };
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(records, FIRST_FRAME, finished);
+
+        std::vector<float> image(static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE * 4);
+        const auto drawCentre = [&](const ResourceSlotId material, const bool underSky) {
+            FramePacket packet;
+            FrameView view;
+            fillFrame(packet, view, Mat4(1.0f), {materialHandle(material)}, true);
+            if (underSky) {
+                addSkyLight(packet, SKY_IMAGE_SLOT, SKY_IMAGE_ID, 1.0f);
+            } else {
+                addSun(packet, view, Mat4(1.0f), std::numbers::pi_v<float>);
+            }
+            view.camera.settings.exposure = std::log2(1.0f / 1.2f);
+            renderer.prepare(view, copies);
+            renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Lit});
+            device.readTexture(target.hdrColor, 0, 0, std::as_writable_bytes(std::span{image}));
+            return image[hdrIndex(IMAGE_SIZE / 2, IMAGE_SIZE / 2)];
+        };
+        centres[0] = drawCentre(FACTORS_SLOT, true);
+        centres[1] = drawCentre(PACKED_SLOT, true);
+        centres[2] = drawCentre(FACTORS_SLOT, false);
+        centres[3] = drawCentre(PACKED_SLOT, false);
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    CHECK(centres[0] > 0.0f);
+    CHECK(centres[1] == Catch::Approx(centres[0] * OCCLUSION_BYTE / 255.0f).epsilon(AMBIENT_TOLERANCE));
+    CHECK(centres[2] > 0.0f);
+    CHECK(centres[3] == Catch::Approx(centres[2]).epsilon(AMBIENT_TOLERANCE));
+}
+
+TEST_CASE("under a grey sky with a sun at the zenith, each rough level of the sky cube holds the same value on all four side faces, so the prefilter leaves no sample pattern and no noise", "[client][render][window][gpu][sky]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    // The top row of the image is the zenith, about 0.7 degrees across, so the sky is the same seen from every side.
+    constexpr std::uint32_t WIDTH = 8;
+    constexpr std::uint32_t HEIGHT = 256;
+    std::vector<std::uint32_t> texels(static_cast<std::size_t>(WIDTH) * HEIGHT, packSkyTexel(128, 128, 128));
+    std::fill(texels.begin(), texels.begin() + WIDTH, packSkyTexel(256, 256, 256, 31));
+    const Texture sky = skyTexture(SKY_IMAGE_ID, WIDTH, HEIGHT, texels);
+
+    constexpr std::uint32_t FIRST_ROUGH_LEVEL = 1;
+    constexpr std::uint32_t LAST_LEVEL = 4;
+    // GL's +X, -X, +Z and -Z. A turn of 90 degrees about +Y takes each to the next with the same texel coordinates, so a
+    // sky that is the same from every side gives the same texel on all four.
+    constexpr std::array<std::uint32_t, 4> SIDE_FACES{0, 1, 4, 5};
+    std::array<std::array<std::vector<float>, SIDE_FACES.size()>, LAST_LEVEL + 1> levels;
+    bool baked = false;
+    const ForwardRun run = runForward("Sky prefilter sun test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget&) {
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SKY_IMAGE_SLOT, TechEngine::TEXTURE_TYPE_TAG, SKY_IMAGE_ID, &sky, 1)}, FIRST_FRAME, finished);
+        FramePacket packet;
+        FrameView view;
+        fillGridFrame(packet, view);
+        addSkyLight(packet, SKY_IMAGE_SLOT, SKY_IMAGE_ID, 1.0f);
+        renderer.prepare(view, copies);
+        const TechEngine::TextureHandle cube = renderer.getSkyCube();
+        baked = cube.valid();
+        if (baked) {
+            for (std::uint32_t level = FIRST_ROUGH_LEVEL; level <= LAST_LEVEL; level++) {
+                const std::size_t size = static_cast<std::size_t>(SKY_CUBE_SIZE >> level);
+                for (std::size_t side = 0; side < SIDE_FACES.size(); side++) {
+                    levels[level][side].resize(size * size * 4);
+                    device.readTexture(cube, level, SIDE_FACES[side], std::as_writable_bytes(std::span{levels[level][side]}));
+                }
+            }
+        }
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    REQUIRE(baked);
+    // Room for half floats and for the noise that 1024 samples still leave.
+    constexpr float SPREAD_TOLERANCE = 0.05f;
+    for (std::uint32_t level = FIRST_ROUGH_LEVEL; level <= LAST_LEVEL; level++) {
+        float worstSpread = 0.0f;
+        for (std::size_t texel = 0; texel < levels[level][0].size(); texel += 4) {
+            float lowest = levels[level][0][texel];
+            float highest = lowest;
+            float sum = 0.0f;
+            for (const std::vector<float>& face: levels[level]) {
+                lowest = std::min(lowest, face[texel]);
+                highest = std::max(highest, face[texel]);
+                sum += face[texel];
+            }
+            const float mean = sum / static_cast<float>(SIDE_FACES.size());
+            worstSpread = std::max(worstSpread, (highest - lowest) / mean);
+        }
+        INFO("level " << level);
+        CHECK(worstSpread <= SPREAD_TOLERANCE);
+    }
 }

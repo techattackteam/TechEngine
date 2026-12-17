@@ -7,7 +7,10 @@
 #include <TechEngine/core/scene/Entity.hpp>
 
 #include <render/DrawList.hpp>
+#include <render/FrameStreamBuffer.hpp>
 #include <render/LightList.hpp>
+#include <render/PassProgram.hpp>
+#include <render/SkyLighting.hpp>
 #include <render/Visualizers.hpp>
 #include <render/device/RenderExtent.hpp>
 #include <render/device/RenderHandle.hpp>
@@ -28,12 +31,6 @@ namespace TechEngine {
     struct ViewTarget;
     class GpuCopies;
     class IRenderDevice;
-
-    struct FrameStreamBuffer {
-        BufferHandle buffer;
-        std::size_t capacity = 0;
-        std::string_view debugName{};
-    };
 
     struct ForwardPrograms {
         ProgramHandle forward;
@@ -70,28 +67,25 @@ namespace TechEngine {
         FrameStreamBuffer m_commands{{}, 0, "Draw commands"};
         FrameStreamBuffer m_lightStream{{}, 0, "Lights"};
 
-        ProgramHandle m_shapeProgram;
-        PipelineHandle m_shapePipeline;
+        PassProgram m_shapePass;
 
         Visualizers m_visualizers;
         FrameStreamBuffer m_shapeStream{{}, 0, "Shape vertices"};
 
-        ProgramHandle m_gridProgram;
-        PipelineHandle m_gridPipeline;
+        PassProgram m_gridPass;
 
-        ProgramHandle m_finalProgram;
-        PipelineHandle m_finalPipeline;
+        PassProgram m_finalPass;
 
         FrameStreamBuffer m_finalUniforms{{}, 0, "Final uniforms"};
 
-        ProgramHandle m_dfgProgram;
-        PipelineHandle m_dfgPipeline;
+        PassProgram m_dfgPass;
         TextureHandle m_dfgTable;
         RenderTargetHandle m_dfgTarget;
 
-        ProgramHandle m_skyProgram;
-        PipelineHandle m_skyPipeline;
+        PassProgram m_skyPass;
         FrameStreamBuffer m_skyUniforms{{}, 0, "Sky uniforms"};
+
+        SkyLighting m_sky;
 
         Tonemap m_settingsTonemap = Tonemap::PbrNeutral;
         bool m_prepared = false;
@@ -120,8 +114,11 @@ namespace TechEngine {
         // Filled by prepare and the draws after it.
         const RenderStats& getStats() const;
 
-        // Null until the DFG shader has arrived and its pass has run.
         TextureHandle getDfgTable() const;
+
+        TextureHandle getSkyCube() const;
+
+        TextureHandle getSkyIrradiance() const;
 
         void shutdown();
 
@@ -131,10 +128,6 @@ namespace TechEngine {
         void collectDraws(const FrameView& frame, const GpuCopies& copies);
 
         std::error_code writeFrameStreams(const FrameView& frame);
-
-        std::error_code writeStream(FrameStreamBuffer& stream, std::span<const std::byte> data);
-
-        void destroyStream(FrameStreamBuffer& stream);
 
         // A failure logs and keeps the previous programs, or leaves none when there were none.
         void buildPrograms(std::string_view vertexSource, std::string_view fragmentSource);
@@ -148,12 +141,12 @@ namespace TechEngine {
         // True when it drew, so the forward pass keeps the image's colour instead of clearing it.
         bool drawSky(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view);
 
-        // Null when the view draws no sky.
-        const GpuCopy* findSkyImage(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view) const;
+        // Null when the packet has no active sky light, or its image has no texture yet.
+        const GpuCopy* findSkyImage(const FrameView& frame, const GpuCopies& copies) const;
 
         void drawForward(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view, bool keepsColor);
 
-        std::error_code writeViewUniforms(const FrameView& frame, const PacketCamera& camera, const ViewDraw& view);
+        std::error_code writeViewUniforms(const FrameView& frame, const GpuCopies& copies, const PacketCamera& camera, const ViewDraw& view);
 
         // Only inside a forward pass whose view uniforms are bound.
         void drawScene(const FrameView& frame, const GpuCopies& copies, ViewMode mode);
@@ -167,19 +160,11 @@ namespace TechEngine {
 
         void renderDfgTable();
 
-        // For a pass with one program and one pipeline. A failure logs and keeps the pass's previous program and pipeline, or
-        // leaves neither when there were none, and the other passes keep theirs.
-        void buildPassProgram(std::string_view vertexSource, std::string_view fragmentSource, PipelineDescription description, const char* pass, ProgramHandle& program, PipelineHandle& pipeline);
-
-        void destroyPassProgram(ProgramHandle& program, PipelineHandle& pipeline);
-
         static PipelineDescription describePipeline(DrawBucket bucket, ProgramHandle forward, ProgramHandle cutout, ProgramHandle blended, FillMode fill);
 
         static PipelineDescription describeShapePipeline();
 
         static PipelineDescription describeGridPipeline();
-
-        static PipelineDescription describeFullscreenPipeline();
 
         static Mat4 getViewProjection(const PacketCamera& camera, const RenderExtent& extent);
 

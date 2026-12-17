@@ -15,7 +15,7 @@
 namespace TechEngine {
     struct Shader;
 
-    inline constexpr BlobKind RENDERER_SETTINGS_KIND{0x53524554, 6};
+    inline constexpr BlobKind RENDERER_SETTINGS_KIND{0x53524554, 7};
 
     inline constexpr StringId RENDERER_SETTINGS_TYPE_TAG{"TechEngine.RendererSettings"};
 
@@ -29,6 +29,9 @@ namespace TechEngine {
         AssetRef<Shader> finalShader;
         AssetRef<Shader> dfgShader;
         AssetRef<Shader> skyShader;
+        AssetRef<Shader> skyCubeShader;
+        AssetRef<Shader> skyPrefilterShader;
+        AssetRef<Shader> skyShShader;
         Tonemap tonemap = Tonemap::PbrNeutral;
 
         void write(std::vector<std::byte>& out) const;

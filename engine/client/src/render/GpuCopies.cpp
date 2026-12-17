@@ -286,6 +286,9 @@ namespace TechEngine {
         copy.finalShader = {};
         copy.dfgShader = {};
         copy.skyShader = {};
+        copy.skyCubeShader = {};
+        copy.skyPrefilterShader = {};
+        copy.skyShShader = {};
         copy.tonemap = settings.tonemap;
         std::size_t dependency = 0;
         const auto takeSlot = [&](const AssetRef<Shader>& shader, ResourceSlotId& out) {
@@ -305,6 +308,9 @@ namespace TechEngine {
         takeSlot(settings.finalShader, copy.finalShader);
         takeSlot(settings.dfgShader, copy.dfgShader);
         takeSlot(settings.skyShader, copy.skyShader);
+        takeSlot(settings.skyCubeShader, copy.skyCubeShader);
+        takeSlot(settings.skyPrefilterShader, copy.skyPrefilterShader);
+        takeSlot(settings.skyShShader, copy.skyShShader);
         m_shaderGeneration++;
     }
 

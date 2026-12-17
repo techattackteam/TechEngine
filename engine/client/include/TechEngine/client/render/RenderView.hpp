@@ -11,7 +11,7 @@ namespace TechEngine {
 
     enum class ViewCameraSource : std::uint8_t { MainCamera, Pose };
 
-    // The forward shaders compare these values as numbers, in engine/assets/client/shaders/ForwardCommon.glsl; change both together.
+    // The forward shaders compare these values as numbers, in engine/assets/client/shaders/forward/ForwardCommon.glsl; change both together.
     enum class ViewMode : std::uint8_t { Lit, Unlit, Wireframe, Normals, Roughness, Metallic, Occlusion };
 
     struct ViewRequest {

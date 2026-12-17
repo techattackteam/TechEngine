@@ -1,4 +1,4 @@
-const float PI = 3.14159265359;
+#include "shaders/common/Math.glsl"
 
 // Every alpha below is the perceptual roughness squared.
 

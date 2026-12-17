@@ -1,3 +1,4 @@
+#include "shaders/common/Math.glsl"
 #include "Lobes.glsl"
 
 vec2 hammersley(uint i, uint count) {
