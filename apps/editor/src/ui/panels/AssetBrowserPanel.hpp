@@ -9,6 +9,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 struct ImGuiMultiSelectIO;
@@ -37,6 +38,7 @@ namespace TechEngine {
         TextEditField m_createNameField;
         bool m_deleteRequested = false;
         std::vector<std::string> m_deletePaths;
+        std::error_code m_previewSubmitError;
         std::uint64_t m_deleteSequence = 0;
 
     public:

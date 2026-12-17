@@ -1,4 +1,5 @@
 #include <TechEngine/core/resources/Side.hpp>
+#include <TechEngine/testing/LogCapture.hpp>
 
 #include <assets/index/AssetIndex.hpp>
 #include <edit/snapshot/EditorSnapshot.hpp>
@@ -8,6 +9,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -65,10 +67,18 @@ struct HeadlessBrowser {
 
     void frame(const EditorSnapshot& snapshot) {
         ImGui::NewFrame();
-        ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
-        ImGui::SetNextWindowSize(ImVec2(640.0f, 480.0f));
-        panel.draw(snapshot);
+        draw(snapshot);
         ImGui::Render();
+    }
+
+    std::string frameText(const EditorSnapshot& snapshot) {
+        ImGui::NewFrame();
+        ImGui::LogToBuffer();
+        draw(snapshot);
+        std::string text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+        ImGui::LogFinish();
+        ImGui::Render();
+        return text;
     }
 
     std::string savedLayout() const {
@@ -76,7 +86,23 @@ struct HeadlessBrowser {
         const char* text = ImGui::SaveIniSettingsToMemory(&size);
         return std::string(text, size);
     }
+
+private:
+    void draw(const EditorSnapshot& snapshot) {
+        ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+        ImGui::SetNextWindowSize(ImVec2(640.0f, 480.0f));
+        panel.draw(snapshot);
+    }
 };
+
+static const ImGuiWindow* findChildWindow(const std::string_view name) {
+    for (const ImGuiWindow* window: ImGui::GetCurrentContext()->Windows) {
+        if (std::string_view(window->Name).find(name) != std::string_view::npos) {
+            return window;
+        }
+    }
+    return nullptr;
+}
 
 TEST_CASE("the remembered open folder is read from the layout before the first frame", "[editor][ui][browser]") {
     const HeadlessBrowser browser(rememberedLayout(SPONZA_FOLDER));
@@ -142,4 +168,41 @@ TEST_CASE("the open folder is saved in the layout and read back from it", "[edit
     CHECK(saved.find("OpenFolder=" + std::string(SPONZA_FOLDER)) != std::string::npos);
     const HeadlessBrowser reopened(saved);
     CHECK(reopened.panel.getOpenFolder() == SPONZA_FOLDER);
+}
+
+TEST_CASE("a refused delete preview shows the refusal in the dialog instead of waiting for an answer", "[editor][ui][browser]") {
+    const TechEngineTests::LogCaptureGuard logs;
+    HeadlessBrowser browser;
+    EditorSnapshot snapshot = listedFolders(1, {});
+    ListedEntry& file = snapshot.listing.emplace_back();
+    file.path = std::string(CLIENT_FOLDER) + "/Notes.txt";
+    file.side = Side::Client;
+    file.kind = ListedKind::Other;
+    browser.frame(snapshot);
+    browser.frame(snapshot);
+    REQUIRE(browser.panel.getOpenFolder() == CLIENT_FOLDER);
+    const auto frame = [&browser, &snapshot] {
+        browser.frame(snapshot);
+    };
+
+    const ImGuiWindow* files = findChildWindow("##files");
+    REQUIRE(files != nullptr);
+    const ImVec2 tile = files->DC.CursorStartPos;
+    TechEngineTests::clickAt(ImVec2(tile.x + 20.0f, tile.y + 20.0f), ImGuiMouseButton_Right, frame);
+    frame();
+    REQUIRE_FALSE(ImGui::GetCurrentContext()->OpenPopupStack.empty());
+    const ImGuiWindow* menu = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
+    REQUIRE(menu != nullptr);
+    const ImVec2 deleteItem = menu->DC.CursorStartPos;
+    TechEngineTests::clickAt(ImVec2(deleteItem.x + 10.0f, deleteItem.y + ImGui::GetFontSize() * 0.5f), ImGuiMouseButton_Left, frame);
+    frame();
+    const std::string text = browser.frameText(snapshot);
+
+    const auto refusals = std::ranges::count_if(logs.getMessages(), [](const std::string& message) {
+        return message.find("refused an edit") != std::string::npos;
+    });
+    CHECK(refusals == 1);
+    CHECK(text.find("Delete this file or folder?") != std::string::npos);
+    CHECK(text.find("Cannot find the files that use it: command queue is closed") != std::string::npos);
+    CHECK(text.find("Finding the files that use it...") == std::string::npos);
 }

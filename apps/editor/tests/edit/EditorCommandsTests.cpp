@@ -1,8 +1,10 @@
 #include <TechEngine/app/App.hpp>
+#include <TechEngine/app/SimulationError.hpp>
 #include <TechEngine/base/diagnostics/Log.hpp>
 #include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/resources/ResourceCache.hpp>
 #include <TechEngine/core/resources/ResourceHandle.hpp>
+#include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
 #include <TechEngine/core/scene/ComponentTypeId.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
@@ -20,6 +22,7 @@
 #include <edit/assets/CreateFolderCommand.hpp>
 #include <edit/assets/CreateMaterialCommand.hpp>
 #include <edit/fields/FieldValue.hpp>
+#include <edit/scene/InspectorCommands.hpp>
 #include <edit/session/EditSession.hpp>
 #include <edit/session/EditTestScene.hpp>
 #include <edit/snapshot/EditorSnapshot.hpp>
@@ -295,6 +298,53 @@ TEST_CASE("a sender on an app that is not running applies nothing and logs the r
         return message.find("refused an edit") != std::string::npos;
     });
     CHECK(refusals == 18);
+}
+
+TEST_CASE("every sender method returns the queue's refusal to its caller", "[editor][edit][commands]") {
+    const TechEngineTests::LogCaptureGuard logs;
+    CommandsAppProbe app;
+    EditorCommands commands{app, app.session, app.getRegistry(), app.getFiles(), app.getResources(), app.getSceneHandle(), app.assets, app.project, app.tasks};
+    TechEngine::ModelImportRequest model;
+    model.sourcePath = "project://assets/client/Kart.gltf";
+    TechEngine::SkyImportRequest sky;
+    sky.sourcePath = "project://assets/client/Sky.hdr";
+    TechEngine::MaterialCreateRequest material;
+    material.folder = "project://assets/client";
+    material.name = "Material";
+    TechEngine::FolderCreateRequest folder;
+    folder.folder = "project://assets/client";
+    folder.name = "Walls";
+
+    const std::vector<std::error_code> results{
+        commands.create(Entity{}),
+        commands.destroy({Entity{0, 0}}),
+        commands.reparent({Entity{0, 0}}, Entity{}, 0),
+        commands.rename({Entity{0, 0}}, "Name"),
+        commands.select({Entity{0, 0}}, Entity{0, 0}, 1),
+        commands.setField({Entity{0, 0}}, TechEngine::ComponentTypeId{}, 0, FieldValue{1.0f}),
+        commands.setAssetField({Entity{0, 0}}, TechEngine::ComponentTypeId{}, 0, TechEngine::ResourceId{}),
+        commands.setRotationAxis({Entity{0, 0}}, Entity{0, 0}, TechEngine::Quat(1.0f, 0.0f, 0.0f, 0.0f), 0, 1.0f),
+        commands.setWorldAxis({Entity{0, 0}}, Entity{0, 0}, TechEngine::Quat(1.0f, 0.0f, 0.0f, 0.0f), TechEngine::TransformPart::Position, 0, 1.0f),
+        commands.gizmoEdit({Entity{0, 0}}, Entity{0, 0}, TechEngine::Mat4(1.0f), 1),
+        commands.addComponent({Entity{0, 0}}, TechEngine::ComponentTypeId{}),
+        commands.removeComponent({Entity{0, 0}}, TechEngine::ComponentTypeId{}),
+        commands.placeModel("project://assets/client/Kart/Kart.temodel", Entity{}),
+        commands.refreshAssets(),
+        commands.reloadShaders(),
+        commands.createModel(model),
+        commands.createSky(sky),
+        commands.createMaterial(material),
+        commands.createFolder(folder),
+        commands.previewDelete({"project://assets/client/Kart.gltf"}, 1),
+        commands.deleteAssets({"project://assets/client/Kart.gltf"}),
+        commands.save(),
+        commands.saveAndClose(),
+    };
+
+    CHECK(std::ranges::all_of(results, [](const std::error_code& result) {
+        return result == TechEngine::SimulationError::CommandQueueClosed;
+    }));
+    CHECK(TechEngineTests::AppTestAccess::scene(app).getRoots().empty());
 }
 
 TEST_CASE("save and save and close reach the live scene through the running simulation", "[editor][edit][commands][save][integration][os]") {

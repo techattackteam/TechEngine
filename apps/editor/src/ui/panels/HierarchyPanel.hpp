@@ -21,7 +21,8 @@ namespace TechEngine {
         EditorCommands* m_commands = nullptr;
         std::unordered_set<Entity> m_collapsed;
         std::vector<std::size_t> m_visibleRows;
-        // Main's own set: the rows draw it, and it replaces the snapshot's until the snapshot carries m_sentSequence.
+        // Main's own set: the rows draw it, and it replaces the snapshot's until the snapshot carries m_sentSequence, the
+        // last selection the queue accepted.
         std::vector<Entity> m_selection;
         Entity m_active;
         std::uint64_t m_sentSequence = 0;
@@ -32,6 +33,8 @@ namespace TechEngine {
 
     public:
         explicit HierarchyPanel(EditorCommands& commands);
+
+        const std::vector<Entity>& getSelection() const;
 
     protected:
         void onDraw(const EditorSnapshot& snapshot) override;
