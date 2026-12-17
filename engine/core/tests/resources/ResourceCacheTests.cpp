@@ -407,6 +407,46 @@ TEST_CASE("a second request for the same id shares one entry and counts both acq
     REQUIRE(harness.cache.resolve(second) == harness.cache.resolve(first));
 }
 
+TEST_CASE("a typed request for an asset of another type fails its load with BadMagic", "[core][resources][cache]") {
+    CacheHarness harness;
+    harness.source.addWatchedAsset(ROOT_ID, "watched");
+    const ResourceHandle<CacheResource> handle = harness.request(ROOT_ID);
+
+    REQUIRE(harness.cache.runLoadingPhase() == ReadError::BadMagic);
+
+    REQUIRE(harness.state(handle) == ResourceState::Failed);
+    REQUIRE(harness.error(handle) == ReadError::BadMagic);
+    REQUIRE(harness.acquireCount(handle) == 1);
+    REQUIRE(harness.cache.resolve(handle) == nullptr);
+    REQUIRE(harness.takeUploads().empty());
+}
+
+TEST_CASE("a typed request for an entry known as another type returns BadMagic and acquires nothing", "[core][resources][cache]") {
+    CacheHarness harness;
+    harness.source.addWatchedAsset(ROOT_ID, "watched");
+    const ResourceHandle<WatchedResource> watched = harness.request<WatchedResource>(ROOT_ID);
+
+    SECTION("loaded") {
+        REQUIRE(harness.cache.runLoadingPhase() == std::error_code{});
+    }
+
+    SECTION("still pending") {
+    }
+
+    ResourceHandle<CacheResource> wrong;
+    REQUIRE(harness.cache.request(ROOT_ID, wrong) == ReadError::BadMagic);
+    REQUIRE_FALSE(wrong.valid());
+    REQUIRE(harness.acquireCount(watched) == 1);
+
+    const ResourceHandle<WatchedResource> second = harness.request<WatchedResource>(ROOT_ID);
+    REQUIRE(second == watched);
+    REQUIRE(harness.acquireCount(watched) == 2);
+
+    REQUIRE(harness.cache.runLoadingPhase() == std::error_code{});
+    REQUIRE(harness.state(watched) == ResourceState::Ready);
+    REQUIRE(harness.cache.resolve(watched)->label == "watched");
+}
+
 TEST_CASE("a loading phase with nothing pending reports no error", "[core][resources][cache]") {
     CacheHarness harness;
 

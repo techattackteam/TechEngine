@@ -77,6 +77,9 @@ namespace TechEngine {
         if (known != m_byId.end()) {
             ResourceEntry* entry = m_slots->find(known->second);
             TE_ASSERT(entry != nullptr, "Resource {0:#018x} is indexed on a slot that no longer exists", id.value());
+            if (typeTag != StringId{} && entry->typeTag != StringId{} && entry->typeTag != typeTag) {
+                return ReadError::BadMagic;
+            }
             entry->acquires++;
             out = known->second;
             return {};
@@ -339,11 +342,10 @@ namespace TechEngine {
         std::error_code loadError = m_source->read(entry.id, bytes);
         if (!loadError) {
             const TypeRecord* record = findTypeForBytes(bytes);
-            const bool kindChanged = record != nullptr && reload && entry.typeTag != StringId{} && entry.typeTag != record->typeTag;
-            if (record == nullptr || kindChanged) {
+            const bool holdsOtherType = record != nullptr && entry.typeTag != StringId{} && entry.typeTag != record->typeTag;
+            if (record == nullptr || holdsOtherType) {
                 loadError = ReadError::BadMagic;
             } else {
-                TE_CHECK(entry.typeTag == StringId{} || entry.typeTag == record->typeTag, "Resource {0:#018x} was requested as {1}, but it holds {2}", entry.id.value(), entry.typeTag, record->typeTag);
                 completion.payload = std::unique_ptr<void, ResourcePayloadDeleter>{record->createPayload(), record->destroyPayload};
                 loadError = record->load(bytes, completion.payload.get(), completion.dependencies);
                 if (loadError) {
