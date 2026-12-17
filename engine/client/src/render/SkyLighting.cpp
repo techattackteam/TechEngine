@@ -145,6 +145,7 @@ namespace TechEngine {
         TE_PROFILER_GPU_SITE(sourceZone, "Sky source");
         SkyBakeUniforms uniforms;
         uniforms.source = m_device->getBindlessHandle(image.texture);
+        uniforms.sourceSize = image.textureHeight;
         uniforms.targetSize = CUBE_SIZE;
         for (std::uint32_t face = 0; face < CUBE_FACE_COUNT; face++) {
             uniforms.face = face;

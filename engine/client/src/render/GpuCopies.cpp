@@ -231,6 +231,7 @@ namespace TechEngine {
         for (std::size_t level = 0; level < texture.mips.size(); level++) {
             m_device->updateTexture(copy.texture, static_cast<std::uint32_t>(level), texture.mips[level]);
         }
+        copy.textureHeight = texture.height;
         m_device->makeTextureResident(copy.texture);
         refreshMaterialsNaming(record.slot, m_device->getBindlessHandle(copy.texture));
     }

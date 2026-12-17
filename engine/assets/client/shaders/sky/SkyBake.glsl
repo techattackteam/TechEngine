@@ -4,6 +4,7 @@ layout (std140, binding = 3) uniform SkyBakeUniforms {
     uvec2 source;
     uint face;
     float roughness;
+    // The image's height in the cube pass, and the source cube's face size in the prefilter and the SH passes.
     uint sourceSize;
     uint sourceLevel;
     uint targetSize;

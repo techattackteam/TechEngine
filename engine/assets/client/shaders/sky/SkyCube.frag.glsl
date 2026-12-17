@@ -10,8 +10,8 @@ void main() {
     vec2 uvDy = dFdy(uv);
     uvDx.x -= round(uvDx.x);
     uvDy.x -= round(uvDy.x);
-    vec2 imageSize = vec2(textureSize(sampler2D(source), 0));
-    float footprint = length(vec2(uvDx.y, uvDy.y)) * imageSize.y;
+    // textureSize on a bindless sampler crashes Mesa's shader compiler under zink, so the height comes in sourceSize.
+    float footprint = length(vec2(uvDx.y, uvDy.y)) * float(sourceSize);
     float lod = log2(max(footprint, 1.0));
     outColor = vec4(textureLod(sampler2D(source), uv, lod).rgb, 1.0);
 }

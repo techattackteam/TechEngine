@@ -47,6 +47,7 @@ namespace TechEngine {
         GeometryRange geometry;
         std::vector<GpuMeshSlot> meshSlots;
         TextureHandle texture;
+        std::uint32_t textureHeight = 0;
         std::uint32_t materialRecord = DEFAULT_MATERIAL_RECORD;
         MaterialAlphaMode alphaMode{};
         bool doubleSided = false;
