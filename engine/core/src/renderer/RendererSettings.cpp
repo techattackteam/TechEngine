@@ -22,6 +22,9 @@ namespace TechEngine {
         writer.write(finalShader);
         writer.write(dfgShader);
         writer.write(skyShader);
+        writer.write(skyCubeShader);
+        writer.write(skyPrefilterShader);
+        writer.write(skyShShader);
         writer.write(static_cast<std::uint8_t>(tonemap));
     }
 
@@ -43,6 +46,9 @@ namespace TechEngine {
         AssetRef<Shader> readFinalShader;
         AssetRef<Shader> readDfgShader;
         AssetRef<Shader> readSkyShader;
+        AssetRef<Shader> readSkyCubeShader;
+        AssetRef<Shader> readSkyPrefilterShader;
+        AssetRef<Shader> readSkyShShader;
         std::uint8_t readTonemap = 0;
         reader.read(readId);
         reader.read(readForwardShader);
@@ -51,6 +57,9 @@ namespace TechEngine {
         reader.read(readFinalShader);
         reader.read(readDfgShader);
         reader.read(readSkyShader);
+        reader.read(readSkyCubeShader);
+        reader.read(readSkyPrefilterShader);
+        reader.read(readSkyShShader);
         reader.read(readTonemap);
 
         if (!reader.ok()) {
@@ -68,6 +77,9 @@ namespace TechEngine {
         finalShader = readFinalShader;
         dfgShader = readDfgShader;
         skyShader = readSkyShader;
+        skyCubeShader = readSkyCubeShader;
+        skyPrefilterShader = readSkyPrefilterShader;
+        skyShShader = readSkyShShader;
         tonemap = static_cast<Tonemap>(readTonemap);
         return {};
     }
@@ -97,6 +109,15 @@ namespace TechEngine {
         }
         if (settings->skyShader.id != ResourceId{}) {
             dependencies.push_back(settings->skyShader.id);
+        }
+        if (settings->skyCubeShader.id != ResourceId{}) {
+            dependencies.push_back(settings->skyCubeShader.id);
+        }
+        if (settings->skyPrefilterShader.id != ResourceId{}) {
+            dependencies.push_back(settings->skyPrefilterShader.id);
+        }
+        if (settings->skyShShader.id != ResourceId{}) {
+            dependencies.push_back(settings->skyShShader.id);
         }
         return {};
     }

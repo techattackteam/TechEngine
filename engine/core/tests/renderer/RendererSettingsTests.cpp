@@ -39,6 +39,9 @@ static constexpr ResourceId GRID_SHADER_ID{0x7265736500000004};
 static constexpr ResourceId FINAL_SHADER_ID{0x7265736500000005};
 static constexpr ResourceId DFG_SHADER_ID{0x7265736500000006};
 static constexpr ResourceId SKY_SHADER_ID{0x7265736500000007};
+static constexpr ResourceId SKY_CUBE_SHADER_ID{0x7265736500000008};
+static constexpr ResourceId SKY_PREFILTER_SHADER_ID{0x7265736500000009};
+static constexpr ResourceId SKY_SH_SHADER_ID{0x726573650000000a};
 
 // Not the default tonemap, so a round trip that drops it fails.
 static RendererSettings makeSettings() {
@@ -50,6 +53,9 @@ static RendererSettings makeSettings() {
     settings.finalShader = AssetRef<Shader>{FINAL_SHADER_ID, {}};
     settings.dfgShader = AssetRef<Shader>{DFG_SHADER_ID, {}};
     settings.skyShader = AssetRef<Shader>{SKY_SHADER_ID, {}};
+    settings.skyCubeShader = AssetRef<Shader>{SKY_CUBE_SHADER_ID, {}};
+    settings.skyPrefilterShader = AssetRef<Shader>{SKY_PREFILTER_SHADER_ID, {}};
+    settings.skyShShader = AssetRef<Shader>{SKY_SH_SHADER_ID, {}};
     settings.tonemap = TechEngine::Tonemap::Reinhard;
     return settings;
 }
@@ -83,7 +89,7 @@ public:
     }
 };
 
-TEST_CASE("renderer settings naming a forward, a shape, a grid, a final, a DFG and a sky shader and a tonemap write and read back equal", "[core][renderer]") {
+TEST_CASE("renderer settings naming a forward, a shape, a grid, a final, a DFG, a sky, a sky cube, a sky prefilter and a sky SH shader and a tonemap write and read back equal", "[core][renderer]") {
     const RendererSettings written = makeSettings();
     RendererSettings loaded;
 
@@ -130,7 +136,7 @@ TEST_CASE("read rejects renderer settings bytes that break the container and lea
         expected = ReadError::Truncated;
     }
 
-    SECTION("bytes cut inside the sky shader") {
+    SECTION("bytes cut inside the sky SH shader") {
         bytes = writeSettings(makeSettings());
         bytes.resize(bytes.size() - 2);
         expected = ReadError::Truncated;
@@ -140,6 +146,22 @@ TEST_CASE("read rejects renderer settings bytes that break the container and lea
         bytes = writeSettings(makeSettings());
         bytes.back() = std::byte{TechEngine::TONEMAP_COUNT};
         expected = ReadError::Malformed;
+    }
+
+    SECTION("a version 6 settings asset, which named no sky cube, sky prefilter or sky SH shader") {
+        std::vector<std::byte> older;
+        Writer writer{older};
+        writer.writeHeader(TechEngine::BlobKind{TechEngine::RENDERER_SETTINGS_KIND.magic, 6});
+        writer.write(SETTINGS_ID.value());
+        writer.write(FORWARD_SHADER_ID.value());
+        writer.write(SHAPE_SHADER_ID.value());
+        writer.write(GRID_SHADER_ID.value());
+        writer.write(FINAL_SHADER_ID.value());
+        writer.write(DFG_SHADER_ID.value());
+        writer.write(SKY_SHADER_ID.value());
+        writer.write(static_cast<std::uint8_t>(TechEngine::Tonemap::PbrNeutral));
+        bytes = std::move(older);
+        expected = ReadError::BadVersion;
     }
 
     SECTION("a version 5 settings asset, which named no sky shader") {
@@ -245,7 +267,7 @@ TEST_CASE("read rejects renderer settings bytes that break the container and lea
     CHECK(loaded == RendererSettings{});
 }
 
-TEST_CASE("the renderer settings loader names its forward, shape, grid, final, DFG and sky shaders, in that order", "[core][renderer][resources]") {
+TEST_CASE("the renderer settings loader names its forward, shape, grid, final, DFG, sky, sky cube, sky prefilter and sky SH shaders, in that order", "[core][renderer][resources]") {
     const RendererSettings written = makeSettings();
     RendererSettings payload;
     std::vector<ResourceId> dependencies{ResourceId{0x7265736500000099}};
@@ -253,7 +275,7 @@ TEST_CASE("the renderer settings loader names its forward, shape, grid, final, D
     REQUIRE(RendererSettings::loadPayload(writeSettings(written), &payload, dependencies) == std::error_code{});
 
     CHECK(payload == written);
-    CHECK(dependencies == std::vector<ResourceId>{FORWARD_SHADER_ID, SHAPE_SHADER_ID, GRID_SHADER_ID, FINAL_SHADER_ID, DFG_SHADER_ID, SKY_SHADER_ID});
+    CHECK(dependencies == std::vector<ResourceId>{FORWARD_SHADER_ID, SHAPE_SHADER_ID, GRID_SHADER_ID, FINAL_SHADER_ID, DFG_SHADER_ID, SKY_SHADER_ID, SKY_CUBE_SHADER_ID, SKY_PREFILTER_SHADER_ID, SKY_SH_SHADER_ID});
 }
 
 TEST_CASE("the renderer settings loader leaves out a shader that is not set and keeps the others in order", "[core][renderer][resources]") {
@@ -264,7 +286,7 @@ TEST_CASE("the renderer settings loader leaves out a shader that is not set and 
 
     REQUIRE(RendererSettings::loadPayload(writeSettings(written), &payload, dependencies) == std::error_code{});
 
-    CHECK(dependencies == std::vector<ResourceId>{SHAPE_SHADER_ID, GRID_SHADER_ID, FINAL_SHADER_ID, DFG_SHADER_ID, SKY_SHADER_ID});
+    CHECK(dependencies == std::vector<ResourceId>{SHAPE_SHADER_ID, GRID_SHADER_ID, FINAL_SHADER_ID, DFG_SHADER_ID, SKY_SHADER_ID, SKY_CUBE_SHADER_ID, SKY_PREFILTER_SHADER_ID, SKY_SH_SHADER_ID});
 }
 
 TEST_CASE("the renderer settings loader names no dependency when no shader is set", "[core][renderer][resources]") {
@@ -275,6 +297,9 @@ TEST_CASE("the renderer settings loader names no dependency when no shader is se
     written.finalShader = {};
     written.dfgShader = {};
     written.skyShader = {};
+    written.skyCubeShader = {};
+    written.skyPrefilterShader = {};
+    written.skyShShader = {};
     RendererSettings payload;
     std::vector<ResourceId> dependencies{ResourceId{0x7265736500000099}};
 
@@ -304,6 +329,9 @@ TEST_CASE("a cache loads renderer settings together with the shaders they name",
     harness.source.addAsset(FINAL_SHADER_ID, writeShaderNamed(FINAL_SHADER_ID));
     harness.source.addAsset(DFG_SHADER_ID, writeShaderNamed(DFG_SHADER_ID));
     harness.source.addAsset(SKY_SHADER_ID, writeShaderNamed(SKY_SHADER_ID));
+    harness.source.addAsset(SKY_CUBE_SHADER_ID, writeShaderNamed(SKY_CUBE_SHADER_ID));
+    harness.source.addAsset(SKY_PREFILTER_SHADER_ID, writeShaderNamed(SKY_PREFILTER_SHADER_ID));
+    harness.source.addAsset(SKY_SH_SHADER_ID, writeShaderNamed(SKY_SH_SHADER_ID));
     ResourceHandle<RendererSettings> handle;
 
     REQUIRE(harness.cache.request(SETTINGS_ID, handle) == std::error_code{});
@@ -321,6 +349,9 @@ TEST_CASE("a cache loads renderer settings together with the shaders they name",
     CHECK(settings->finalShader.id == FINAL_SHADER_ID);
     CHECK(settings->dfgShader.id == DFG_SHADER_ID);
     CHECK(settings->skyShader.id == SKY_SHADER_ID);
+    CHECK(settings->skyCubeShader.id == SKY_CUBE_SHADER_ID);
+    CHECK(settings->skyPrefilterShader.id == SKY_PREFILTER_SHADER_ID);
+    CHECK(settings->skyShShader.id == SKY_SH_SHADER_ID);
     CHECK(settings->tonemap == TechEngine::Tonemap::Reinhard);
 
     harness.cache.release(handle);
@@ -337,6 +368,9 @@ TEST_CASE("a shader the renderer settings name that does not load fails the load
     harness.source.addAsset(FINAL_SHADER_ID, writeShaderNamed(FINAL_SHADER_ID));
     harness.source.addAsset(DFG_SHADER_ID, writeShaderNamed(DFG_SHADER_ID));
     harness.source.addAsset(SKY_SHADER_ID, writeShaderNamed(SKY_SHADER_ID));
+    harness.source.addAsset(SKY_CUBE_SHADER_ID, writeShaderNamed(SKY_CUBE_SHADER_ID));
+    harness.source.addAsset(SKY_PREFILTER_SHADER_ID, writeShaderNamed(SKY_PREFILTER_SHADER_ID));
+    harness.source.addAsset(SKY_SH_SHADER_ID, writeShaderNamed(SKY_SH_SHADER_ID));
     ResourceHandle<RendererSettings> handle;
 
     REQUIRE(harness.cache.request(SETTINGS_ID, handle) == std::error_code{});

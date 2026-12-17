@@ -49,7 +49,7 @@ namespace TechEngine {
         // holds a record for each shader created.
         std::error_code importMissing(std::string_view folder, std::span<const std::string> shaderPaths, ShaderImportResult& out) const;
 
-        // Rewrites the renderer settings at `settingsPath` so each shader field names the shader of the same name in
+        // Rewrites the renderer settings at `settingsPath` so each shader field names the shader at that field's path under
         // `shadersFolder`, found in `records`. Keeps the file's id whatever its format version, because a new shader field
         // bumps the version and the index then skips the old file. `out` is the file's record, for the caller to index.
         std::error_code refreshRendererSettings(std::string_view settingsPath, std::string_view shadersFolder, std::span<const AssetRecord> records, AssetRecord& out) const;

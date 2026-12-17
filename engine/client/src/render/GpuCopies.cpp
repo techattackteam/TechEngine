@@ -231,6 +231,7 @@ namespace TechEngine {
         for (std::size_t level = 0; level < texture.mips.size(); level++) {
             m_device->updateTexture(copy.texture, static_cast<std::uint32_t>(level), texture.mips[level]);
         }
+        copy.textureHeight = texture.height;
         m_device->makeTextureResident(copy.texture);
         refreshMaterialsNaming(record.slot, m_device->getBindlessHandle(copy.texture));
     }
@@ -286,6 +287,9 @@ namespace TechEngine {
         copy.finalShader = {};
         copy.dfgShader = {};
         copy.skyShader = {};
+        copy.skyCubeShader = {};
+        copy.skyPrefilterShader = {};
+        copy.skyShShader = {};
         copy.tonemap = settings.tonemap;
         std::size_t dependency = 0;
         const auto takeSlot = [&](const AssetRef<Shader>& shader, ResourceSlotId& out) {
@@ -305,6 +309,9 @@ namespace TechEngine {
         takeSlot(settings.finalShader, copy.finalShader);
         takeSlot(settings.dfgShader, copy.dfgShader);
         takeSlot(settings.skyShader, copy.skyShader);
+        takeSlot(settings.skyCubeShader, copy.skyCubeShader);
+        takeSlot(settings.skyPrefilterShader, copy.skyPrefilterShader);
+        takeSlot(settings.skyShShader, copy.skyShShader);
         m_shaderGeneration++;
     }
 

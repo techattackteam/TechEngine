@@ -11,6 +11,9 @@ techengine_module(client
         src/render/PacketHistory.cpp
         src/render/PacketMailbox.cpp
         src/render/FrameRenderer.cpp
+        src/render/FrameStreamBuffer.cpp
+        src/render/PassProgram.cpp
+        src/render/SkyLighting.cpp
         src/render/GlRequirements.cpp
         src/render/RenderThread.cpp
         src/render/UploadChannel.cpp
@@ -35,6 +38,9 @@ techengine_module(client
         src/render/MaterialBuffer.hpp
         src/render/PacketMailbox.hpp
         src/render/FrameRenderer.hpp
+        src/render/FrameStreamBuffer.hpp
+        src/render/PassProgram.hpp
+        src/render/SkyLighting.hpp
         src/render/GlRequirements.hpp
         src/render/RenderThread.hpp
         src/render/UploadChannel.hpp

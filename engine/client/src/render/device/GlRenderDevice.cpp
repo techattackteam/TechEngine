@@ -146,6 +146,15 @@ namespace TechEngine {
         }
     }
 
+    void GlRenderDevice::generateMipmaps(const TextureHandle texture) {
+        GpuTexture* gpuTexture = m_textures.find(texture);
+        TE_CHECK(gpuTexture != nullptr, "RenderDevice::generateMipmaps called with a stale or invalid handle");
+        if (gpuTexture == nullptr) {
+            return;
+        }
+        glGenerateTextureMipmap(gpuTexture->id);
+    }
+
     void GlRenderDevice::makeTextureResident(const TextureHandle texture) {
         GpuTexture* gpuTexture = m_textures.find(texture);
         TE_CHECK(gpuTexture != nullptr, "RenderDevice::makeTextureResident called with a stale or invalid handle");

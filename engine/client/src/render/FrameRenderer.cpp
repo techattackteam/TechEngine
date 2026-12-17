@@ -41,8 +41,11 @@ namespace TechEngine {
         // 6. block --- 16 bytes ---
         std::uint32_t lightCount = 0;
         std::uint32_t padding1 = 0;
-        std::uint32_t padding2 = 0;
-        std::uint32_t padding3 = 0;
+        std::uint64_t skyCube = 0;
+        // 7. block --- 16 bytes ---
+        std::uint64_t skyIrradiance = 0;
+        float skyIntensity = 0.0f;
+        float skyLastMip = 0.0f;
     };
 
     struct FinalPassUniforms {
@@ -61,11 +64,11 @@ namespace TechEngine {
         std::uint32_t padding = 0;
     };
 
-    // The engine's forward shaders declare these bindings by number, in engine/assets/client/shaders/ForwardCommon.glsl.
+    // The engine's forward shaders declare these bindings by number, in engine/assets/client/shaders/forward/ForwardCommon.glsl.
     static constexpr std::uint32_t FRAME_UNIFORM_BINDING = 0;
-    // Declared by number in engine/assets/client/shaders/Final.frag.glsl.
+    // Declared by number in engine/assets/client/shaders/image/Final.frag.glsl.
     static constexpr std::uint32_t FINAL_UNIFORM_BINDING = 1;
-    // Declared by number in engine/assets/client/shaders/Sky.frag.glsl.
+    // Declared by number in engine/assets/client/shaders/sky/Sky.frag.glsl.
     static constexpr std::uint32_t SKY_UNIFORM_BINDING = 2;
     static constexpr std::uint32_t MATERIAL_STORAGE_BINDING = 0;
     static constexpr std::uint32_t INSTANCE_WORLD_STORAGE_BINDING = 1;
@@ -99,12 +102,7 @@ namespace TechEngine {
     // Two triangles, whose corners Grid.vert.glsl makes from gl_VertexID.
     static constexpr std::uint32_t GRID_VERTEX_COUNT = 6;
 
-    // One triangle that covers the target, whose corners Final.vert.glsl, Dfg.vert.glsl and Sky.vert.glsl make from gl_VertexID.
-    static constexpr std::uint32_t FULLSCREEN_VERTEX_COUNT = 3;
-
     static constexpr int DFG_TABLE_SIZE = 128;
-
-    static constexpr const char* SHADER_PREAMBLE = "#version 460 core\n#extension GL_ARB_bindless_texture : require\n";
 
     static constexpr const char* CUTOUT_DEFINE = "#define TE_ALPHA_CUTOUT\n";
 
@@ -112,6 +110,7 @@ namespace TechEngine {
 
     void FrameRenderer::initialize(IRenderDevice& device) {
         m_device = &device;
+        m_sky.initialize(device);
     }
 
     void FrameRenderer::prepare(const FrameView& frame, const GpuCopies& copies) {
@@ -133,31 +132,33 @@ namespace TechEngine {
             m_settingsTonemap = settingsCopy->tonemap;
             const GpuCopy* shapeShader = copies.findCopy(settingsCopy->shapeShader);
             if (shapeShader != nullptr) {
-                buildPassProgram(shapeShader->vertexShaderSource, shapeShader->fragmentShaderSource, describeShapePipeline(), "shape", m_shapeProgram, m_shapePipeline);
+                m_shapePass.build(*m_device, shapeShader->vertexShaderSource, shapeShader->fragmentShaderSource, describeShapePipeline(), "shape");
             }
             const GpuCopy* gridShader = copies.findCopy(settingsCopy->gridShader);
             if (gridShader != nullptr) {
-                buildPassProgram(gridShader->vertexShaderSource, gridShader->fragmentShaderSource, describeGridPipeline(), "grid", m_gridProgram, m_gridPipeline);
+                m_gridPass.build(*m_device, gridShader->vertexShaderSource, gridShader->fragmentShaderSource, describeGridPipeline(), "grid");
             }
             const GpuCopy* finalShader = copies.findCopy(settingsCopy->finalShader);
             if (finalShader != nullptr) {
-                buildPassProgram(finalShader->vertexShaderSource, finalShader->fragmentShaderSource, describeFullscreenPipeline(), "final", m_finalProgram, m_finalPipeline);
+                m_finalPass.build(*m_device, finalShader->vertexShaderSource, finalShader->fragmentShaderSource, PassProgram::describeFullscreen(), "final");
             }
             const GpuCopy* dfgShader = copies.findCopy(settingsCopy->dfgShader);
             if (dfgShader != nullptr) {
-                buildPassProgram(dfgShader->vertexShaderSource, dfgShader->fragmentShaderSource, describeFullscreenPipeline(), "DFG", m_dfgProgram, m_dfgPipeline);
+                m_dfgPass.build(*m_device, dfgShader->vertexShaderSource, dfgShader->fragmentShaderSource, PassProgram::describeFullscreen(), "DFG");
                 renderDfgTable();
             }
             const GpuCopy* skyShader = copies.findCopy(settingsCopy->skyShader);
             if (skyShader != nullptr) {
-                buildPassProgram(skyShader->vertexShaderSource, skyShader->fragmentShaderSource, describeFullscreenPipeline(), "sky", m_skyProgram, m_skyPipeline);
+                m_skyPass.build(*m_device, skyShader->vertexShaderSource, skyShader->fragmentShaderSource, PassProgram::describeFullscreen(), "sky");
             }
+            m_sky.buildPrograms(*settingsCopy, copies);
             const GpuCopy* forwardShader = copies.findCopy(settingsCopy->forwardShader);
             if (forwardShader == nullptr) {
                 return;
             }
             buildPrograms(forwardShader->vertexShaderSource, forwardShader->fragmentShaderSource);
         }
+        m_sky.update(findSkyImage(frame, copies));
 
         if (!m_forwardPrograms.pipelines[0].valid()) {
             return;
@@ -189,8 +190,8 @@ namespace TechEngine {
 
     bool FrameRenderer::drawSky(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view) {
         TE_PROFILER_GPU_SITE(skyZone, "Sky");
-        const GpuCopy* image = findSkyImage(frame, copies, view);
-        if (image == nullptr) {
+        const GpuCopy* image = findSkyImage(frame, copies);
+        if (view.viewMode != ViewMode::Lit || view.camera == nullptr || !m_skyPass.pipeline.valid() || image == nullptr || !frame.packet->skyLight.drawAsBackground) {
             return false;
         }
 
@@ -202,7 +203,7 @@ namespace TechEngine {
         uniforms.image = m_device->getBindlessHandle(image->texture);
         uniforms.scale = frame.packet->skyLight.intensity * getExposure(view.camera->settings.exposure);
 
-        const std::error_code writeError = writeStream(m_skyUniforms, std::as_bytes(std::span{&uniforms, 1}));
+        const std::error_code writeError = m_skyUniforms.write(*m_device, std::as_bytes(std::span{&uniforms, 1}));
         if (writeError) {
             TE_LOGGER_ERROR("The sky pass skipped a view because its uniforms were not written: {0}", writeError.message());
             return false;
@@ -213,21 +214,17 @@ namespace TechEngine {
         pass.gpuZone = &skyZone;
         m_device->beginRenderPass(pass);
         m_device->bindUniformBuffer(SKY_UNIFORM_BINDING, m_skyUniforms.buffer, 0, sizeof(SkyPassUniforms));
-        m_device->bindPipeline(m_skyPipeline);
+        m_device->bindPipeline(m_skyPass.pipeline);
         m_device->draw(FULLSCREEN_VERTEX_COUNT, 0);
         m_device->endRenderPass();
         return true;
     }
 
-    const GpuCopy* FrameRenderer::findSkyImage(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view) const {
-        if (view.viewMode != ViewMode::Lit || view.camera == nullptr || frame.packet == nullptr || !m_skyPipeline.valid()) {
+    const GpuCopy* FrameRenderer::findSkyImage(const FrameView& frame, const GpuCopies& copies) const {
+        if (frame.packet == nullptr || !frame.packet->hasSkyLight) {
             return nullptr;
         }
-        const FramePacket& packet = *frame.packet;
-        if (!packet.hasSkyLight || !packet.skyLight.drawAsBackground) {
-            return nullptr;
-        }
-        const GpuCopy* image = copies.findCopy(packet.skyLight.image.handle.slot());
+        const GpuCopy* image = copies.findCopy(frame.packet->skyLight.image.handle.slot());
         if (image == nullptr || !image->texture.valid()) {
             return nullptr;
         }
@@ -244,10 +241,10 @@ namespace TechEngine {
         pass.gpuZone = isWindow ? &windowZone : &viewZone;
         m_device->beginRenderPass(pass);
 
-        const bool drawsShapes = view.drawShapes && m_shapePipeline.valid() && frame.packet != nullptr;
-        const bool drawsGrid = view.drawGrid && m_gridPipeline.valid();
+        const bool drawsShapes = view.drawShapes && m_shapePass.pipeline.valid() && frame.packet != nullptr;
+        const bool drawsGrid = view.drawGrid && m_gridPass.pipeline.valid();
         if (view.camera != nullptr && (m_prepared || drawsShapes || drawsGrid)) {
-            const std::error_code uniformsError = writeViewUniforms(frame, *view.camera, view);
+            const std::error_code uniformsError = writeViewUniforms(frame, copies, *view.camera, view);
             if (uniformsError) {
                 TE_LOGGER_ERROR("A view was skipped because its uniforms were not written: {0}", uniformsError.message());
             } else {
@@ -265,7 +262,7 @@ namespace TechEngine {
         m_device->endRenderPass();
     }
 
-    std::error_code FrameRenderer::writeViewUniforms(const FrameView& frame, const PacketCamera& camera, const ViewDraw& view) {
+    std::error_code FrameRenderer::writeViewUniforms(const FrameView& frame, const GpuCopies& copies, const PacketCamera& camera, const ViewDraw& view) {
         ForwardFrameUniforms uniforms;
         uniforms.viewProjection = getViewProjection(camera, view.extent);
         uniforms.cameraPosition = Vec3(camera.world[3]);
@@ -275,6 +272,13 @@ namespace TechEngine {
         uniforms.dfgTable = m_dfgTable.valid() ? m_device->getBindlessHandle(m_dfgTable) : 0;
 
         uniforms.lightCount = static_cast<std::uint32_t>(m_lights.getLights().size());
+        const GpuCopy* skyImage = findSkyImage(frame, copies);
+        if (skyImage != nullptr && m_sky.holds(*skyImage)) {
+            uniforms.skyCube = m_device->getBindlessHandle(m_sky.getCube());
+            uniforms.skyIrradiance = m_device->getBindlessHandle(m_sky.getIrradiance());
+            uniforms.skyIntensity = frame.packet->skyLight.intensity;
+            uniforms.skyLastMip = static_cast<float>(SkyLighting::CUBE_MIP_COUNT - 1);
+        }
 
         if (hasSun(frame)) {
             const PacketLight<DirectionalLight>& sun = frame.packet->directionalLights[frame.packet->sunIndex];
@@ -284,7 +288,7 @@ namespace TechEngine {
             uniforms.hasSun = 1;
         }
 
-        const std::error_code writeError = writeStream(m_frameUniforms, std::as_bytes(std::span{&uniforms, 1}));
+        const std::error_code writeError = m_frameUniforms.write(*m_device, std::as_bytes(std::span{&uniforms, 1}));
         if (writeError) {
             return writeError;
         }
@@ -321,6 +325,14 @@ namespace TechEngine {
         return m_dfgTable;
     }
 
+    TextureHandle FrameRenderer::getSkyCube() const {
+        return m_sky.getCube();
+    }
+
+    TextureHandle FrameRenderer::getSkyIrradiance() const {
+        return m_sky.getIrradiance();
+    }
+
     float FrameRenderer::getExposure(const float ev100) {
         return 1.0f / (1.2f * std::pow(2.0f, ev100));
     }
@@ -329,14 +341,14 @@ namespace TechEngine {
         if (m_device == nullptr) {
             return;
         }
-        destroyStream(m_skyUniforms);
-        destroyStream(m_finalUniforms);
-        destroyStream(m_shapeStream);
-        destroyStream(m_lightStream);
-        destroyStream(m_commands);
-        destroyStream(m_drawInstances);
-        destroyStream(m_instanceWorlds);
-        destroyStream(m_frameUniforms);
+        m_skyUniforms.destroy(*m_device);
+        m_finalUniforms.destroy(*m_device);
+        m_shapeStream.destroy(*m_device);
+        m_lightStream.destroy(*m_device);
+        m_commands.destroy(*m_device);
+        m_drawInstances.destroy(*m_device);
+        m_instanceWorlds.destroy(*m_device);
+        m_frameUniforms.destroy(*m_device);
         if (m_dfgTarget.valid()) {
             m_device->destroyRenderTarget(m_dfgTarget);
             m_dfgTarget = {};
@@ -345,11 +357,12 @@ namespace TechEngine {
             m_device->destroyTexture(m_dfgTable);
             m_dfgTable = {};
         }
-        destroyPassProgram(m_skyProgram, m_skyPipeline);
-        destroyPassProgram(m_dfgProgram, m_dfgPipeline);
-        destroyPassProgram(m_finalProgram, m_finalPipeline);
-        destroyPassProgram(m_gridProgram, m_gridPipeline);
-        destroyPassProgram(m_shapeProgram, m_shapePipeline);
+        m_sky.shutdown();
+        m_skyPass.destroy(*m_device);
+        m_dfgPass.destroy(*m_device);
+        m_finalPass.destroy(*m_device);
+        m_gridPass.destroy(*m_device);
+        m_shapePass.destroy(*m_device);
         destroyPrograms(m_forwardPrograms);
         m_drawList.clear();
         m_lights = LightList{};
@@ -459,15 +472,15 @@ namespace TechEngine {
     }
 
     std::error_code FrameRenderer::writeFrameStreams(const FrameView& frame) {
-        const std::error_code worldsError = writeStream(m_instanceWorlds, std::as_bytes(std::span{frame.instanceWorlds}));
+        const std::error_code worldsError = m_instanceWorlds.write(*m_device, std::as_bytes(std::span{frame.instanceWorlds}));
         if (worldsError) {
             return worldsError;
         }
-        const std::error_code instancesError = writeStream(m_drawInstances, std::as_bytes(std::span{m_drawList.getInstances()}));
+        const std::error_code instancesError = m_drawInstances.write(*m_device, std::as_bytes(std::span{m_drawList.getInstances()}));
         if (instancesError) {
             return instancesError;
         }
-        const std::error_code commandsError = writeStream(m_commands, std::as_bytes(std::span{m_drawList.getCommands()}));
+        const std::error_code commandsError = m_commands.write(*m_device, std::as_bytes(std::span{m_drawList.getCommands()}));
         if (commandsError) {
             return commandsError;
         }
@@ -475,37 +488,7 @@ namespace TechEngine {
         if (m_lights.getLights().empty()) {
             return {};
         }
-        return writeStream(m_lightStream, std::as_bytes(std::span{m_lights.getLights()}));
-    }
-
-    std::error_code FrameRenderer::writeStream(FrameStreamBuffer& stream, const std::span<const std::byte> data) {
-        if (data.size() > stream.capacity) {
-            BufferDescription description;
-            description.size = std::max(data.size(), stream.capacity * 2);
-            description.usage = BufferUsage::Dynamic;
-            description.debugName = stream.debugName;
-            BufferHandle buffer;
-            const std::error_code createError = m_device->createBuffer(description, buffer);
-            if (createError) {
-                return createError;
-            }
-            // GL keeps a deleted buffer alive until the frames that bound it have finished.
-            if (stream.buffer.valid()) {
-                m_device->destroyBuffer(stream.buffer);
-            }
-            stream.buffer = buffer;
-            stream.capacity = description.size;
-        }
-        m_device->updateBuffer(stream.buffer, 0, data);
-        return {};
-    }
-
-    void FrameRenderer::destroyStream(FrameStreamBuffer& stream) {
-        if (stream.buffer.valid()) {
-            m_device->destroyBuffer(stream.buffer);
-            stream.buffer = {};
-        }
-        stream.capacity = 0;
+        return m_lightStream.write(*m_device, std::as_bytes(std::span{m_lights.getLights()}));
     }
 
     void FrameRenderer::abandonPrograms(const char* step, const std::error_code& error, ForwardPrograms& built) {
@@ -528,18 +511,18 @@ namespace TechEngine {
         if (vertices.empty()) {
             return;
         }
-        const std::error_code writeError = writeStream(m_shapeStream, std::as_bytes(std::span{vertices}));
+        const std::error_code writeError = m_shapeStream.write(*m_device, std::as_bytes(std::span{vertices}));
         if (writeError) {
             TE_LOGGER_ERROR("The shape pass skipped a view because its vertex buffer was not written: {0}", writeError.message());
             return;
         }
-        m_device->bindPipeline(m_shapePipeline);
+        m_device->bindPipeline(m_shapePass.pipeline);
         m_device->bindVertexBuffer(SHAPE_VERTEX_BINDING, m_shapeStream.buffer, 0);
         m_device->draw(static_cast<std::uint32_t>(vertices.size()), 0);
     }
 
     void FrameRenderer::drawGrid() {
-        m_device->bindPipeline(m_gridPipeline);
+        m_device->bindPipeline(m_gridPass.pipeline);
         m_device->draw(GRID_VERTEX_COUNT, 0);
     }
 
@@ -551,20 +534,20 @@ namespace TechEngine {
         pass.gpuZone = &finalZone;
         m_device->beginRenderPass(pass);
 
-        if (m_finalPipeline.valid()) {
+        if (m_finalPass.pipeline.valid()) {
             FinalPassUniforms uniforms;
             uniforms.hdrImage = m_device->getBindlessHandle(view.target->hdrColor);
             uniforms.tonemap = static_cast<std::uint32_t>(view.overridesTonemap ? view.tonemap : m_settingsTonemap);
             uniforms.appliesTonemap = view.viewMode == ViewMode::Lit ? 1 : 0;
 
-            const std::error_code writeError = writeStream(m_finalUniforms, std::as_bytes(std::span{&uniforms, 1}));
+            const std::error_code writeError = m_finalUniforms.write(*m_device, std::as_bytes(std::span{&uniforms, 1}));
             if (writeError) {
                 TE_LOGGER_ERROR("The final pass skipped a view because its uniforms were not written: {0}", writeError.message());
                 m_device->endRenderPass();
                 return;
             }
             m_device->bindUniformBuffer(FINAL_UNIFORM_BINDING, m_finalUniforms.buffer, 0, sizeof(FinalPassUniforms));
-            m_device->bindPipeline(m_finalPipeline);
+            m_device->bindPipeline(m_finalPass.pipeline);
             m_device->draw(FULLSCREEN_VERTEX_COUNT, 0);
         }
 
@@ -573,7 +556,7 @@ namespace TechEngine {
 
     void FrameRenderer::renderDfgTable() {
         TE_PROFILER_GPU_SITE(dfgZone, "DFG");
-        if (!m_dfgPipeline.valid()) {
+        if (!m_dfgPass.pipeline.valid()) {
             return;
         }
         if (!m_dfgTable.valid()) {
@@ -603,44 +586,9 @@ namespace TechEngine {
         pass.debugName = "DFG";
         pass.gpuZone = &dfgZone;
         m_device->beginRenderPass(pass);
-        m_device->bindPipeline(m_dfgPipeline);
+        m_device->bindPipeline(m_dfgPass.pipeline);
         m_device->draw(FULLSCREEN_VERTEX_COUNT, 0);
         m_device->endRenderPass();
-    }
-
-    void FrameRenderer::buildPassProgram(const std::string_view vertexSource, const std::string_view fragmentSource, PipelineDescription description, const char* pass, ProgramHandle& program, PipelineHandle& pipeline) {
-        const std::string vertex = std::string(SHADER_PREAMBLE) + std::string(vertexSource);
-        const std::string fragment = std::string(SHADER_PREAMBLE) + std::string(fragmentSource);
-        ProgramHandle builtProgram;
-        PipelineHandle builtPipeline;
-        const char* outcome = pipeline.valid() ? "keeps its previous program" : "draws nothing until a shader upload rebuilds it";
-        const std::error_code programError = m_device->createProgram(ProgramDescription{vertex, fragment}, builtProgram);
-        if (programError) {
-            TE_LOGGER_ERROR("Failed to create the {0} pass's program, so it {1}: {2}", pass, outcome, programError.message());
-            destroyPassProgram(builtProgram, builtPipeline);
-            return;
-        }
-        description.program = builtProgram;
-        const std::error_code pipelineError = m_device->createPipeline(description, builtPipeline);
-        if (pipelineError) {
-            TE_LOGGER_ERROR("Failed to create the {0} pass's pipeline, so it {1}: {2}", pass, outcome, pipelineError.message());
-            destroyPassProgram(builtProgram, builtPipeline);
-            return;
-        }
-        destroyPassProgram(program, pipeline);
-        program = builtProgram;
-        pipeline = builtPipeline;
-    }
-
-    void FrameRenderer::destroyPassProgram(ProgramHandle& program, PipelineHandle& pipeline) {
-        if (pipeline.valid()) {
-            m_device->destroyPipeline(pipeline);
-            pipeline = {};
-        }
-        if (program.valid()) {
-            m_device->destroyProgram(program);
-            program = {};
-        }
     }
 
     PipelineDescription FrameRenderer::describePipeline(const DrawBucket bucket, const ProgramHandle forward, const ProgramHandle cutout, const ProgramHandle blended, const FillMode fill) {
@@ -677,15 +625,6 @@ namespace TechEngine {
         description.cull = CullMode::None;
         description.depth = DepthState{true, false, CompareOp::Less};
         description.blend = BlendMode::AlphaBlend;
-        return description;
-    }
-
-    PipelineDescription FrameRenderer::describeFullscreenPipeline() {
-        PipelineDescription description;
-        description.topology = PrimitiveTopology::Triangles;
-        description.cull = CullMode::None;
-        description.depth = DepthState{false, false, CompareOp::Always};
-        description.blend = BlendMode::Opaque;
         return description;
     }
 
