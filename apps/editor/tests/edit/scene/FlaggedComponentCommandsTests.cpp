@@ -176,6 +176,29 @@ TEMPLATE_TEST_CASE("ticking the flag on several selected entities is refused wit
     CHECK(warnings.getMessages().size() == 1);
 }
 
+TEMPLATE_TEST_CASE("ticking the flag on an entity without the component, or on a destroyed one, is refused with a warning and changes nothing", "[editor][edit][commands][flag]", CameraMain, DirectionalLightSun, SkyLightActive) {
+    FlaggedEditScene<TestType> edit;
+    const Entity holder = edit.create(true);
+    Entity target;
+
+    SECTION("an entity without the component") {
+        target = edit.scene.createEntity();
+    }
+
+    SECTION("a destroyed entity") {
+        target = edit.create(false);
+        REQUIRE(edit.scene.destroyEntity(target));
+    }
+
+    const TechEngineTests::LogCaptureGuard warnings{TechEngine::Level::Warn};
+    edit.setFlag({target}, true);
+
+    CHECK(edit.isSet(holder));
+    CHECK(edit.countSet() == 1);
+    CHECK(edit.session.getRecords().empty());
+    CHECK(warnings.getMessages().size() == 1);
+}
+
 TEMPLATE_TEST_CASE("unticking the flag on the entity that has it leaves the scene with none", "[editor][edit][commands][flag]", CameraMain, DirectionalLightSun, SkyLightActive) {
     FlaggedEditScene<TestType> edit;
     const Entity holder = edit.create(true);

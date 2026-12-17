@@ -118,15 +118,11 @@ namespace TechEngine {
             TE_LOGGER_WARN("SetFieldCommand applied with an invalid entity");
             return;
         }
-        if (!scene.contains(target) || scene.componentRaw(target, m_component) == nullptr) {
-            TE_LOGGER_WARN("SetFieldCommand applied to entity {0} without component {1}", target, m_component.stringId());
-            return;
-        }
 
         bool targetWasSet = false;
         std::vector<Entity> cleared;
         if (!record.setFlagOnly(scene, target, targetWasSet, cleared)) {
-            TE_LOGGER_WARN("SetFieldCommand: the flag of {0} could not be set on entity {1}", record.tag, target);
+            TE_LOGGER_WARN("SetFieldCommand applied to entity {0} without component {1}", target, m_component.stringId());
             return;
         }
 

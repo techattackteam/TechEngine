@@ -1,4 +1,6 @@
 #include <TechEngine/base/math/Math.hpp>
+#include <TechEngine/base/stringid/StringId.hpp>
+#include <TechEngine/core/resources/AssetRef.hpp>
 #include <TechEngine/core/resources/ResourceHandle.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
@@ -95,10 +97,25 @@ struct RegistryAssignCounted {
     }
 };
 
+struct RegistryFlaggedAsset {};
+
 struct RegistryFlagged {
     std::uint32_t health = 0;
     TechEngine::Vec3 offset = TechEngine::Vec3(0.0f);
     std::vector<std::uint32_t> samples;
+    std::int8_t int8 = 0;
+    std::uint8_t uint8 = 0;
+    std::int16_t int16 = 0;
+    std::uint16_t uint16 = 0;
+    std::int32_t int32 = 0;
+    std::int64_t int64 = 0;
+    std::uint64_t uint64 = 0;
+    float single = 0.0f;
+    double precise = 0.0;
+    std::string label;
+    TechEngine::StringId group;
+    TechEngine::Entity target;
+    TechEngine::AssetRef<RegistryFlaggedAsset> asset;
     bool before = true;
     bool chosen = true;
     bool after = true;
@@ -108,6 +125,19 @@ struct RegistryFlagged {
         archive.field("health", value.health);
         archive.field("offset", value.offset);
         archive.field("samples", value.samples);
+        archive.field("int8", value.int8);
+        archive.field("uint8", value.uint8);
+        archive.field("int16", value.int16);
+        archive.field("uint16", value.uint16);
+        archive.field("int32", value.int32);
+        archive.field("int64", value.int64);
+        archive.field("uint64", value.uint64);
+        archive.field("single", value.single);
+        archive.field("precise", value.precise);
+        archive.field("label", value.label);
+        archive.field("group", value.group);
+        archive.field("target", value.target);
+        archive.field("asset", value.asset);
         archive.field("before", value.before);
         archive.field("chosen", value.chosen);
         archive.field("after", value.after);
@@ -358,7 +388,7 @@ TEST_CASE("a flagged registration records its flag's index in visit order, one p
     REQUIRE(expected < recorder.fields.size());
 
     CHECK(record->flagField == expected);
-    CHECK(record->flagField == 4);
+    CHECK(record->flagField == 17);
     CHECK(record->setFlagOnly != nullptr);
     CHECK(record->countFlagged != nullptr);
 }

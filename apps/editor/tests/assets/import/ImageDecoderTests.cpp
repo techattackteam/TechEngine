@@ -136,6 +136,10 @@ TEST_CASE("a run-length Radiance file cut short is refused, wherever the cut fal
         cut = whole.substr(0, pixels + scanline - 3);
     }
 
+    SECTION("right after the first scanline's opening") {
+        cut = whole.substr(0, pixels + 4);
+    }
+
     SECTION("inside the second scanline's opening") {
         cut = whole.substr(0, pixels + scanline + 2);
     }
@@ -150,6 +154,36 @@ TEST_CASE("a run-length Radiance file cut short is refused, wherever the cut fal
 
     FloatImage image;
     CHECK(ImageDecoder::decodeFloat(asBytes(cut), image) == ProjectError::ImageUnreadable);
+    CHECK(image.pixels.empty());
+}
+
+TEST_CASE("a Radiance file cut inside its resolution line, before the line ends, is refused", "[editor][assets][decoder][d11]") {
+    const std::string whole = TechEngineTests::gradientRadianceFile(5, 3);
+    const std::string cut = whole.substr(0, TechEngineTests::radiancePixelOffset(whole) - 1);
+
+    FloatImage image;
+    CHECK(ImageDecoder::decodeFloat(asBytes(cut), image) == ProjectError::ImageUnreadable);
+    CHECK(image.pixels.empty());
+}
+
+TEST_CASE("a run-length scanline that names another width, counts zero pixels or runs past its width is refused", "[editor][assets][decoder][d11]") {
+    std::string file = TechEngineTests::rleGradientRadianceFile(9, 2);
+    const std::size_t pixels = TechEngineTests::radiancePixelOffset(file);
+
+    SECTION("an opening that names a width of 10") {
+        file[pixels + 3] = static_cast<char>(10);
+    }
+
+    SECTION("a literal of zero pixels") {
+        file[pixels + 4] = static_cast<char>(0);
+    }
+
+    SECTION("a run of 10 pixels in a scanline 9 wide") {
+        file[pixels + 4] = static_cast<char>(128 + 10);
+    }
+
+    FloatImage image;
+    CHECK(ImageDecoder::decodeFloat(asBytes(file), image) == ProjectError::ImageUnreadable);
     CHECK(image.pixels.empty());
 }
 

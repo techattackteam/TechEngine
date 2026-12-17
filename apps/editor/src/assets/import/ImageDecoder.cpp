@@ -169,10 +169,7 @@ namespace TechEngine {
             return false;
         }
         const std::size_t headerEnd = text.find("\n\n");
-        if (headerEnd == std::string_view::npos) {
-            return true;
-        }
-        const std::size_t resolutionEnd = text.find('\n', headerEnd + 2);
+        const std::size_t resolutionEnd = headerEnd == std::string_view::npos ? std::string_view::npos : text.find('\n', headerEnd + 2);
         if (resolutionEnd == std::string_view::npos) {
             return true;
         }
