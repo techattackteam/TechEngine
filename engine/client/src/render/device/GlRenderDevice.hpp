@@ -3,7 +3,7 @@
 #include <render/device/GlProfile.hpp>
 #include <render/device/IRenderDevice.hpp>
 #include <render/device/RenderHandle.hpp>
-#include <render/device/RenderSlots.hpp>
+#include <render/device/RenderObjects.hpp>
 #include <render/device/buffer/Buffer.hpp>
 #include <render/device/fence/FrameFence.hpp>
 #include <render/device/pass/RenderPass.hpp>
@@ -25,17 +25,10 @@ namespace TechEngine {
 
     class GlRenderDevice final : public IRenderDevice {
     private:
-        RenderSlots<BufferHandle, GpuBuffer> m_buffers;
-        RenderSlots<TextureHandle, GpuTexture> m_textures;
-        RenderSlots<ProgramHandle, GpuProgram> m_programs;
-        RenderSlots<PipelineHandle, GpuPipeline> m_pipelines;
-        RenderSlots<RenderTargetHandle, GpuRenderTarget> m_renderTargets;
+        RenderObjects m_objects;
         // Oldest first; frames rise.
         std::vector<GpuFrameFence> m_frameFences;
         std::uint64_t m_completedFrame = 0;
-        PipelineHandle m_boundPipeline;
-        BufferHandle m_boundIndexBuffer;
-        bool m_inPass = false;
         Window* m_window = nullptr;
 #if defined(TE_PROFILE_ENABLED)
         // Opened by beginRenderPass and closed by endRenderPass, which never nest.
@@ -142,9 +135,7 @@ namespace TechEngine {
 #pragma endregion
 
     private:
-        void bindBufferRange(unsigned int target, std::uint32_t binding, BufferHandle buffer, std::size_t offset, std::size_t size, const char* caller);
-
-        const GpuPipeline* getBoundPipeline(const char* caller) const;
+        void bindBufferRange(unsigned int target, std::uint32_t binding, BufferHandle buffer, std::size_t offset, std::size_t size, std::string_view caller);
 
         unsigned int getGlTextureFormat(GpuTextureFormat format) const;
 

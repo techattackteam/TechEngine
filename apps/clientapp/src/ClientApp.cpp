@@ -12,11 +12,12 @@
 #include <utility>
 
 namespace TechEngine {
-    ClientApp::ClientApp(const Role role, std::string title) : App(role), m_title(std::move(title)) {
+    ClientApp::ClientApp(const Role role, std::string title, const RenderBackend backend) : App(role), m_backend(backend), m_title(std::move(title)) {
     }
 
     void ClientApp::startClient(ImGuiHook* imguiHook) {
         const std::error_code startError = m_client.start(
+            m_backend,
             m_engine,
             m_input,
             1280,
@@ -37,6 +38,10 @@ namespace TechEngine {
 
     GLFWwindow* ClientApp::nativeWindow() const {
         return m_client.nativeWindow();
+    }
+
+    RenderBackend ClientApp::getRenderBackend() const {
+        return m_backend;
     }
 
     void ClientApp::detachInput() {

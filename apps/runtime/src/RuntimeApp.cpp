@@ -33,7 +33,7 @@ namespace TechEngine {
     static constexpr std::string_view ASSETS_DIRECTORY = "assets://";
     static constexpr std::string_view COMMON_PACK_PATH = "assets://common.tepack";
 
-    RuntimeApp::RuntimeApp(std::filesystem::path folder) : ClientApp(Role::Client, "TechEngine Runtime Demo"), m_folder(std::move(folder)), m_source(m_files) {
+    RuntimeApp::RuntimeApp(std::filesystem::path folder, const RenderBackend backend) : ClientApp(Role::Client, "TechEngine Runtime Demo", backend), m_folder(std::move(folder)), m_source(m_files) {
     }
 
     void RuntimeApp::init() {

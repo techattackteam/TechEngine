@@ -4,5 +4,5 @@
 #include <RuntimeApp.hpp>
 
 int main() {
-    return TechEngine::runApp<TechEngine::RuntimeApp>(TechEngine::executablePath().parent_path());
+    return TechEngine::runApp<TechEngine::RuntimeApp>(TechEngine::executablePath().parent_path(), TechEngine::RenderBackend::Gl);
 }

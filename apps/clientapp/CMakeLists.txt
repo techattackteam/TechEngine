@@ -5,3 +5,7 @@ techengine_module(clientapp
   SOURCES src/ClientApp.cpp
   HEADERS include/TechEngine/clientapp/ClientApp.hpp
   DEPS    app client)
+
+if (TE_BUILD_TESTS)
+  techengine_test(clientapp SOURCES tests/ClientAppTests.cpp)
+endif ()

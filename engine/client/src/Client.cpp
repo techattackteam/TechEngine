@@ -25,13 +25,14 @@ namespace TechEngine {
         stop();
     }
 
-    std::error_code Client::start(const EngineContext& engine, InputBuffer& input, int width, int height, std::string_view title, std::function<void()> onFailure, ImGuiHook* imguiHook) {
+    std::error_code Client::start(const RenderBackend backend, const EngineContext& engine, InputBuffer& input, int width, int height, std::string_view title, std::function<void()> onFailure, ImGuiHook* imguiHook) {
         {
             const std::lock_guard lock{m_state->wakeMutex};
             if (m_state->initialized) {
                 return ClientError::AlreadyStarted;
             }
-            const std::error_code initializeError = Window::initialize();
+            const WindowPlatform platform = backend == RenderBackend::Null ? WindowPlatform::Null : WindowPlatform::Native;
+            const std::error_code initializeError = Window::initialize(platform);
             if (initializeError) {
                 return initializeError;
             }
@@ -44,7 +45,7 @@ namespace TechEngine {
                 return openError;
             }
             m_state->window.setInputBuffer(&input);
-            if (!m_state->renderer.start(engine.jobs, engine.clock, m_state->window, input, std::move(onFailure), imguiHook)) {
+            if (!m_state->renderer.start(backend, engine.jobs, engine.clock, m_state->window, input, std::move(onFailure), imguiHook)) {
                 stop();
                 return ClientError::RendererStartFailed;
             }

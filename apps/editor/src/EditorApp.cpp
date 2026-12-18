@@ -58,23 +58,23 @@ namespace TechEngine {
     static constexpr std::string_view LAYOUT_FOLDER = "project://editorSettings";
     static constexpr std::string_view LAYOUT_PATH = "project://editorSettings/layout.ini";
 
-    EditorApp::EditorApp(std::filesystem::path projectRoot, std::filesystem::path engineRoot, std::filesystem::path exportFolder, std::filesystem::path runtimePath)
-        : ClientApp(Role::Client, std::string(EDITOR_TITLE)), m_projectRoot(std::move(projectRoot)), m_engineRoot(std::move(engineRoot)), m_exportFolder(std::move(exportFolder)), m_runtimePath(std::move(runtimePath)), m_source(m_files, m_assets),
+    EditorApp::EditorApp(std::filesystem::path projectRoot, std::filesystem::path engineRoot, std::filesystem::path exportFolder, std::filesystem::path runtimePath, const RenderBackend backend)
+        : ClientApp(Role::Client, std::string(EDITOR_TITLE), backend), m_projectRoot(std::move(projectRoot)), m_engineRoot(std::move(engineRoot)), m_exportFolder(std::move(exportFolder)), m_runtimePath(std::move(runtimePath)), m_source(m_files, m_assets),
           m_tasks(
               m_jobs,
               [this] {
                   ClientApp::wakeMainThread();
               }),
-          m_taskList(m_tasks), m_commands(*this, m_session, m_registry, m_files, m_resources, m_sceneHandle, m_assets, m_project, m_tasks), m_panels(
-                                                                                                                                                m_commands,
-                                                                                                                                                m_consoleHistory,
-                                                                                                                                                m_taskList,
-                                                                                                                                                [this] {
-                                                                                                                                                    exportProject();
-                                                                                                                                                },
-                                                                                                                                                [this] {
-                                                                                                                                                    runProject();
-                                                                                                                                                }),
+          m_taskList(m_tasks), m_imguiBridge(backend), m_commands(*this, m_session, m_registry, m_files, m_resources, m_sceneHandle, m_assets, m_project, m_tasks), m_panels(
+                                                                                                                                                                        m_commands,
+                                                                                                                                                                        m_consoleHistory,
+                                                                                                                                                                        m_taskList,
+                                                                                                                                                                        [this] {
+                                                                                                                                                                            exportProject();
+                                                                                                                                                                        },
+                                                                                                                                                                        [this] {
+                                                                                                                                                                            runProject();
+                                                                                                                                                                        }),
           m_console([this] {
               ClientApp::wakeMainThread();
           }) {
@@ -352,12 +352,37 @@ namespace TechEngine {
     }
 
     void EditorApp::initImGuiPlatform() {
+        if (getRenderBackend() == RenderBackend::Null) {
+            // On Windows ImGui's GLFW backend subclasses the Win32 window, and a window on GLFW's null platform has none.
+            ImGui::GetIO().BackendPlatformName = "techengine_null";
+            return;
+        }
         const bool initialized = ImGui_ImplGlfw_InitForOpenGL(nativeWindow(), true);
         TE_CHECK(initialized, "Failed to init ImGui_ImplGlfw");
         const float scale = ImGui_ImplGlfw_GetContentScaleForWindow(nativeWindow());
         ImGuiStyle& style = ImGui::GetStyle();
         style.ScaleAllSizes(scale);
         style.FontScaleDpi = scale;
+    }
+
+    void EditorApp::newImGuiPlatformFrame() {
+        if (getRenderBackend() == RenderBackend::Gl) {
+            ImGui_ImplGlfw_NewFrame();
+            return;
+        }
+        ImGuiIO& io = ImGui::GetIO();
+        int width = 0;
+        int height = 0;
+        glfwGetWindowSize(nativeWindow(), &width, &height);
+        io.DisplaySize = ImVec2(static_cast<float>(width), static_cast<float>(height));
+        io.DisplayFramebufferScale = ImVec2(1.0F, 1.0F);
+        double now = glfwGetTime();
+        // ImGui asserts on a frame time of zero, which two frames inside the timer's resolution would give.
+        if (now <= m_imguiTime) {
+            now = m_imguiTime + 0.00001;
+        }
+        io.DeltaTime = m_imguiTime > 0.0 ? static_cast<float>(now - m_imguiTime) : 1.0F / 60.0F;
+        m_imguiTime = now;
     }
 
     void EditorApp::loadLayout() {
@@ -415,7 +440,7 @@ namespace TechEngine {
         const ImGuiContext& context = *ImGui::GetCurrentContext();
         const bool hadInput = !context.InputEventsQueue.empty();
 
-        ImGui_ImplGlfw_NewFrame();
+        newImGuiPlatformFrame();
         ImGui::NewFrame();
 
         m_taskList.update(ImGui::GetTime());

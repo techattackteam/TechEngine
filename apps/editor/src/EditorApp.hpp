@@ -62,6 +62,8 @@ namespace TechEngine {
         std::vector<ViewRequest> m_viewRequests;
         // Main thread only.
         bool m_cursorLocked = false;
+        // Main thread only: the time of the last ImGui frame on a null client, which has no platform backend to keep it.
+        double m_imguiTime = 0.0;
         ClosePrompt m_closePrompt;
         // Main thread only.
         Process m_runtime;
@@ -69,7 +71,7 @@ namespace TechEngine {
         ConsoleLog m_console;
 
     public:
-        EditorApp(std::filesystem::path projectRoot, std::filesystem::path engineRoot, std::filesystem::path exportFolder, std::filesystem::path runtimePath);
+        EditorApp(std::filesystem::path projectRoot, std::filesystem::path engineRoot, std::filesystem::path exportFolder, std::filesystem::path runtimePath, RenderBackend backend);
 
         ~EditorApp() override;
 
@@ -120,6 +122,8 @@ namespace TechEngine {
         void createImGuiContext();
 
         void initImGuiPlatform();
+
+        void newImGuiPlatformFrame();
 
         void loadLayout();
 

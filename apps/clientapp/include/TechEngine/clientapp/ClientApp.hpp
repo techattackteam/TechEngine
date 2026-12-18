@@ -12,12 +12,19 @@
 #include <system_error>
 #include <vector>
 
+namespace TechEngineTests {
+    class ClientAppTestAccess;
+}
+
 namespace TechEngine {
     struct RendererSettings;
 
     class ClientApp : public App {
+        friend class TechEngineTests::ClientAppTestAccess;
+
     private:
         Client m_client;
+        RenderBackend m_backend;
         std::string m_title;
         // Main thread only.
         bool m_pollNextUpdate = false;
@@ -29,7 +36,7 @@ namespace TechEngine {
         std::vector<FinishedUpload> m_finishedUploads;
 
     public:
-        ClientApp(Role role, std::string title);
+        ClientApp(Role role, std::string title, RenderBackend backend);
 
         ~ClientApp() override = default;
 
@@ -43,6 +50,8 @@ namespace TechEngine {
         void stopClient();
 
         GLFWwindow* nativeWindow() const;
+
+        RenderBackend getRenderBackend() const;
 
         void detachInput();
 
