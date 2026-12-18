@@ -448,6 +448,7 @@ TEST_CASE("a sky create reports decoding, then encoding, each at its step's star
     const TechEngine::ImportProgress progress(TechEngine::SKY_STEP_COUNT, [&lines, &fractions](std::string line, const float fraction) {
         lines.push_back(std::move(line));
         fractions.push_back(fraction);
+        return true;
     });
 
     SkyImportResult result;
@@ -463,10 +464,37 @@ TEST_CASE("a sky create refused before it reads reports nothing", "[editor][asse
     std::size_t reports = 0;
     const TechEngine::ImportProgress progress(TechEngine::SKY_STEP_COUNT, [&reports](std::string, float) {
         reports++;
+        return true;
     });
 
     SkyImportResult result;
     CHECK(fixture.importSky("project://assets/client/Sky.png", result, {}, progress) == std::error_code{TechEngine::ProjectError::UnsupportedImageType});
 
     CHECK(reports == 0);
+}
+
+TEST_CASE("a sky create cancelled while decoding or encoding writes no file and reports nothing after the cancel", "[editor][assets][image][progress][os]") {
+    SkyImportFixture fixture{"skyCancelled"};
+    fixture.scratch.writeFile("assets/client/Sky.hdr", TechEngineTests::gradientRadianceFile(8, 4));
+    std::string cancelAt;
+    SECTION("while decoding") {
+        cancelAt = "Decoding";
+    }
+    SECTION("while encoding") {
+        cancelAt = "Encoding";
+    }
+    std::vector<std::string> lines;
+    const TechEngine::ImportProgress progress(TechEngine::SKY_STEP_COUNT, [&lines, &cancelAt](std::string line, float) {
+        const bool goesOn = !line.starts_with(cancelAt);
+        lines.push_back(std::move(line));
+        return goesOn;
+    });
+
+    SkyImportResult result;
+    CHECK(fixture.importSky(SKY_SOURCE, result, {}, progress) == std::error_code{TechEngine::ProjectError::ImportCancelled});
+
+    REQUIRE_FALSE(lines.empty());
+    CHECK(lines.back().starts_with(cancelAt));
+    CHECK(result.records.empty());
+    CHECK_FALSE(std::filesystem::exists(fixture.scratch.root() / "assets" / "client" / "Sky.tetexture"));
 }

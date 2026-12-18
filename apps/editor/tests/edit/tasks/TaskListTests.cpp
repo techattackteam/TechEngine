@@ -97,7 +97,7 @@ TEST_CASE("the three oldest tasks get toasts and the rest are counted", "[editor
 
         CHECK(fixture.listedIds() == ids);
         CHECK(fixture.list.get(0).task.state == TaskState::Failed);
-        CHECK(fixture.list.get(1).task.state == TaskState::Done);
+        CHECK(fixture.list.get(1).task.state == TaskState::Succeeded);
         CHECK(fixture.list.getToastCount() == TaskList::TOAST_CAPACITY);
         CHECK(fixture.list.getMoreCount() == 1);
     }
@@ -393,4 +393,35 @@ TEST_CASE("main asks for a frame at the next change: a running clock's next seco
         REQUIRE(fixture.list.getNextChange(20.0, seconds));
         CHECK(seconds <= 0.0);
     }
+}
+
+TEST_CASE("a cancelling task stays like a running one, and a cancelled entry is removed 3 seconds after main first drew it", "[editor][edit][tasks]") {
+    TaskListFixture fixture;
+    const std::uint64_t id = fixture.startIdle("Creating Sponza");
+    fixture.list.update(1.0);
+
+    fixture.list.cancel(id);
+    fixture.list.update(2.0);
+
+    REQUIRE(fixture.list.getCount() == 1);
+    CHECK(fixture.list.get(0).task.state == TaskState::Cancelling);
+    CHECK_FALSE(fixture.list.get(0).endShown);
+    fixture.list.dismiss(id);
+    CHECK(fixture.list.getCount() == 1);
+    double seconds = 0.0;
+    REQUIRE(fixture.list.getNextChange(2.5, seconds));
+    CHECK(seconds == Catch::Approx(0.5));
+
+    fixture.board.finish(id, TechEngine::ProjectError::ImportCancelled);
+    fixture.list.update(10.0);
+    REQUIRE(fixture.list.getCount() == 1);
+    CHECK(fixture.list.get(0).task.state == TaskState::Cancelled);
+    CHECK(fixture.list.get(0).endShownAt == 10.0);
+    CHECK(fixture.list.getElapsedSeconds(0, 11.0) == Catch::Approx(9.0));
+
+    fixture.list.update(12.99);
+    CHECK(fixture.list.getCount() == 1);
+    fixture.list.update(10.0 + TaskList::DONE_TOAST_SECONDS);
+    CHECK(fixture.list.getCount() == 0);
+    CHECK(fixture.copyBoard().empty());
 }

@@ -64,6 +64,8 @@ namespace TechEngine {
                         return "shader source names no stage, such as .vert or .frag, before .glsl";
                     case ProjectError::ShaderStageMissing:
                         return "shader source has no source beside it for each other stage";
+                    case ProjectError::ImportCancelled:
+                        return "the create was cancelled";
                 }
                 return "unknown project error";
             }

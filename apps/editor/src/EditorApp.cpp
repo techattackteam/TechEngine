@@ -59,11 +59,12 @@ namespace TechEngine {
     static constexpr std::string_view LAYOUT_PATH = "project://editorSettings/layout.ini";
 
     EditorApp::EditorApp(std::filesystem::path projectRoot, std::filesystem::path engineRoot, std::filesystem::path exportFolder, std::filesystem::path runtimePath)
-        : ClientApp(Role::Client, std::string(EDITOR_TITLE)), m_projectRoot(std::move(projectRoot)), m_engineRoot(std::move(engineRoot)), m_exportFolder(std::move(exportFolder)), m_runtimePath(std::move(runtimePath)), m_source(m_files, m_assets), m_tasks(
-                                                                                                                                                                                                                                                           m_jobs,
-                                                                                                                                                                                                                                                           [this] {
-                                                                                                                                                                                                                                                               wakeMainThread();
-                                                                                                                                                                                                                                                           }),
+        : ClientApp(Role::Client, std::string(EDITOR_TITLE)), m_projectRoot(std::move(projectRoot)), m_engineRoot(std::move(engineRoot)), m_exportFolder(std::move(exportFolder)), m_runtimePath(std::move(runtimePath)), m_source(m_files, m_assets),
+          m_tasks(
+              m_jobs,
+              [this] {
+                  ClientApp::wakeMainThread();
+              }),
           m_taskList(m_tasks), m_commands(*this, m_session, m_registry, m_files, m_resources, m_sceneHandle, m_assets, m_project, m_tasks), m_panels(
                                                                                                                                                 m_commands,
                                                                                                                                                 m_consoleHistory,
@@ -75,14 +76,12 @@ namespace TechEngine {
                                                                                                                                                     runProject();
                                                                                                                                                 }),
           m_console([this] {
-              wakeMainThread();
+              ClientApp::wakeMainThread();
           }) {
     }
 
     EditorApp::~EditorApp() {
-        // Keeps a running import job off the members destroyed below. It comes too late for the job's log lines and reports:
-        // the console and the task board wake main through a virtual call, which races this destructor, so shutdown() must
-        // have waited first.
+        // Keeps a running import job off the members destroyed below.
         waitForImports();
         stopImGui();
     }
@@ -322,6 +321,7 @@ namespace TechEngine {
     }
 
     void EditorApp::shutdown() {
+        m_tasks.cancelAll();
         // Before the console stops, so a job's last log lines still reach it.
         waitForImports();
         // Before stopImGui(): the client holds its wake lock while GLFW may log an error, and a

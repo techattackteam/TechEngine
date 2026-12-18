@@ -6,6 +6,7 @@
 #include <edit/assets/ImportSkyCommand.hpp>
 #include <edit/assets/RefreshAssetsCommand.hpp>
 #include <edit/tasks/BackgroundTasks.hpp>
+#include <project/ProjectError.hpp>
 
 #include <cstdint>
 #include <memory>
@@ -27,11 +28,16 @@ namespace TechEngine {
         std::string title = "Creating " + std::string(name);
         m_tasks->start(std::move(title), [app = m_app, files = m_files, index = m_index, tasks = m_tasks, request = std::move(m_request)](const std::uint64_t id) {
             const ImportProgress progress(SKY_STEP_COUNT, [tasks, id](std::string line, const float fraction) {
-                tasks->report(id, std::move(line), fraction);
+                return tasks->report(id, std::move(line), fraction);
             });
             SkyImportResult result;
             const TextureImporter importer(*files, &randomResourceId);
             const std::error_code importError = importer.importSky(request, result, progress);
+            if (importError == ProjectError::ImportCancelled) {
+                TE_LOGGER_INFO("Import of {0} was cancelled", request.sourcePath);
+                tasks->finish(id, importError);
+                return;
+            }
             if (importError) {
                 TE_LOGGER_ERROR("Failed to import {0}: {1}", request.sourcePath, importError.message());
                 tasks->finish(id, importError);
