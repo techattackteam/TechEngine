@@ -78,7 +78,8 @@ namespace TechEngine {
         std::error_code importFile(const ModelImportRequest& request, ModelImportResult& out, ImportProgress progress = {}) const;
 
     private:
-        std::uint32_t readMeshes(const aiScene& scene, std::string_view sourcePath, const std::string& folder, const MeshImporter& meshImporter, const ImportProgress& progress, std::vector<SourceMesh>& out) const;
+        // meshCount is the number of meshes made of triangles. Fails only with ProjectError::ImportCancelled.
+        std::error_code readMeshes(const aiScene& scene, std::string_view sourcePath, const std::string& folder, const MeshImporter& meshImporter, const ImportProgress& progress, std::vector<SourceMesh>& out, std::uint32_t& meshCount) const;
 
         std::error_code
         importMergedMesh(const aiScene& scene, const ModelImportRequest& request, std::string_view sourcePath, const std::string& folder, const MeshImporter& meshImporter, const MaterialImporter& materialImporter, ImportProgress& progress, ModelImportResult& out) const;
@@ -97,7 +98,8 @@ namespace TechEngine {
 
         static void buildNodes(const aiScene& scene, const std::vector<SourceMesh>& meshes, std::string_view rootName, const MeshImporter& meshImporter, std::vector<ModelNode>& out);
 
-        static void readMergedParts(const aiScene& scene, const MeshImporter& meshImporter, ImportProgress& progress, std::vector<MergedPart>& out);
+        // Fails only with ProjectError::ImportCancelled.
+        static std::error_code readMergedParts(const aiScene& scene, const MeshImporter& meshImporter, ImportProgress& progress, std::vector<MergedPart>& out);
 
         static void joinParts(const aiScene& scene, const MaterialPlan& materials, std::vector<MergedPart>& parts, Mesh& out);
 

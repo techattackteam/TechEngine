@@ -31,13 +31,16 @@ namespace TechEngine {
 
         explicit TaskList(BackgroundTasks& board);
 
-        // Main thread, once per frame, with that frame's time. Removes from the board every done task whose toast has
-        // shown its end for DONE_TOAST_SECONDS, copies the board, and records the end of each ended task that now holds
-        // a toast for the first time.
+        // Main thread, once per frame, with that frame's time. Removes from the board every succeeded or cancelled task
+        // whose toast has shown its end for DONE_TOAST_SECONDS, copies the board, and records the end of each ended task
+        // that now holds a toast for the first time.
         void update(double now);
 
         // Main thread. Removes an ended task from the list and the board. A running one stays.
         void dismiss(std::uint64_t id);
+
+        // Main thread. Asks the board to cancel a running task; the list shows it as cancelling from the next update.
+        void cancel(std::uint64_t id);
 
         std::size_t getCount() const;
 
@@ -55,5 +58,10 @@ namespace TechEngine {
         // False when no toast or row changes on its own. Otherwise seconds is how long until the next change: the first
         // done toast closing, or a running task's elapsed time reaching its next whole second.
         bool getNextChange(double now, double& seconds) const;
+
+    private:
+        // A succeeded or cancelled task's toast closes DONE_TOAST_SECONDS after it shows the end; a failed one waits to be
+        // dismissed.
+        bool closesItself(const BackgroundTask& task) const;
     };
 }

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <ui/widgets/TaskProgress.hpp>
+
 #include <imgui.h>
 
 #include <cstddef>
@@ -21,7 +23,7 @@ namespace TechEngine {
         // Each returns the height it took, so the next one stacks above it.
         float drawMoreLine(ImVec2 corner, std::size_t more, bool& clicked);
 
-        float drawToast(std::size_t slot, ImVec2 corner, bool& dismissed);
+        float drawToast(std::size_t slot, ImVec2 corner, TaskAction& action);
 
         // The caller must call ImGui::End() whatever this returns.
         bool beginToastWindow(const char* name, ImVec2 corner);

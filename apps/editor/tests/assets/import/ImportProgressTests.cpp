@@ -13,14 +13,36 @@ using TechEngine::ImportProgress;
 struct ProgressRecorder {
     std::vector<std::string> lines;
     std::vector<float> fractions;
+    bool goesOn = true;
 
     ImportProgress progress(const std::size_t stepCount) {
         return ImportProgress(stepCount, [this](std::string line, const float fraction) {
             lines.push_back(std::move(line));
             fractions.push_back(fraction);
+            return goesOn;
         });
     }
 };
+
+TEST_CASE("a report returns whether the task goes on, and a progress that reports nothing always goes on", "[editor][assets][import][progress]") {
+    ProgressRecorder recorder;
+    ImportProgress progress = recorder.progress(TechEngine::MODEL_STEP_COUNT);
+    progress.setItemCount(TechEngine::MODEL_ENCODE_STEP, 3);
+
+    CHECK(progress.reportItem(TechEngine::MODEL_ENCODE_STEP, "Encoding", "wall_normal", 0));
+    CHECK(progress.reportStep(TechEngine::MODEL_READ_STEP, "Reading", "Sponza.gltf", 0.5f));
+
+    recorder.goesOn = false;
+    CHECK_FALSE(progress.reportItem(TechEngine::MODEL_ENCODE_STEP, "Encoding", "wall_normal", 1));
+    CHECK_FALSE(progress.reportStep(TechEngine::MODEL_READ_STEP, "Reading", "Sponza.gltf", 1.0f));
+    CHECK(recorder.lines.size() == 4);
+
+    CHECK(progress.reportItem(TechEngine::MODEL_STEP_COUNT, "Writing", "Sponza.temodel", 0));
+
+    const ImportProgress silent;
+    CHECK(silent.reportItem(TechEngine::MODEL_READ_STEP, "Reading", "Sponza.gltf", 0));
+    CHECK(silent.reportStep(TechEngine::MODEL_READ_STEP, "Reading", "Sponza.gltf", 0.5f));
+}
 
 TEST_CASE("an item names its verb, its name and its place, with the bar where it starts", "[editor][assets][import][progress]") {
     ProgressRecorder recorder;

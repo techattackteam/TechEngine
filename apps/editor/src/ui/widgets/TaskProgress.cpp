@@ -23,7 +23,7 @@ namespace TechEngine {
         return std::format("{0}h {1:02}m", total / 3600, total % 3600 / 60);
     }
 
-    bool drawTaskProgress(const ListedTask& listed, const double elapsedSeconds) {
+    TaskAction drawTaskProgress(const ListedTask& listed, const double elapsedSeconds) {
         const BackgroundTask& task = listed.task;
         ImGui::PushID(static_cast<int>(task.id));
         ImGui::TextUnformatted(task.title.c_str());
@@ -32,15 +32,22 @@ namespace TechEngine {
         ImGui::SameLine();
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(ImGui::GetContentRegionAvail().x - elapsedWidth, 0.0f));
         ImGui::TextDisabled("%s", elapsed.c_str());
-        bool dismissed = false;
+        TaskAction action = TaskAction::None;
         switch (task.state) {
+            case TaskState::Submitting:
             case TaskState::Running:
                 ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
                 ImGui::TextWrapped("%s", task.step.c_str());
                 ImGui::PopStyleColor();
                 break;
-            case TaskState::Done:
+            case TaskState::Cancelling:
+                ImGui::TextDisabled("Cancelling");
+                break;
+            case TaskState::Succeeded:
                 ImGui::TextDisabled("Done");
+                break;
+            case TaskState::Cancelled:
+                ImGui::TextDisabled("Cancelled");
                 break;
             case TaskState::Failed: {
                 const std::string message = task.error.message();
@@ -58,10 +65,13 @@ namespace TechEngine {
         const ImVec2 percentSize = ImGui::CalcTextSize(percent.c_str());
         const ImVec2 percentPosition = ImVec2(std::floor((barMin.x + barMax.x - percentSize.x) * 0.5f), std::floor((barMin.y + barMax.y - percentSize.y) * 0.5f));
         ImGui::GetWindowDrawList()->AddText(percentPosition, ImGui::GetColorU32(ImGuiCol_Text), percent.c_str());
-        if (task.state == TaskState::Failed) {
-            dismissed = ImGui::SmallButton("Dismiss");
+        if (task.state == TaskState::Failed && ImGui::SmallButton("Dismiss")) {
+            action = TaskAction::Dismiss;
+        }
+        if (task.state == TaskState::Running && ImGui::SmallButton("Cancel")) {
+            action = TaskAction::Cancel;
         }
         ImGui::PopID();
-        return dismissed;
+        return action;
     }
 }

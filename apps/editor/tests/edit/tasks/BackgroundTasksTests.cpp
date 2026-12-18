@@ -6,6 +6,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -57,17 +58,86 @@ TEST_CASE("a task starts running with its title, an empty step and an empty bar"
     CHECK(fixture.tasks.isRunning());
 }
 
-TEST_CASE("a task goes from running to done, or to failed with its error", "[editor][edit][tasks]") {
+TEST_CASE("a task is submitting while start() registers it, and running once start() returns", "[editor][edit][tasks]") {
+    TechEngine::JobSystem jobs{1};
+    BackgroundTasks* board = nullptr;
+    std::vector<BackgroundTask> seenAtRegistration;
+    bool runningAtRegistration = false;
+    // The registration's wake runs on start()'s own thread, between the registration and the submit. The job is empty,
+    // so nothing else wakes main and the callback runs once.
+    BackgroundTasks tasks{jobs, [&board, &seenAtRegistration, &runningAtRegistration] {
+                              board->copy(seenAtRegistration);
+                              runningAtRegistration = board->isRunning();
+                              board->remove(seenAtRegistration.at(0).id);
+                          }};
+    board = &tasks;
+
+    const std::uint64_t id = tasks.start("Creating Sponza", [](std::uint64_t) {
+    });
+
+    REQUIRE(seenAtRegistration.size() == 1);
+    CHECK(seenAtRegistration[0].id == id);
+    CHECK(seenAtRegistration[0].state == TaskState::Submitting);
+    CHECK_FALSE(seenAtRegistration[0].batch.valid());
+    CHECK(runningAtRegistration);
+
+    std::vector<BackgroundTask> listed;
+    tasks.copy(listed);
+    REQUIRE(listed.size() == 1);
+    CHECK(listed[0].id == id);
+    CHECK(listed[0].state == TaskState::Running);
+    CHECK(listed[0].batch.valid());
+    tasks.waitForAll();
+}
+
+TEST_CASE("a job that finishes before start() stores its batch is still waited on", "[editor][edit][tasks][race]") {
+    // Whether the job's finish() reaches the board before start() stores the batch is the scheduler's choice, so the
+    // case repeats. A removal that erases the task before its job returns is the defect.
+    for (int round = 0; round < 200; round++) {
+        std::atomic<bool> jobReturned = false;
+        std::atomic<bool> startReturned = false;
+        TaskBoardFixture fixture;
+        {
+            std::jthread starter([&fixture, &jobReturned, &startReturned] {
+                fixture.tasks.start("Creating Sponza", [&fixture, &jobReturned](const std::uint64_t taskId) {
+                    fixture.tasks.finish(taskId, {});
+                    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                    jobReturned = true;
+                });
+                startReturned = true;
+            });
+
+            std::vector<BackgroundTask> listed;
+            while (listed.empty()) {
+                fixture.tasks.copy(listed);
+            }
+            const std::uint64_t id = listed[0].id;
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (!listed.empty() && std::chrono::steady_clock::now() < deadline) {
+                fixture.tasks.remove(id);
+                fixture.tasks.copy(listed);
+            }
+            REQUIRE(listed.empty());
+            CHECK(jobReturned.load());
+        }
+        CHECK(startReturned.load());
+        while (!jobReturned.load()) {
+            std::this_thread::yield();
+        }
+    }
+}
+
+TEST_CASE("a task goes from running to succeeded, or to failed with its error", "[editor][edit][tasks]") {
     TaskBoardFixture fixture;
     const std::uint64_t id = fixture.startIdle("Creating Sponza");
     fixture.tasks.report(id, "Encoding wall_normal (12 of 69)", 0.6f);
 
-    SECTION("done fills the bar and keeps the last step") {
+    SECTION("succeeded fills the bar and keeps the last step") {
         fixture.tasks.finish(id, {});
 
         const std::vector<BackgroundTask> listed = fixture.copy();
         REQUIRE(listed.size() == 1);
-        CHECK(listed[0].state == TaskState::Done);
+        CHECK(listed[0].state == TaskState::Succeeded);
         CHECK(listed[0].fraction == 1.0f);
         CHECK(listed[0].step == "Encoding wall_normal (12 of 69)");
         CHECK_FALSE(listed[0].error);
@@ -95,6 +165,21 @@ TEST_CASE("a task goes from running to done, or to failed with its error", "[edi
         CHECK(listed[0].state == TaskState::Failed);
         CHECK(listed[0].step == "Encoding wall_normal (12 of 69)");
         CHECK(listed[0].fraction == 0.6f);
+    }
+
+    SECTION("a succeeded task refuses a later failure, and wakes nobody for it") {
+        fixture.tasks.finish(id, {});
+        fixture.copy();
+        const std::size_t wakesBefore = fixture.wakes.load();
+
+        fixture.tasks.finish(id, TechEngine::ProjectError::SourceUnreadable);
+
+        const std::vector<BackgroundTask> listed = fixture.copy();
+        REQUIRE(listed.size() == 1);
+        CHECK(listed[0].state == TaskState::Succeeded);
+        CHECK_FALSE(listed[0].error);
+        CHECK(listed[0].fraction == 1.0f);
+        CHECK(fixture.wakes.load() == wakesBefore);
     }
 }
 
@@ -237,5 +322,151 @@ TEST_CASE("a job runs on a worker with its task's id, and waitForAll returns onc
 
     CHECK(seenId.load() == id);
     CHECK_FALSE(fixture.tasks.isRunning());
-    CHECK(fixture.copy()[0].state == TaskState::Done);
+    CHECK(fixture.copy()[0].state == TaskState::Succeeded);
+}
+
+TEST_CASE("a cancel moves a running task to cancelling, and its next report returns false and changes nothing", "[editor][edit][tasks]") {
+    TaskBoardFixture fixture;
+    const std::uint64_t id = fixture.startIdle("Creating Sponza");
+    CHECK(fixture.tasks.report(id, "Baking Arch (1 of 3)", 0.25f));
+
+    fixture.tasks.cancel(id);
+
+    CHECK_FALSE(fixture.tasks.report(id, "Baking Arch (2 of 3)", 0.3f));
+    const std::vector<BackgroundTask> listed = fixture.copy();
+    REQUIRE(listed.size() == 1);
+    CHECK(listed[0].state == TaskState::Cancelling);
+    CHECK(listed[0].step == "Baking Arch (1 of 3)");
+    CHECK(listed[0].fraction == 0.25f);
+    CHECK(fixture.tasks.isRunning());
+
+    SECTION("a cancelling task cannot be removed") {
+        fixture.tasks.remove(id);
+
+        CHECK(fixture.copy().size() == 1);
+    }
+}
+
+TEST_CASE("a cancelling task ends as cancelled, or as succeeded or failed when its job never saw the cancel", "[editor][edit][tasks]") {
+    TaskBoardFixture fixture;
+    const std::uint64_t id = fixture.startIdle("Creating Sponza");
+    fixture.tasks.cancel(id);
+
+    SECTION("a job that stopped ends it as cancelled") {
+        fixture.tasks.finish(id, TechEngine::ProjectError::ImportCancelled);
+
+        const std::vector<BackgroundTask> listed = fixture.copy();
+        REQUIRE(listed.size() == 1);
+        CHECK(listed[0].state == TaskState::Cancelled);
+        CHECK_FALSE(fixture.tasks.isRunning());
+    }
+
+    SECTION("a cancel after the last report ends as succeeded, with a full bar") {
+        fixture.tasks.finish(id, {});
+
+        const std::vector<BackgroundTask> listed = fixture.copy();
+        REQUIRE(listed.size() == 1);
+        CHECK(listed[0].state == TaskState::Succeeded);
+        CHECK(listed[0].fraction == 1.0f);
+    }
+
+    SECTION("a job that failed for another reason ends as failed, with its error") {
+        fixture.tasks.finish(id, TechEngine::ProjectError::SourceUnreadable);
+
+        const std::vector<BackgroundTask> listed = fixture.copy();
+        REQUIRE(listed.size() == 1);
+        CHECK(listed[0].state == TaskState::Failed);
+        CHECK(listed[0].error == std::error_code{TechEngine::ProjectError::SourceUnreadable});
+    }
+
+    SECTION("a cancelled task can be removed, and refuses a second end") {
+        fixture.tasks.finish(id, TechEngine::ProjectError::ImportCancelled);
+        fixture.tasks.finish(id, {});
+        CHECK(fixture.copy()[0].state == TaskState::Cancelled);
+
+        fixture.tasks.remove(id);
+
+        CHECK(fixture.copy().empty());
+    }
+}
+
+TEST_CASE("a cancel changes nothing on a submitting or ended task, or on an id the board does not hold", "[editor][edit][tasks]") {
+    SECTION("submitting") {
+        TechEngine::JobSystem jobs{1};
+        BackgroundTasks* board = nullptr;
+        std::vector<BackgroundTask> seenAtRegistration;
+        // The registration's wake runs on start()'s own thread, while the task is still submitting.
+        BackgroundTasks tasks{jobs, [&board, &seenAtRegistration] {
+                                  board->copy(seenAtRegistration);
+                                  board->cancel(seenAtRegistration.at(0).id);
+                              }};
+        board = &tasks;
+
+        tasks.start("Creating Sponza", [](std::uint64_t) {
+        });
+
+        std::vector<BackgroundTask> listed;
+        tasks.copy(listed);
+        REQUIRE(listed.size() == 1);
+        CHECK(listed[0].state == TaskState::Running);
+        tasks.waitForAll();
+    }
+
+    SECTION("ended, or not on the board") {
+        TaskBoardFixture fixture;
+        const std::uint64_t id = fixture.startIdle("Creating Sponza");
+        fixture.tasks.finish(id, {});
+
+        fixture.tasks.cancel(id);
+        fixture.tasks.cancel(id + 1);
+
+        const std::vector<BackgroundTask> listed = fixture.copy();
+        REQUIRE(listed.size() == 1);
+        CHECK(listed[0].state == TaskState::Succeeded);
+    }
+}
+
+TEST_CASE("cancelAll cancels every running task and leaves ended ones as they are", "[editor][edit][tasks]") {
+    TaskBoardFixture fixture;
+    const std::uint64_t first = fixture.startIdle("Creating Sponza");
+    const std::uint64_t ended = fixture.startIdle("Creating Sky");
+    const std::uint64_t last = fixture.startIdle("Creating Arch");
+    fixture.tasks.finish(ended, TechEngine::ProjectError::SourceUnreadable);
+
+    fixture.tasks.cancelAll();
+
+    const std::vector<BackgroundTask> listed = fixture.copy();
+    REQUIRE(listed.size() == 3);
+    CHECK(listed[0].id == first);
+    CHECK(listed[0].state == TaskState::Cancelling);
+    CHECK(listed[1].state == TaskState::Failed);
+    CHECK(listed[2].id == last);
+    CHECK(listed[2].state == TaskState::Cancelling);
+}
+
+TEST_CASE("cancelAll stops a job that reports until it is told to stop, so the wait after it returns", "[editor][edit][tasks]") {
+    TaskBoardFixture fixture;
+    std::atomic<bool> reporting = false;
+    // A 5 second deadline turns a cancel that never arrives into a failed check rather than a hung test.
+    const std::uint64_t id = fixture.tasks.start("Creating Sponza", [&fixture, &reporting](const std::uint64_t taskId) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        bool goesOn = true;
+        while (goesOn && std::chrono::steady_clock::now() < deadline) {
+            goesOn = fixture.tasks.report(taskId, "Encoding wall_normal (12 of 69)", 0.6f);
+            reporting = true;
+            std::this_thread::yield();
+        }
+        fixture.tasks.finish(taskId, goesOn ? std::error_code{} : std::error_code{TechEngine::ProjectError::ImportCancelled});
+    });
+    while (!reporting.load()) {
+        std::this_thread::yield();
+    }
+
+    fixture.tasks.cancelAll();
+    fixture.tasks.waitForAll();
+
+    const std::vector<BackgroundTask> listed = fixture.copy();
+    REQUIRE(listed.size() == 1);
+    CHECK(listed[0].id == id);
+    CHECK(listed[0].state == TaskState::Cancelled);
 }
