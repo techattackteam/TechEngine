@@ -3,6 +3,8 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/core/assets/AssetSource.hpp>
 #include <TechEngine/core/components/Camera.hpp>
+#include <TechEngine/core/components/CameraPath.hpp>
+#include <TechEngine/core/components/CameraPathKey.hpp>
 #include <TechEngine/core/components/MeshRenderer.hpp>
 #include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/components/light/DirectionalLight.hpp>
@@ -168,6 +170,8 @@ namespace TechEngine {
         m_registry.registerComponent<PointLight>(PointLight::tag);
         m_registry.registerComponent<SpotLight>(SpotLight::tag);
         m_registry.registerComponent<SkyLight, &SkyLight::active>(SkyLight::tag);
+        m_registry.registerComponent<CameraPath, &CameraPath::active>(CameraPath::tag);
+        m_registry.registerComponent<CameraPathKey>(CameraPathKey::tag);
         m_resources.registerLoader<SceneBytes>(SCENE_KIND, SCENE_TYPE_TAG, &SceneBytes::loadPayload);
         m_resources.registerLoader<Mesh>(MESH_KIND, MESH_TYPE_TAG, &Mesh::loadPayload);
         m_resources.registerLoader<Texture>(TEXTURE_KIND, TEXTURE_TYPE_TAG, &Texture::loadPayload);
