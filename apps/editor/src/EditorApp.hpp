@@ -69,7 +69,7 @@ namespace TechEngine {
         ConsoleLog m_console;
 
     public:
-        EditorApp(std::filesystem::path projectRoot, std::filesystem::path engineRoot, std::filesystem::path exportFolder, std::filesystem::path runtimePath);
+        EditorApp(std::filesystem::path projectRoot, std::filesystem::path engineRoot, std::filesystem::path exportFolder, std::filesystem::path runtimePath, RenderBackend backend);
 
         ~EditorApp() override;
 

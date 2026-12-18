@@ -21,6 +21,8 @@ techengine_module(client
         src/render/ViewTargets.cpp
         src/render/Visualizers.cpp
         src/render/device/GlRenderDevice.cpp
+        src/render/device/NullRenderDevice.cpp
+        src/render/device/RenderObjects.cpp
         src/render/device/material/Material.cpp
         src/render/device/texture/Texture.cpp
         HEADERS include/TechEngine/client/Client.hpp
@@ -29,6 +31,7 @@ techengine_module(client
         include/TechEngine/client/render/FrameExtraction.hpp
         include/TechEngine/client/render/FramePacket.hpp
         include/TechEngine/client/render/ImGuiHook.hpp
+        include/TechEngine/client/render/RenderBackend.hpp
         include/TechEngine/client/render/RenderView.hpp
         src/render/DrawList.hpp
         src/render/FramePacketPool.hpp
@@ -51,8 +54,10 @@ techengine_module(client
         src/render/device/GlRenderDevice.hpp
         src/render/device/GpuZoneSite.hpp
         src/render/device/IRenderDevice.hpp
+        src/render/device/NullRenderDevice.hpp
         src/render/device/RenderExtent.hpp
         src/render/device/RenderHandle.hpp
+        src/render/device/RenderObjects.hpp
         src/render/device/RenderSlots.hpp
         src/render/device/buffer/Buffer.hpp
         src/render/device/draw/IndexedIndirectCommand.hpp
@@ -86,6 +91,7 @@ if (TE_BUILD_TESTS)
             tests/render/ViewSlotTests.cpp
             tests/render/ViewTargetsTests.cpp
             tests/render/VisualizersTests.cpp
+            tests/render/device/NullRenderDeviceTests.cpp
             tests/render/device/RenderDeviceTests.cpp
             tests/render/device/RenderSlotsTests.cpp)
     target_link_libraries(TechEngineClientTests PRIVATE TechEngine::glad)

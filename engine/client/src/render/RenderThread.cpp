@@ -12,6 +12,7 @@
 #include <render/RenderThread.hpp>
 #include <render/ViewTargets.hpp>
 #include <render/device/GlRenderDevice.hpp>
+#include <render/device/NullRenderDevice.hpp>
 
 #include <chrono>
 #include <exception>
@@ -20,16 +21,20 @@
 #include <vector>
 
 namespace TechEngine {
-    RenderThread::RenderThread() : m_device(std::make_unique<GlRenderDevice>()) {
-    }
+    RenderThread::RenderThread() = default;
 
     RenderThread::~RenderThread() {
         stop();
     }
 
-    bool RenderThread::start(JobSystem& jobs, const Clock& clock, Window& window, const InputBuffer& input, std::function<void()> onFailure, ImGuiHook* imguiHook) {
+    bool RenderThread::start(const RenderBackend backend, JobSystem& jobs, const Clock& clock, Window& window, const InputBuffer& input, std::function<void()> onFailure, ImGuiHook* imguiHook) {
         if (m_thread.joinable()) {
             return false;
+        }
+        if (backend == RenderBackend::Null) {
+            m_device = std::make_unique<NullRenderDevice>();
+        } else {
+            m_device = std::make_unique<GlRenderDevice>();
         }
         m_mailbox.reset();
         m_uploads.reset();

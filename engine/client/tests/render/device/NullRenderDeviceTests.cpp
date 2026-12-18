@@ -1,0 +1,502 @@
+#include <TechEngine/client/ClientError.hpp>
+#include <TechEngine/platform/window/Window.hpp>
+#include <TechEngine/testing/AssertCapture.hpp>
+#include <TechEngine/testing/WindowTerminateGuard.hpp>
+
+#include <render/device/GpuZoneSite.hpp>
+#include <render/device/IRenderDevice.hpp>
+#include <render/device/NullRenderDevice.hpp>
+#include <render/device/RenderExtent.hpp>
+#include <render/device/RenderHandle.hpp>
+#include <render/device/buffer/Buffer.hpp>
+#include <render/device/pass/RenderPass.hpp>
+#include <render/device/pipeline/Pipeline.hpp>
+#include <render/device/pipeline/VertexLayout.hpp>
+#include <render/device/program/Program.hpp>
+#include <render/device/target/RenderTarget.hpp>
+#include <render/device/texture/Texture.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <system_error>
+#include <type_traits>
+#include <vector>
+
+static constexpr int TARGET_SIZE = 64;
+static constexpr std::size_t IMAGE_BYTES = static_cast<std::size_t>(TARGET_SIZE) * TARGET_SIZE * 4;
+static constexpr std::array<TechEngine::VertexAttribute, 1> POSITION_ATTRIBUTES{TechEngine::VertexAttribute{0, 0, TechEngine::VertexFormat::Float3, 0}};
+static constexpr std::array<TechEngine::VertexBinding, 1> POSITION_BINDINGS{TechEngine::VertexBinding{0, static_cast<std::uint32_t>(3 * sizeof(float))}};
+static constexpr std::array<std::byte, 36> VERTEX_BYTES{};
+static constexpr std::array<std::byte, 12> INDEX_BYTES{};
+
+struct NullDeviceFixture {
+    TechEngineTests::WindowTerminateGuard scope;
+    TechEngine::Window window;
+    TechEngine::NullRenderDevice device;
+
+    NullDeviceFixture() {
+        REQUIRE(TechEngine::Window::initialize(TechEngine::WindowPlatform::Null) == std::error_code{});
+        REQUIRE(window.open(320, 240, "Null device test") == std::error_code{});
+        REQUIRE(device.start(window) == std::error_code{});
+    }
+
+    ~NullDeviceFixture() {
+        device.shutdown();
+    }
+
+    NullDeviceFixture(const NullDeviceFixture&) = delete;
+
+    NullDeviceFixture& operator=(const NullDeviceFixture&) = delete;
+};
+
+struct NullDeviceScene {
+    TechEngine::BufferHandle vertices;
+    TechEngine::BufferHandle indices;
+    TechEngine::TextureHandle color;
+    TechEngine::RenderTargetHandle target;
+    TechEngine::ProgramHandle program;
+    TechEngine::PipelineHandle pipeline;
+    std::error_code error;
+
+    void create(TechEngine::NullRenderDevice& device) {
+        const std::array<std::error_code, 6> errors{
+            device.createBuffer({VERTEX_BYTES.size(), TechEngine::BufferUsage::Static, VERTEX_BYTES}, vertices),
+            device.createBuffer({INDEX_BYTES.size(), TechEngine::BufferUsage::Static, INDEX_BYTES}, indices),
+            device.createTexture({TARGET_SIZE, TARGET_SIZE, 1, TechEngine::GpuTextureFormat::Rgba8}, color),
+            device.createRenderTarget({color}, target),
+            device.createProgram({"not a vertex shader", "not a fragment shader"}, program),
+            device.createPipeline(pipelineDescription(), pipeline),
+        };
+        for (const std::error_code& stepError: errors) {
+            if (stepError && !error) {
+                error = stepError;
+            }
+        }
+    }
+
+    TechEngine::PipelineDescription pipelineDescription() const {
+        TechEngine::PipelineDescription description;
+        description.program = program;
+        description.vertexLayout = TechEngine::VertexLayout{POSITION_ATTRIBUTES, POSITION_BINDINGS};
+        return description;
+    }
+
+    TechEngine::RenderPassDescription pass() const {
+        TechEngine::RenderPassDescription description;
+        description.target = target;
+        description.extent = TechEngine::RenderExtent{TARGET_SIZE, TARGET_SIZE};
+        return description;
+    }
+};
+
+TEST_CASE("IRenderDevice is an interface that the null device implements", "[client][render]") {
+    STATIC_REQUIRE(std::is_base_of_v<TechEngine::IRenderDevice, TechEngine::NullRenderDevice>);
+}
+
+TEST_CASE("The null device refuses a window that is not open with RendererStartFailed, and starts at once on an open one", "[client][render][window]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize(TechEngine::WindowPlatform::Null) == std::error_code{});
+    TechEngine::Window window;
+    TechEngine::NullRenderDevice device;
+
+    const std::error_code closedError = device.start(window);
+    REQUIRE(window.open(320, 240, "Null device start test") == std::error_code{});
+    const std::error_code openError = device.start(window);
+    device.shutdown();
+
+    CHECK(closedError == TechEngine::ClientError::RendererStartFailed);
+    CHECK(openError == std::error_code{});
+}
+
+TEST_CASE("Setting vsync or presenting before start is caught by a check on the null device", "[client][render]") {
+    const TechEngineTests::AssertHandlerGuard guard;
+    TechEngine::NullRenderDevice device;
+    device.setVSync(true);
+    const std::size_t checksAfterVSync = TechEngineTests::g_fired.size();
+    device.present();
+    const std::size_t checksAfterPresent = TechEngineTests::g_fired.size();
+
+    CHECK(checksAfterVSync == 1);
+    CHECK(checksAfterPresent == 2);
+}
+
+TEST_CASE("The null device creates and destroys each kind of object, and a destroyed handle stops resolving", "[client][render][window]") {
+    NullDeviceFixture fixture;
+    NullDeviceScene scene;
+    scene.create(fixture.device);
+    REQUIRE(scene.error == std::error_code{});
+    TechEngine::TextureHandle depth;
+    REQUIRE(fixture.device.createTexture({TARGET_SIZE, TARGET_SIZE, 1, TechEngine::GpuTextureFormat::Depth32F}, depth) == std::error_code{});
+    const std::size_t created = fixture.device.getLiveObjectCount();
+
+    fixture.device.destroyPipeline(scene.pipeline);
+    fixture.device.destroyProgram(scene.program);
+    fixture.device.destroyRenderTarget(scene.target);
+    fixture.device.destroyTexture(depth);
+    fixture.device.destroyBuffer(scene.indices);
+    const std::size_t afterDestroy = fixture.device.getLiveObjectCount();
+
+    TechEngine::BufferHandle reused;
+    REQUIRE(fixture.device.createBuffer({INDEX_BYTES.size(), TechEngine::BufferUsage::Static, INDEX_BYTES}, reused) == std::error_code{});
+
+    const TechEngineTests::AssertHandlerGuard asserts;
+    fixture.device.destroyBuffer(scene.indices);
+    const std::size_t checksAfterStaleDestroy = TechEngineTests::g_fired.size();
+    const std::size_t afterStaleDestroy = fixture.device.getLiveObjectCount();
+
+    CHECK(created == 7);
+    CHECK(afterDestroy == 2);
+    CHECK(reused.index == scene.indices.index);
+    CHECK(reused.generation == scene.indices.generation + 1);
+    CHECK(checksAfterStaleDestroy == 1);
+    CHECK(afterStaleDestroy == 3);
+}
+
+TEST_CASE("Shutting down the null device frees every object it still holds", "[client][render][window]") {
+    NullDeviceFixture fixture;
+    NullDeviceScene scene;
+    scene.create(fixture.device);
+    REQUIRE(scene.error == std::error_code{});
+    REQUIRE(fixture.device.getLiveObjectCount() == 6);
+
+    fixture.device.shutdown();
+
+    CHECK(fixture.device.getLiveObjectCount() == 0);
+}
+
+TEST_CASE("Every program builds on the null device, because it never reads GLSL, but an empty source is still refused", "[client][render][window]") {
+    NullDeviceFixture fixture;
+    TechEngine::ProgramHandle garbage;
+    TechEngine::ProgramHandle empty;
+
+    const std::error_code garbageError = fixture.device.createProgram({"this is not GLSL", "{{{"}, garbage);
+    const std::error_code emptyError = fixture.device.createProgram({"void main() {}", ""}, empty);
+
+    CHECK(garbageError == std::error_code{});
+    CHECK(garbage.valid());
+    CHECK(emptyError == TechEngine::ClientError::InvalidRenderDescription);
+    CHECK_FALSE(empty.valid());
+}
+
+TEST_CASE("The null device refuses every description the GL device refuses with InvalidRenderDescription, and creates nothing", "[client][render][window]") {
+    NullDeviceFixture fixture;
+    TechEngine::NullRenderDevice& device = fixture.device;
+    NullDeviceScene scene;
+    scene.create(device);
+    REQUIRE(scene.error == std::error_code{});
+    TechEngine::TextureHandle depth;
+    TechEngine::TextureHandle smallDepth;
+    TechEngine::TextureHandle cubeDepth;
+    TechEngine::TextureHandle compressed;
+    REQUIRE(device.createTexture({TARGET_SIZE, TARGET_SIZE, 1, TechEngine::GpuTextureFormat::Depth32F}, depth) == std::error_code{});
+    REQUIRE(device.createTexture({TARGET_SIZE / 2, TARGET_SIZE / 2, 1, TechEngine::GpuTextureFormat::Depth32F}, smallDepth) == std::error_code{});
+    REQUIRE(device.createTexture({TARGET_SIZE, TARGET_SIZE, 1, TechEngine::GpuTextureFormat::Depth32F, TechEngine::GpuTextureType::Cube}, cubeDepth) == std::error_code{});
+    REQUIRE(device.createTexture({TARGET_SIZE, TARGET_SIZE, 1, TechEngine::GpuTextureFormat::Bc7Srgb}, compressed) == std::error_code{});
+    const std::size_t before = device.getLiveObjectCount();
+
+    std::vector<std::error_code> results;
+    TechEngine::BufferHandle buffer;
+    results.push_back(device.createBuffer({0, TechEngine::BufferUsage::Dynamic}, buffer));
+    results.push_back(device.createBuffer({INDEX_BYTES.size(), TechEngine::BufferUsage::Static}, buffer));
+    results.push_back(device.createBuffer({INDEX_BYTES.size() + 1, TechEngine::BufferUsage::Static, INDEX_BYTES}, buffer));
+
+    TechEngine::TextureHandle texture;
+    results.push_back(device.createTexture({0, TARGET_SIZE, 1, TechEngine::GpuTextureFormat::Rgba8}, texture));
+    results.push_back(device.createTexture({TARGET_SIZE, TARGET_SIZE, 0, TechEngine::GpuTextureFormat::Rgba8}, texture));
+    results.push_back(device.createTexture({TARGET_SIZE, TARGET_SIZE / 2, 1, TechEngine::GpuTextureFormat::Rgba16F, TechEngine::GpuTextureType::Cube}, texture));
+    results.push_back(device.createTexture({TARGET_SIZE, TARGET_SIZE, 1, static_cast<TechEngine::GpuTextureFormat>(200)}, texture));
+
+    TechEngine::PipelineHandle pipeline;
+    TechEngine::PipelineDescription staleProgram = scene.pipelineDescription();
+    staleProgram.program = {};
+    results.push_back(device.createPipeline(staleProgram, pipeline));
+    const std::array<TechEngine::VertexBinding, 1> farBinding{TechEngine::VertexBinding{TechEngine::MAX_VERTEX_BINDINGS, 12}};
+    TechEngine::PipelineDescription outOfRange = scene.pipelineDescription();
+    outOfRange.vertexLayout = TechEngine::VertexLayout{{}, farBinding};
+    results.push_back(device.createPipeline(outOfRange, pipeline));
+    const std::array<TechEngine::VertexAttribute, 1> undeclared{TechEngine::VertexAttribute{0, 1, TechEngine::VertexFormat::Float3, 0}};
+    TechEngine::PipelineDescription orphan = scene.pipelineDescription();
+    orphan.vertexLayout = TechEngine::VertexLayout{undeclared, POSITION_BINDINGS};
+    results.push_back(device.createPipeline(orphan, pipeline));
+
+    TechEngine::RenderTargetHandle target;
+    results.push_back(device.createRenderTarget({depth}, target));
+    results.push_back(device.createRenderTarget({compressed}, target));
+    results.push_back(device.createRenderTarget({scene.color, scene.color}, target));
+    results.push_back(device.createRenderTarget({scene.color, smallDepth}, target));
+    results.push_back(device.createRenderTarget({scene.color, cubeDepth}, target));
+    results.push_back(device.createRenderTarget({scene.color, {}, 1}, target));
+    results.push_back(device.createRenderTarget({scene.color, {}, 0, 1}, target));
+
+    REQUIRE(results.size() == 17);
+    for (const std::error_code& result: results) {
+        CHECK(result == TechEngine::ClientError::InvalidRenderDescription);
+    }
+    CHECK(device.getLiveObjectCount() == before);
+}
+
+TEST_CASE("The null device names each texture with a nonzero native name and bindless handle of its own", "[client][render][window]") {
+    NullDeviceFixture fixture;
+    TechEngine::NullRenderDevice& device = fixture.device;
+    std::array<TechEngine::TextureHandle, 3> textures;
+    for (TechEngine::TextureHandle& texture: textures) {
+        REQUIRE(device.createTexture({TARGET_SIZE, TARGET_SIZE, 1, TechEngine::GpuTextureFormat::Rgba8}, texture) == std::error_code{});
+    }
+    const std::array<std::uint64_t, 3> natives{device.getNativeTexture(textures[0]), device.getNativeTexture(textures[1]), device.getNativeTexture(textures[2])};
+    const std::uint64_t bindlessBefore = device.getBindlessHandle(textures[0]);
+    device.makeTextureResident(textures[0]);
+    device.makeTextureResident(textures[1]);
+    const std::uint64_t first = device.getBindlessHandle(textures[0]);
+    const std::uint64_t second = device.getBindlessHandle(textures[1]);
+
+    const TechEngineTests::AssertHandlerGuard asserts;
+    device.makeTextureResident(textures[0]);
+    const std::size_t checksAfterSecondResident = TechEngineTests::g_fired.size();
+    const std::uint64_t firstAfterSecondResident = device.getBindlessHandle(textures[0]);
+    device.destroyTexture(textures[2]);
+    const std::uint64_t staleNative = device.getNativeTexture(textures[2]);
+    const std::size_t checksAfterStale = TechEngineTests::g_fired.size();
+
+    for (const std::uint64_t native: natives) {
+        CHECK(native != 0);
+    }
+    CHECK(natives[0] != natives[1]);
+    CHECK(natives[0] != natives[2]);
+    CHECK(natives[1] != natives[2]);
+    CHECK(bindlessBefore == 0);
+    CHECK(first != 0);
+    CHECK(second != 0);
+    CHECK(first != second);
+    CHECK(checksAfterSecondResident == 1);
+    CHECK(firstAfterSecondResident == first);
+    CHECK(staleNative == 0);
+    CHECK(checksAfterStale == 2);
+}
+
+TEST_CASE("readTexture on the null device fills zeros, and a level the texture lacks is caught by a check and writes nothing", "[client][render][window]") {
+    NullDeviceFixture fixture;
+    TechEngine::TextureHandle texture;
+    REQUIRE(fixture.device.createTexture({TARGET_SIZE, TARGET_SIZE, 1, TechEngine::GpuTextureFormat::Rgba8}, texture) == std::error_code{});
+    std::vector<std::byte> pixels(IMAGE_BYTES, std::byte{0xFF});
+    std::vector<std::byte> untouched(IMAGE_BYTES, std::byte{0xFF});
+
+    fixture.device.readTexture(texture, 0, 0, pixels);
+    const TechEngineTests::AssertHandlerGuard asserts;
+    fixture.device.readTexture(texture, 1, 0, untouched);
+
+    CHECK(std::ranges::all_of(pixels, [](const std::byte value) {
+        return value == std::byte{0};
+    }));
+    CHECK(TechEngineTests::g_fired.size() == 1);
+    CHECK(std::ranges::all_of(untouched, [](const std::byte value) {
+        return value == std::byte{0xFF};
+    }));
+}
+
+TEST_CASE("A stale handle or a call out of order is caught by the null device's checks, in the GL device's order", "[client][render][window]") {
+    NullDeviceFixture fixture;
+    TechEngine::NullRenderDevice& device = fixture.device;
+    NullDeviceScene scene;
+    scene.create(device);
+    REQUIRE(scene.error == std::error_code{});
+
+    const TechEngineTests::AssertHandlerGuard asserts;
+    std::vector<std::size_t> firedAfterEachStep;
+    const auto record = [&] {
+        firedAfterEachStep.push_back(TechEngineTests::g_fired.size());
+    };
+    record();
+
+    device.bindPipeline(scene.pipeline);
+    record();
+    device.endRenderPass();
+    record();
+    const std::array<float, 4> bytes{};
+    device.updateBuffer(scene.vertices, 0, std::as_bytes(std::span{bytes}));
+    record();
+
+    const TechEngine::RenderPassDescription pass = scene.pass();
+    device.beginRenderPass(pass);
+    record();
+    device.drawIndexed(3, 0, 0);
+    record();
+    device.beginRenderPass(pass);
+    record();
+    device.endRenderPass();
+    record();
+
+    TechEngine::RenderPassDescription tooLarge = pass;
+    tooLarge.extent = TechEngine::RenderExtent{TARGET_SIZE + 1, TARGET_SIZE};
+    device.beginRenderPass(tooLarge);
+    record();
+
+    const TechEngine::BufferHandle stale = scene.indices;
+    device.destroyBuffer(stale);
+    record();
+    device.destroyBuffer(stale);
+    record();
+    device.beginRenderPass(pass);
+    device.bindPipeline(scene.pipeline);
+    device.bindIndexBuffer(stale);
+    record();
+    device.drawIndexed(3, 0, 0);
+    record();
+    device.endRenderPass();
+
+    REQUIRE(firedAfterEachStep.size() == 13);
+    CHECK(firedAfterEachStep[0] == 0);
+    CHECK(firedAfterEachStep[1] == 1);
+    CHECK(firedAfterEachStep[2] == 2);
+    CHECK(firedAfterEachStep[3] == 3);
+    CHECK(firedAfterEachStep[4] == 3);
+    CHECK(firedAfterEachStep[5] == 4);
+    CHECK(firedAfterEachStep[6] == 5);
+    CHECK(firedAfterEachStep[7] == 5);
+    CHECK(firedAfterEachStep[8] == 6);
+    CHECK(firedAfterEachStep[9] == 6);
+    CHECK(firedAfterEachStep[10] == 7);
+    CHECK(firedAfterEachStep[11] == 8);
+    CHECK(firedAfterEachStep[12] == 9);
+}
+
+TEST_CASE("A storage, uniform or indirect range past its buffer is caught by a check on the null device", "[client][render][window]") {
+    NullDeviceFixture fixture;
+    TechEngine::NullRenderDevice& device = fixture.device;
+    NullDeviceScene scene;
+    scene.create(device);
+    REQUIRE(scene.error == std::error_code{});
+
+    const TechEngineTests::AssertHandlerGuard asserts;
+    device.bindStorageBuffer(0, scene.vertices, 0, VERTEX_BYTES.size());
+    device.bindUniformBuffer(0, scene.vertices, 0, VERTEX_BYTES.size());
+    const std::size_t afterInRange = TechEngineTests::g_fired.size();
+    device.bindStorageBuffer(0, scene.vertices, 4, VERTEX_BYTES.size());
+    device.bindUniformBuffer(0, scene.vertices, VERTEX_BYTES.size() + 1, 0);
+    const std::size_t afterPastRange = TechEngineTests::g_fired.size();
+
+    device.beginRenderPass(scene.pass());
+    device.bindPipeline(scene.pipeline);
+    device.bindIndexBuffer(scene.indices);
+    device.drawIndexedIndirect(scene.vertices, 0, 2);
+    const std::size_t afterIndirectPast = TechEngineTests::g_fired.size();
+    device.endRenderPass();
+
+    CHECK(afterInRange == 0);
+    CHECK(afterPastRange == 2);
+    CHECK(afterIndirectPast == 3);
+}
+
+TEST_CASE("The null device keeps cubes in its tables: a target names one face and one level, and an update takes all six faces", "[client][render][window]") {
+    NullDeviceFixture fixture;
+    TechEngine::NullRenderDevice& device = fixture.device;
+    TechEngine::TextureHandle cube;
+    REQUIRE(device.createTexture({32, 32, 6, TechEngine::GpuTextureFormat::Rgba16F, TechEngine::GpuTextureType::Cube}, cube) == std::error_code{});
+    TechEngine::TextureHandle compressedCube;
+    REQUIRE(device.createTexture({8, 8, 1, TechEngine::GpuTextureFormat::Bc7Srgb, TechEngine::GpuTextureType::Cube}, compressedCube) == std::error_code{});
+    TechEngine::RenderTargetHandle faceTarget;
+    REQUIRE(device.createRenderTarget({cube, {}, 2, 5}, faceTarget) == std::error_code{});
+    TechEngine::RenderTargetHandle noFace;
+    const std::error_code faceError = device.createRenderTarget({cube, {}, 0, 6}, noFace);
+    const std::vector<std::byte> sixFaces(4 * 16 * 6);
+    const std::vector<std::byte> oneFace(4 * 16);
+
+    const TechEngineTests::AssertHandlerGuard asserts;
+    TechEngine::RenderPassDescription pass;
+    pass.target = faceTarget;
+    pass.extent = TechEngine::RenderExtent{8, 8};
+    device.beginRenderPass(pass);
+    device.endRenderPass();
+    const std::size_t afterLevelPass = TechEngineTests::g_fired.size();
+    pass.extent = TechEngine::RenderExtent{9, 8};
+    device.beginRenderPass(pass);
+    const std::size_t afterTooLarge = TechEngineTests::g_fired.size();
+    device.updateTexture(compressedCube, 0, sixFaces);
+    const std::size_t afterSixFaces = TechEngineTests::g_fired.size();
+    device.updateTexture(compressedCube, 0, oneFace);
+    const std::size_t afterOneFace = TechEngineTests::g_fired.size();
+    device.generateMipmaps(cube);
+    const std::size_t afterMipmaps = TechEngineTests::g_fired.size();
+    device.destroyTexture(cube);
+    device.generateMipmaps(cube);
+    const std::size_t afterStaleMipmaps = TechEngineTests::g_fired.size();
+
+    CHECK(faceError == TechEngine::ClientError::InvalidRenderDescription);
+    CHECK(afterLevelPass == 0);
+    CHECK(afterTooLarge == 1);
+    CHECK(afterSixFaces == 1);
+    CHECK(afterOneFace == 2);
+    CHECK(afterMipmaps == 2);
+    CHECK(afterStaleMipmaps == 3);
+}
+
+TEST_CASE("The null device ignores debug names and GPU zones: a named, zoned pass opens and closes with no check", "[client][render][window]") {
+    NullDeviceFixture fixture;
+    NullDeviceScene scene;
+    scene.create(fixture.device);
+    REQUIRE(scene.error == std::error_code{});
+    TechEngine::BufferHandle named;
+    const std::error_code namedError = fixture.device.createBuffer({INDEX_BYTES.size(), TechEngine::BufferUsage::Static, INDEX_BYTES, "Named buffer"}, named);
+    TE_PROFILER_GPU_SITE(zone, "Null pass");
+
+    const TechEngineTests::AssertHandlerGuard asserts;
+    TechEngine::RenderPassDescription pass = scene.pass();
+    pass.debugName = "Null pass";
+    pass.gpuZone = &zone;
+    fixture.device.beginRenderPass(pass);
+    fixture.device.endRenderPass();
+
+    CHECK(namedError == std::error_code{});
+    CHECK(TechEngineTests::g_fired.empty());
+}
+
+TEST_CASE("A signalled frame is complete at once on the null device, a frame that does not rise is caught by a check, and shutdown starts the count again", "[client][render][window]") {
+    NullDeviceFixture fixture;
+    TechEngine::NullRenderDevice& device = fixture.device;
+    const std::uint64_t beforeAny = device.getCompletedFrame();
+    device.signalFrame(1);
+    const std::uint64_t afterFirst = device.getCompletedFrame();
+    device.signalFrame(2);
+    device.signalFrame(3);
+    const std::uint64_t afterThird = device.getCompletedFrame();
+
+    const TechEngineTests::AssertHandlerGuard asserts;
+    device.signalFrame(3);
+    device.signalFrame(2);
+    const std::size_t checksAfterFalling = TechEngineTests::g_fired.size();
+    const std::uint64_t afterFalling = device.getCompletedFrame();
+    device.shutdown();
+    const std::uint64_t afterShutdown = device.getCompletedFrame();
+
+    CHECK(beforeAny == 0);
+    CHECK(afterFirst == 1);
+    CHECK(afterThird == 3);
+    CHECK(checksAfterFalling == 2);
+    CHECK(afterFalling == 3);
+    CHECK(afterShutdown == 0);
+}
+
+TEST_CASE("The null device presents at most 60 frames a second, with vsync on or off", "[client][render][window]") {
+    constexpr int PACED_FRAMES = 5;
+    NullDeviceFixture fixture;
+    std::array<std::chrono::steady_clock::duration, 2> elapsed{};
+    const std::array<bool, 2> vsyncs{false, true};
+    for (std::size_t i = 0; i < vsyncs.size(); i++) {
+        fixture.device.setVSync(vsyncs[i]);
+        fixture.device.present();
+        const auto started = std::chrono::steady_clock::now();
+        for (int frame = 0; frame < PACED_FRAMES; frame++) {
+            fixture.device.present();
+        }
+        elapsed[i] = std::chrono::steady_clock::now() - started;
+    }
+
+    // Five 1/60 s frames are 83.3 ms; the margin only absorbs the clock's own granularity.
+    CHECK(elapsed[0] >= std::chrono::milliseconds{80});
+    CHECK(elapsed[1] >= std::chrono::milliseconds{80});
+}

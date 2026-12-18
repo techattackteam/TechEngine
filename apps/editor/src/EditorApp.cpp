@@ -58,23 +58,23 @@ namespace TechEngine {
     static constexpr std::string_view LAYOUT_FOLDER = "project://editorSettings";
     static constexpr std::string_view LAYOUT_PATH = "project://editorSettings/layout.ini";
 
-    EditorApp::EditorApp(std::filesystem::path projectRoot, std::filesystem::path engineRoot, std::filesystem::path exportFolder, std::filesystem::path runtimePath)
-        : ClientApp(Role::Client, std::string(EDITOR_TITLE)), m_projectRoot(std::move(projectRoot)), m_engineRoot(std::move(engineRoot)), m_exportFolder(std::move(exportFolder)), m_runtimePath(std::move(runtimePath)), m_source(m_files, m_assets),
+    EditorApp::EditorApp(std::filesystem::path projectRoot, std::filesystem::path engineRoot, std::filesystem::path exportFolder, std::filesystem::path runtimePath, const RenderBackend backend)
+        : ClientApp(Role::Client, std::string(EDITOR_TITLE), backend), m_projectRoot(std::move(projectRoot)), m_engineRoot(std::move(engineRoot)), m_exportFolder(std::move(exportFolder)), m_runtimePath(std::move(runtimePath)), m_source(m_files, m_assets),
           m_tasks(
               m_jobs,
               [this] {
                   ClientApp::wakeMainThread();
               }),
-          m_taskList(m_tasks), m_commands(*this, m_session, m_registry, m_files, m_resources, m_sceneHandle, m_assets, m_project, m_tasks), m_panels(
-                                                                                                                                                m_commands,
-                                                                                                                                                m_consoleHistory,
-                                                                                                                                                m_taskList,
-                                                                                                                                                [this] {
-                                                                                                                                                    exportProject();
-                                                                                                                                                },
-                                                                                                                                                [this] {
-                                                                                                                                                    runProject();
-                                                                                                                                                }),
+          m_taskList(m_tasks), m_imguiBridge(backend), m_commands(*this, m_session, m_registry, m_files, m_resources, m_sceneHandle, m_assets, m_project, m_tasks), m_panels(
+                                                                                                                                                                        m_commands,
+                                                                                                                                                                        m_consoleHistory,
+                                                                                                                                                                        m_taskList,
+                                                                                                                                                                        [this] {
+                                                                                                                                                                            exportProject();
+                                                                                                                                                                        },
+                                                                                                                                                                        [this] {
+                                                                                                                                                                            runProject();
+                                                                                                                                                                        }),
           m_console([this] {
               ClientApp::wakeMainThread();
           }) {

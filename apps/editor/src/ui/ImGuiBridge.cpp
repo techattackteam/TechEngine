@@ -7,8 +7,8 @@
 #include <utility>
 
 namespace TechEngine {
-    ImGuiBridge::ImGuiBridge() {
-        m_textures.UpdateTexFunc = ImGui_ImplOpenGL3_UpdateTexture;
+    ImGuiBridge::ImGuiBridge(const RenderBackend backend) : m_backend(backend) {
+        m_textures.UpdateTexFunc = backend == RenderBackend::Gl ? ImGui_ImplOpenGL3_UpdateTexture : updateNullTexture;
     }
 
     void ImGuiBridge::beginFrame() {
@@ -25,6 +25,13 @@ namespace TechEngine {
     }
 
     void ImGuiBridge::start() {
+        if (m_backend == RenderBackend::Null) {
+            // Without this flag main's first NewFrame asserts that the font atlas was never built.
+            ImGuiIO& io = ImGui::GetIO();
+            io.BackendRendererName = "techengine_null";
+            io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+            return;
+        }
         const bool initialized = ImGui_ImplOpenGL3_Init("#version 460");
         TE_CHECK(initialized, "imgui_impl_opengl3 failed to initialize");
         const bool created = ImGui_ImplOpenGL3_CreateDeviceObjects();
@@ -46,7 +53,9 @@ namespace TechEngine {
         }
         ImDrawData& drawData = m_snapshots[m_drawSlot].DrawData;
         m_viewTextureSwap.apply(drawData, viewTextures);
-        ImGui_ImplOpenGL3_RenderDrawData(&drawData);
+        if (m_backend == RenderBackend::Gl) {
+            ImGui_ImplOpenGL3_RenderDrawData(&drawData);
+        }
         m_viewTextureSwap.restore();
     }
 
@@ -58,6 +67,30 @@ namespace TechEngine {
         }
         m_hasPending = false;
         m_drawSlotFilled = false;
+        if (m_backend == RenderBackend::Null) {
+            for (ImTextureData* texture: ImGui::GetPlatformIO().Textures) {
+                if (texture->RefCount == 1) {
+                    texture->SetTexID(ImTextureID_Invalid);
+                    texture->SetStatus(ImTextureStatus_Destroyed);
+                }
+            }
+            ImGuiIO& io = ImGui::GetIO();
+            io.BackendRendererName = nullptr;
+            io.BackendFlags &= ~ImGuiBackendFlags_RendererHasTextures;
+            return;
+        }
         ImGui_ImplOpenGL3_Shutdown();
+    }
+
+    void ImGuiBridge::updateNullTexture(ImTextureData* texture) {
+        if (texture->Status == ImTextureStatus_WantCreate) {
+            texture->SetTexID(static_cast<ImTextureID>(texture->UniqueID) + 1);
+            texture->SetStatus(ImTextureStatus_OK);
+        } else if (texture->Status == ImTextureStatus_WantUpdates) {
+            texture->SetStatus(ImTextureStatus_OK);
+        } else if (texture->Status == ImTextureStatus_WantDestroy && texture->UnusedFrames > 0) {
+            texture->SetTexID(ImTextureID_Invalid);
+            texture->SetStatus(ImTextureStatus_Destroyed);
+        }
     }
 }

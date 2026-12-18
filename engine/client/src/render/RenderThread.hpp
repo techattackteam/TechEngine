@@ -1,6 +1,7 @@
 #pragma once
 
 #include <TechEngine/base/time/Clock.hpp>
+#include <TechEngine/client/render/RenderBackend.hpp>
 #include <TechEngine/core/TimingMetrics.hpp>
 #include <TechEngine/core/jobs/DedicatedThread.hpp>
 
@@ -57,7 +58,7 @@ namespace TechEngine {
 
         RenderThread& operator=(RenderThread&&) = delete;
 
-        bool start(JobSystem& jobs, const Clock& clock, Window& window, const InputBuffer& input, std::function<void()> onFailure = {}, ImGuiHook* imguiHook = nullptr);
+        bool start(RenderBackend backend, JobSystem& jobs, const Clock& clock, Window& window, const InputBuffer& input, std::function<void()> onFailure = {}, ImGuiHook* imguiHook = nullptr);
 
         std::unique_ptr<FramePacket> acquirePacket();
 

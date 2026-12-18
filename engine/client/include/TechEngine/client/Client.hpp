@@ -1,6 +1,7 @@
 #pragma once
 
 #include <TechEngine/client/ClientError.hpp>
+#include <TechEngine/client/render/RenderBackend.hpp>
 #include <TechEngine/core/TimingMetrics.hpp>
 
 #include <functional>
@@ -39,8 +40,9 @@ namespace TechEngine {
 
         Client& operator=(Client&&) = delete;
 
-        // Engine services, input and the ImGui hook must outlive the active session.
-        std::error_code start(const EngineContext& engine, InputBuffer& input, int width, int height, std::string_view title, std::function<void()> onFailure = {}, ImGuiHook* imguiHook = nullptr);
+        // Engine services, input and the ImGui hook must outlive the active session. A null backend opens its window on
+        // the null platform, where waitEvents returns at once and nothing wakes it, so its main loop never sleeps.
+        std::error_code start(RenderBackend backend, const EngineContext& engine, InputBuffer& input, int width, int height, std::string_view title, std::function<void()> onFailure = {}, ImGuiHook* imguiHook = nullptr);
 
         void pollEvents();
 

@@ -2,11 +2,10 @@
 
 #include <TechEngine/client/render/ImGuiHook.hpp>
 
-#include <glad/gl.h>
-
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <functional>
 #include <mutex>
 #include <span>
 #include <stdexcept>
@@ -24,15 +23,19 @@ namespace TechEngineTests {
         std::vector<TechEngine::ImGuiViewTexture> viewTextures;
     };
 
+    // Runs on the render thread inside each call, so a GL case can read the context there.
+    using ImGuiHookProbe = std::function<void(ImGuiHookCall&)>;
+
     class RecordingImGuiHook final : public TechEngine::ImGuiHook {
     private:
         mutable std::mutex m_mutex;
         std::condition_variable m_changed;
         std::vector<ImGuiHookCall> m_calls;
         bool m_throwOnDraw = false;
+        ImGuiHookProbe m_probe;
 
     public:
-        explicit RecordingImGuiHook(const bool throwOnDraw = false) : m_throwOnDraw(throwOnDraw) {
+        explicit RecordingImGuiHook(const bool throwOnDraw = false, ImGuiHookProbe probe = {}) : m_throwOnDraw(throwOnDraw), m_probe(std::move(probe)) {
         }
 
         void start() override {
@@ -65,9 +68,8 @@ namespace TechEngineTests {
     private:
         void record(ImGuiHookCall call) {
             call.thread = std::this_thread::get_id();
-            call.contextCurrent = glGetString(GL_VERSION) != nullptr;
-            if (call.contextCurrent) {
-                glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &call.drawFramebuffer);
+            if (m_probe) {
+                m_probe(call);
             }
             {
                 const std::lock_guard lock{m_mutex};

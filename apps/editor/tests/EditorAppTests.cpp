@@ -66,7 +66,8 @@ namespace {
 
     class EditorProbe : public TechEngine::EditorApp {
     public:
-        EditorProbe(const std::filesystem::path& projectRoot, const std::filesystem::path& exportFolder) : EditorApp(projectRoot, makeEngineRoot(projectRoot), exportFolder, exportFolder / "runtime") {
+        EditorProbe(const std::filesystem::path& projectRoot, const std::filesystem::path& exportFolder, const TechEngine::RenderBackend backend = TechEngine::RenderBackend::Null)
+            : EditorApp(projectRoot, makeEngineRoot(projectRoot), exportFolder, exportFolder / "runtime", backend) {
         }
 
         using TechEngine::EditorApp::canRun;
@@ -283,7 +284,7 @@ TEST_CASE("the editor registers the three light components", "[editor]") {
     CHECK(editor.registers(TechEngine::componentTypeId<TechEngine::SpotLight>()));
 }
 
-TEST_CASE("init mounts the project set", "[editor][gpu][os]") {
+TEST_CASE("init mounts the project set", "[editor][os]") {
     ScratchDirectory scratch{"editorBootstrap"};
     writeProjectLayout(scratch);
 
@@ -297,7 +298,7 @@ TEST_CASE("init mounts the project set", "[editor][gpu][os]") {
     CHECK(editor.mounts().mountCount() == 4);
 }
 
-TEST_CASE("init indexes the project's assets", "[editor][gpu][os]") {
+TEST_CASE("init indexes the project's assets", "[editor][os]") {
     ScratchDirectory scratch{"editorIndexesAssets"};
     writeProjectLayout(scratch);
     constexpr TechEngine::ResourceId sceneId{0x0123456789abcdef};
@@ -318,7 +319,7 @@ static void writeEngineForwardSources(const ScratchDirectory& scratch) {
     scratch.writeFile("engine/assets/client/shaders/Forward.frag.glsl", "#include \"ForwardCommon.glsl\"\nvoid main() {\n}\n");
 }
 
-TEST_CASE("init imports an engine stage pair that has no shader asset as one indexed shader, and nothing for an include", "[editor][shader][engine][gpu][os]") {
+TEST_CASE("init imports an engine stage pair that has no shader asset as one indexed shader, and nothing for an include", "[editor][shader][engine][os]") {
     ScratchDirectory scratch{"editorEngineShaders"};
     writeProjectLayout(scratch);
     writeEngineForwardSources(scratch);
@@ -339,7 +340,7 @@ TEST_CASE("init imports an engine stage pair that has no shader asset as one ind
     CHECK(projectRecordCount(index) + 1 == index.getRecords().size());
 }
 
-TEST_CASE("a later launch creates no engine shader and leaves the existing one as it is", "[editor][shader][engine][gpu][os]") {
+TEST_CASE("a later launch creates no engine shader and leaves the existing one as it is", "[editor][shader][engine][os]") {
     static constexpr std::string_view FORWARD_SHADER_PATH = "engine://assets/client/shaders/Forward.teshader";
     ScratchDirectory scratch{"editorEngineShadersRelaunch"};
     writeProjectLayout(scratch);
@@ -366,7 +367,7 @@ TEST_CASE("a later launch creates no engine shader and leaves the existing one a
     second.shutdown();
 }
 
-TEST_CASE("a later launch re-imports an engine shader whose sources changed since its asset was written, and keeps its id", "[editor][shader][engine][gpu][os]") {
+TEST_CASE("a later launch re-imports an engine shader whose sources changed since its asset was written, and keeps its id", "[editor][shader][engine][os]") {
     static constexpr std::string_view FORWARD_SHADER_PATH = "engine://assets/client/shaders/Forward.teshader";
     ScratchDirectory scratch{"editorEngineShadersStale"};
     writeProjectLayout(scratch);
@@ -401,7 +402,7 @@ TEST_CASE("a later launch re-imports an engine shader whose sources changed sinc
     second.shutdown();
 }
 
-TEST_CASE("the startup load replaces a named startup scene that no asset file holds with a new one the editor can save", "[editor][window][save][gpu][os]") {
+TEST_CASE("the startup load replaces a named startup scene that no asset file holds with a new one the editor can save", "[editor][window][save][os]") {
     ScratchDirectory scratch{"editorStartupSceneMissing"};
     writeProjectLayout(scratch);
     constexpr TechEngine::ResourceId missingId{0x00000000000000aa};
@@ -439,7 +440,7 @@ TEST_CASE("the startup load replaces a named startup scene that no asset file ho
     editor.shutdown();
 }
 
-TEST_CASE("the startup load creates a startup scene when the project names none", "[editor][window][gpu][os]") {
+TEST_CASE("the startup load creates a startup scene when the project names none", "[editor][window][os]") {
     ScratchDirectory scratch{"editorCreatesStartupScene"};
     writeProjectLayout(scratch);
     writeRendererSettings(scratch);
@@ -558,7 +559,7 @@ TEST_CASE("the startup load creates a startup scene when the project names none"
     editor.shutdown();
 }
 
-TEST_CASE("File, Export and File, Run export nothing when the simulation refuses the command, and Run stays enabled", "[editor][window][run][gpu][os]") {
+TEST_CASE("File, Export and File, Run export nothing when the simulation refuses the command, and Run stays enabled", "[editor][window][run][os]") {
     ScratchDirectory scratch{"editorRunRefused"};
     writeProjectLayout(scratch);
     const std::filesystem::path exportFolder = scratch.makeDirectory("export");
@@ -575,7 +576,7 @@ TEST_CASE("File, Export and File, Run export nothing when the simulation refuses
     editor.shutdown();
 }
 
-TEST_CASE("File, Run starts nothing when its export fails", "[editor][window][run][gpu][os]") {
+TEST_CASE("File, Run starts nothing when its export fails", "[editor][window][run][os]") {
     ScratchDirectory scratch{"editorRunExportFails"};
     writeProjectLayout(scratch);
     constexpr TechEngine::ResourceId sceneId{0x0123456789abcdef};
@@ -594,7 +595,7 @@ TEST_CASE("File, Run starts nothing when its export fails", "[editor][window][ru
     editor.shutdown();
 }
 
-TEST_CASE("File, Run exports first and stays enabled when the exported runtime fails to start", "[editor][window][run][gpu][os]") {
+TEST_CASE("File, Run exports first and stays enabled when the exported runtime fails to start", "[editor][window][run][os]") {
     ScratchDirectory scratch{"editorRunStartFails"};
     writeProjectLayout(scratch);
     writeRendererSettings(scratch);
@@ -613,7 +614,7 @@ TEST_CASE("File, Run exports first and stays enabled when the exported runtime f
 }
 
 #if !defined(_WIN32)
-TEST_CASE("File, Run exports, starts the exported runtime and is disabled until it exits", "[editor][window][run][gpu][os]") {
+TEST_CASE("File, Run exports, starts the exported runtime and is disabled until it exits", "[editor][window][run][os]") {
     ScratchDirectory scratch{"editorRunStarts"};
     writeProjectLayout(scratch);
     writeRendererSettings(scratch);
@@ -643,7 +644,7 @@ TEST_CASE("File, Run exports, starts the exported runtime and is disabled until 
 }
 #endif
 
-TEST_CASE("a later launch finds the saved startup scene and creates nothing", "[editor][window][gpu][os]") {
+TEST_CASE("a later launch finds the saved startup scene and creates nothing", "[editor][window][os]") {
     ScratchDirectory scratch{"editorReusesStartupScene"};
     writeProjectLayout(scratch);
     const std::filesystem::path exportFolder = scratch.makeDirectory("export");
@@ -681,7 +682,7 @@ TEST_CASE("a later launch finds the saved startup scene and creates nothing", "[
     second.shutdown();
 }
 
-TEST_CASE("a later launch opens on the saved startup scene through the cache", "[editor][window][gpu][os]") {
+TEST_CASE("a later launch opens on the saved startup scene through the cache", "[editor][window][os]") {
     ScratchDirectory scratch{"editorLoadsStartupScene"};
     writeProjectLayout(scratch);
     const std::filesystem::path exportFolder = scratch.makeDirectory("export");
@@ -732,7 +733,7 @@ TEST_CASE("a later launch opens on the saved startup scene through the cache", "
     second.shutdown();
 }
 
-TEST_CASE("a created startup scene is loaded back through the cache, so an asset set has a scene entry", "[editor][window][assets][gpu][os]") {
+TEST_CASE("a created startup scene is loaded back through the cache, so an asset set has a scene entry", "[editor][window][assets][os]") {
     ScratchDirectory scratch{"editorLoadsCreatedStartupScene"};
     writeProjectLayout(scratch);
 
@@ -764,7 +765,7 @@ TEST_CASE("a created startup scene is loaded back through the cache, so an asset
     editor.shutdown();
 }
 
-TEST_CASE("an adopted Startup.tescene that does not load leaves the scene with no cache entry", "[editor][window][assets][gpu][os]") {
+TEST_CASE("an adopted Startup.tescene that does not load leaves the scene with no cache entry", "[editor][window][assets][os]") {
     ScratchDirectory scratch{"editorAdoptedSceneHasNoEntry"};
     writeProjectLayout(scratch);
     constexpr TechEngine::ResourceId sceneId{0x0fedcba987654322};
@@ -778,7 +779,7 @@ TEST_CASE("an adopted Startup.tescene that does not load leaves the scene with n
     editor.shutdown();
 }
 
-TEST_CASE("the startup load holds the renderer settings project.toml names as a Ready entry", "[editor][window][gpu][os]") {
+TEST_CASE("the startup load holds the renderer settings project.toml names as a Ready entry", "[editor][window][os]") {
     ScratchDirectory scratch{"editorLoadsRendererSettings"};
     writeProjectLayout(scratch);
     writeRendererSettings(scratch);
@@ -797,7 +798,7 @@ TEST_CASE("the startup load holds the renderer settings project.toml names as a 
     editor.shutdown();
 }
 
-TEST_CASE("the snapshot carries the tonemap of the renderer settings the project names, and says when none are loaded", "[editor][window][gpu][os]") {
+TEST_CASE("the snapshot carries the tonemap of the renderer settings the project names, and says when none are loaded", "[editor][window][os]") {
     ScratchDirectory scratch{"editorSnapshotRendererTonemap"};
     writeProjectLayout(scratch);
     bool settingsNamed = true;
@@ -822,7 +823,7 @@ TEST_CASE("the snapshot carries the tonemap of the renderer settings the project
     editor.shutdown();
 }
 
-TEST_CASE("the startup load keeps the editor open, with no renderer settings held, when they are missing or do not load", "[editor][window][gpu][os]") {
+TEST_CASE("the startup load keeps the editor open, with no renderer settings held, when they are missing or do not load", "[editor][window][os]") {
     TechEngineTests::LogCaptureGuard logs;
     ScratchDirectory scratch{"editorMissingRendererSettings"};
     writeProjectLayout(scratch);
@@ -852,7 +853,7 @@ TEST_CASE("the startup load keeps the editor open, with no renderer settings hel
     editor.shutdown();
 }
 
-TEST_CASE("a named startup scene that does not parse leaves the editor open on an empty scene", "[editor][window][gpu][os]") {
+TEST_CASE("a named startup scene that does not parse leaves the editor open on an empty scene", "[editor][window][os]") {
     ScratchDirectory scratch{"editorStartupSceneDoesNotParse"};
     writeProjectLayout(scratch);
     constexpr TechEngine::ResourceId sceneId{0x0123456789abcdef};
@@ -884,7 +885,7 @@ TEST_CASE("a named startup scene that does not parse leaves the editor open on a
     editor.shutdown();
 }
 
-TEST_CASE("the startup load adopts an indexed Startup.tescene when the project names a scene no asset file holds", "[editor][window][gpu][os]") {
+TEST_CASE("the startup load adopts an indexed Startup.tescene when the project names a scene no asset file holds", "[editor][window][os]") {
     ScratchDirectory scratch{"editorAdoptsForMissingStartupScene"};
     writeProjectLayout(scratch);
     constexpr TechEngine::ResourceId existingId{0x0fedcba987654321};
@@ -904,7 +905,7 @@ TEST_CASE("the startup load adopts an indexed Startup.tescene when the project n
     editor.shutdown();
 }
 
-TEST_CASE("the startup load creates nothing when the project already names a startup scene", "[editor][window][gpu][os]") {
+TEST_CASE("the startup load creates nothing when the project already names a startup scene", "[editor][window][os]") {
     ScratchDirectory scratch{"editorKeepsNamedStartupScene"};
     writeProjectLayout(scratch);
     constexpr TechEngine::ResourceId sceneId{0x0123456789abcdef};
@@ -920,7 +921,7 @@ TEST_CASE("the startup load creates nothing when the project already names a sta
     editor.shutdown();
 }
 
-TEST_CASE("the startup load adopts an indexed Startup.tescene when the project names no startup scene", "[editor][window][gpu][os]") {
+TEST_CASE("the startup load adopts an indexed Startup.tescene when the project names no startup scene", "[editor][window][os]") {
     ScratchDirectory scratch{"editorAdoptsStartupScene"};
     writeProjectLayout(scratch);
     constexpr TechEngine::ResourceId sceneId{0x0fedcba987654321};
@@ -939,7 +940,7 @@ TEST_CASE("the startup load adopts an indexed Startup.tescene when the project n
     editor.shutdown();
 }
 
-TEST_CASE("the startup load opens an adopted Startup.tescene with its entities, and a save writes over it", "[editor][window][save][gpu][os]") {
+TEST_CASE("the startup load opens an adopted Startup.tescene with its entities, and a save writes over it", "[editor][window][save][os]") {
     ScratchDirectory scratch{"editorOpensAdoptedStartupScene"};
     writeProjectLayout(scratch);
     constexpr TechEngine::ResourceId sceneId{0x0fedcba987654323};
@@ -980,7 +981,7 @@ TEST_CASE("the startup load opens an adopted Startup.tescene with its entities, 
     later.shutdown();
 }
 
-TEST_CASE("the startup load does not overwrite a Startup.tescene the index skipped", "[editor][window][gpu][os]") {
+TEST_CASE("the startup load does not overwrite a Startup.tescene the index skipped", "[editor][window][os]") {
     ScratchDirectory scratch{"editorKeepsUnindexedStartupScene"};
     writeProjectLayout(scratch);
     const std::vector<std::byte> original = TechEngineTests::assetBytes(TechEngine::SCENE_KIND, TechEngine::ResourceId(), "scene");
@@ -1008,7 +1009,7 @@ TEST_CASE("the startup load does not overwrite a Startup.tescene the index skipp
     editor.shutdown();
 }
 
-TEST_CASE("a new startup scene reuses an indexed Triangle.temesh", "[editor][window][gpu][os]") {
+TEST_CASE("a new startup scene reuses an indexed Triangle.temesh", "[editor][window][os]") {
     ScratchDirectory scratch{"editorReusesTriangleMesh"};
     writeProjectLayout(scratch);
     constexpr TechEngine::ResourceId meshId{0x0abcdef012345678};
@@ -1035,7 +1036,7 @@ TEST_CASE("a new startup scene reuses an indexed Triangle.temesh", "[editor][win
     editor.shutdown();
 }
 
-TEST_CASE("the startup load does not overwrite a Triangle.temesh the index skipped", "[editor][window][gpu][os]") {
+TEST_CASE("the startup load does not overwrite a Triangle.temesh the index skipped", "[editor][window][os]") {
     ScratchDirectory scratch{"editorKeepsUnindexedTriangleMesh"};
     writeProjectLayout(scratch);
     const std::vector<std::byte> original = TechEngineTests::assetBytes(TechEngine::MESH_KIND, TechEngine::ResourceId(), "mesh");
@@ -1058,7 +1059,7 @@ TEST_CASE("the startup load does not overwrite a Triangle.temesh the index skipp
     editor.shutdown();
 }
 
-TEST_CASE("the startup load creates nothing from a model source in the project", "[editor][window][import][gpu][os]") {
+TEST_CASE("the startup load creates nothing from a model source in the project", "[editor][window][import][os]") {
     ScratchDirectory scratch{"editorCreatesNothingAtStartup"};
     writeProjectLayout(scratch);
     scratch.writeFile(SPONZA_SOURCE_FILE, TechEngineTests::gltfFile(TechEngineTests::GLTF_PAIR_BODY));
@@ -1073,7 +1074,7 @@ TEST_CASE("the startup load creates nothing from a model source in the project",
     editor.shutdown();
 }
 
-TEST_CASE("assets/client shadows assets/common", "[editor][gpu][os]") {
+TEST_CASE("assets/client shadows assets/common", "[editor][os]") {
     ScratchDirectory scratch{"editorAssetsOverlay"};
     writeProjectLayout(scratch);
     scratch.writeFile("assets/common/shared.txt", "common");
@@ -1087,7 +1088,7 @@ TEST_CASE("assets/client shadows assets/common", "[editor][gpu][os]") {
     CHECK(resolved == client);
 }
 
-TEST_CASE("editor updates through a rate sample and shuts down its client", "[editor][window][gpu][os]") {
+TEST_CASE("editor updates through a rate sample and shuts down its client", "[editor][window][os]") {
     ScratchDirectory scratch{"editorLifecycle"};
     writeProjectLayout(scratch);
     EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
@@ -1106,7 +1107,7 @@ TEST_CASE("editor updates through a rate sample and shuts down its client", "[ed
     editor.shutdown();
 }
 
-TEST_CASE("each main update builds one ImGui frame of the editor's panels", "[editor][window][imgui][gpu][os]") {
+TEST_CASE("each main update builds one ImGui frame of the editor's panels", "[editor][window][imgui][os]") {
     ScratchDirectory scratch{"editorMainUpdate"};
     writeProjectLayout(scratch);
     EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
@@ -1131,7 +1132,7 @@ TEST_CASE("each main update builds one ImGui frame of the editor's panels", "[ed
 TEST_CASE("the editor holds one ImGui context with both backends from init until shutdown", "[editor][window][imgui][gpu][os]") {
     ScratchDirectory scratch{"editorImGuiLifecycle"};
     writeProjectLayout(scratch);
-    EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+    EditorProbe editor{scratch.root(), scratch.makeDirectory("export"), TechEngine::RenderBackend::Gl};
     CHECK(ImGui::GetCurrentContext() == nullptr);
     editor.bootstrap();
 
@@ -1151,7 +1152,7 @@ TEST_CASE("the editor holds one ImGui context with both backends from init until
     CHECK(ImGui::GetCurrentContext() == nullptr);
 }
 
-TEST_CASE("an editor destroyed without shutdown stops its client and releases ImGui for the next one", "[editor][window][imgui][gpu][os]") {
+TEST_CASE("an editor destroyed without shutdown stops its client and releases ImGui for the next one", "[editor][window][imgui][os]") {
     ScratchDirectory scratch{"editorImGuiDestroyed"};
     writeProjectLayout(scratch);
     {
@@ -1170,7 +1171,7 @@ TEST_CASE("an editor destroyed without shutdown stops its client and releases Im
     CHECK(ImGui::GetCurrentContext() == nullptr);
 }
 
-TEST_CASE("a saved panel layout is in ImGui before the first frame", "[editor][window][imgui][layout][gpu][os]") {
+TEST_CASE("a saved panel layout is in ImGui before the first frame", "[editor][window][imgui][layout][os]") {
     ScratchDirectory scratch{"editorLoadsPanelLayout"};
     writeProjectLayout(scratch);
     scratch.writeFile(PANEL_LAYOUT_FILE, SAVED_HIERARCHY);
@@ -1183,7 +1184,7 @@ TEST_CASE("a saved panel layout is in ImGui before the first frame", "[editor][w
     editor.shutdown();
 }
 
-TEST_CASE("shutdown writes the panel layout into a new editorSettings folder", "[editor][window][imgui][layout][gpu][os]") {
+TEST_CASE("shutdown writes the panel layout into a new editorSettings folder", "[editor][window][imgui][layout][os]") {
     ScratchDirectory scratch{"editorWritesPanelLayout"};
     writeProjectLayout(scratch);
     EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
@@ -1194,7 +1195,7 @@ TEST_CASE("shutdown writes the panel layout into a new editorSettings folder", "
     CHECK(std::filesystem::is_regular_file(scratch.root() / "editorSettings" / "layout.ini"));
 }
 
-TEST_CASE("shutdown saves the live panel layout over the one it loaded", "[editor][window][imgui][layout][gpu][os]") {
+TEST_CASE("shutdown saves the live panel layout over the one it loaded", "[editor][window][imgui][layout][os]") {
     ScratchDirectory scratch{"editorSavesLivePanelLayout"};
     writeProjectLayout(scratch);
     scratch.writeFile(PANEL_LAYOUT_FILE, SAVED_HIERARCHY);
@@ -1210,7 +1211,7 @@ TEST_CASE("shutdown saves the live panel layout over the one it loaded", "[edito
     CHECK(contains(saved, "Pos=30,40"));
 }
 
-TEST_CASE("an editor destroyed without shutdown still saves its panel layout", "[editor][window][imgui][layout][gpu][os]") {
+TEST_CASE("an editor destroyed without shutdown still saves its panel layout", "[editor][window][imgui][layout][os]") {
     ScratchDirectory scratch{"editorDestroyedSavesPanelLayout"};
     writeProjectLayout(scratch);
     {
@@ -1244,7 +1245,7 @@ static void checkStartupSnapshot(const TechEngine::EditorSnapshot& snapshot, con
     CHECK(snapshot.editRevision == snapshot.savedRevision);
 }
 
-TEST_CASE("the startup load publishes the scene it creates for main to take once", "[editor][window][gpu][os]") {
+TEST_CASE("the startup load publishes the scene it creates for main to take once", "[editor][window][os]") {
     ScratchDirectory scratch{"editorPublishesCreatedSnapshot"};
     writeProjectLayout(scratch);
     EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
@@ -1257,7 +1258,7 @@ TEST_CASE("the startup load publishes the scene it creates for main to take once
     editor.shutdown();
 }
 
-TEST_CASE("a later launch publishes the startup scene it loads through the cache", "[editor][window][gpu][os]") {
+TEST_CASE("a later launch publishes the startup scene it loads through the cache", "[editor][window][os]") {
     ScratchDirectory scratch{"editorPublishesLoadedSnapshot"};
     writeProjectLayout(scratch);
     const std::filesystem::path exportFolder = scratch.makeDirectory("export");
@@ -1276,7 +1277,7 @@ TEST_CASE("a later launch publishes the startup scene it loads through the cache
     second.shutdown();
 }
 
-TEST_CASE("each publishEdits hands main one snapshot of the live scene", "[editor][window][gpu][os]") {
+TEST_CASE("each publishEdits hands main one snapshot of the live scene", "[editor][window][os]") {
     ScratchDirectory scratch{"editorPublishEdits"};
     writeProjectLayout(scratch);
     EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
@@ -1293,7 +1294,7 @@ TEST_CASE("each publishEdits hands main one snapshot of the live scene", "[edito
     editor.shutdown();
 }
 
-TEST_CASE("the startup snapshot carries the index's listing and revision, with the files the startup load created", "[editor][window][listing][gpu][os]") {
+TEST_CASE("the startup snapshot carries the index's listing and revision, with the files the startup load created", "[editor][window][listing][os]") {
     ScratchDirectory scratch{"editorPublishesListing"};
     writeProjectLayout(scratch);
     scratch.writeFile("assets/client/notes.txt", "notes");
@@ -1353,11 +1354,11 @@ protected:
     }
 };
 
-TEST_CASE("editor render progresses during a main stall while its simulation stays idle", "[editor][window][integration][gpu][os]") {
+TEST_CASE("editor render progresses during a main stall while its simulation stays idle", "[editor][window][integration][os]") {
     ScratchDirectory scratch{"editorThreadedStall"};
     writeProjectLayout(scratch);
     const std::filesystem::path exportFolder = scratch.makeDirectory("export");
-    EditorStallProbe editor{scratch.root(), makeEngineRoot(scratch.root()), exportFolder, exportFolder / "runtime"};
+    EditorStallProbe editor{scratch.root(), makeEngineRoot(scratch.root()), exportFolder, exportFolder / "runtime", TechEngine::RenderBackend::Null};
     std::atomic<bool> rendered = false;
     std::atomic<bool> tickStayed = false;
     std::jthread controller{[&] {
@@ -1392,7 +1393,7 @@ TEST_CASE("editor render progresses during a main stall while its simulation sta
     CHECK_FALSE(editor.timingMetrics().renderingActive);
 }
 
-TEST_CASE("a save writes the live scene over the startup scene the editor created, and a later launch opens on it", "[editor][window][save][gpu][os]") {
+TEST_CASE("a save writes the live scene over the startup scene the editor created, and a later launch opens on it", "[editor][window][save][os]") {
     ScratchDirectory scratch{"editorSavesCreatedStartupScene"};
     writeProjectLayout(scratch);
     const std::filesystem::path exportFolder = scratch.makeDirectory("export");
@@ -1422,7 +1423,7 @@ TEST_CASE("a save writes the live scene over the startup scene the editor create
     second.shutdown();
 }
 
-TEST_CASE("a save writes over the startup scene a later launch loaded", "[editor][window][save][gpu][os]") {
+TEST_CASE("a save writes over the startup scene a later launch loaded", "[editor][window][save][os]") {
     ScratchDirectory scratch{"editorSavesLoadedStartupScene"};
     writeProjectLayout(scratch);
     const std::filesystem::path exportFolder = scratch.makeDirectory("export");
@@ -1452,7 +1453,7 @@ TEST_CASE("a save writes over the startup scene a later launch loaded", "[editor
     third.shutdown();
 }
 
-TEST_CASE("the editor refuses to save over a named startup scene that did not load", "[editor][window][save][gpu][os]") {
+TEST_CASE("the editor refuses to save over a named startup scene that did not load", "[editor][window][save][os]") {
     ScratchDirectory scratch{"editorRefusesSaveOverUnloadedScene"};
     writeProjectLayout(scratch);
     constexpr TechEngine::ResourceId sceneId{0x0123456789abcdef};
@@ -1472,7 +1473,7 @@ TEST_CASE("the editor refuses to save over a named startup scene that did not lo
     editor.shutdown();
 }
 
-TEST_CASE("the editor refuses to save over an adopted Startup.tescene that does not load", "[editor][window][save][gpu][os]") {
+TEST_CASE("the editor refuses to save over an adopted Startup.tescene that does not load", "[editor][window][save][os]") {
     ScratchDirectory scratch{"editorRefusesSaveOverAdoptedScene"};
     writeProjectLayout(scratch);
     constexpr TechEngine::ResourceId sceneId{0x0fedcba987654321};
