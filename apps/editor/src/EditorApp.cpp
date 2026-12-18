@@ -352,12 +352,37 @@ namespace TechEngine {
     }
 
     void EditorApp::initImGuiPlatform() {
+        if (getRenderBackend() == RenderBackend::Null) {
+            // On Windows ImGui's GLFW backend subclasses the Win32 window, and a window on GLFW's null platform has none.
+            ImGui::GetIO().BackendPlatformName = "techengine_null";
+            return;
+        }
         const bool initialized = ImGui_ImplGlfw_InitForOpenGL(nativeWindow(), true);
         TE_CHECK(initialized, "Failed to init ImGui_ImplGlfw");
         const float scale = ImGui_ImplGlfw_GetContentScaleForWindow(nativeWindow());
         ImGuiStyle& style = ImGui::GetStyle();
         style.ScaleAllSizes(scale);
         style.FontScaleDpi = scale;
+    }
+
+    void EditorApp::newImGuiPlatformFrame() {
+        if (getRenderBackend() == RenderBackend::Gl) {
+            ImGui_ImplGlfw_NewFrame();
+            return;
+        }
+        ImGuiIO& io = ImGui::GetIO();
+        int width = 0;
+        int height = 0;
+        glfwGetWindowSize(nativeWindow(), &width, &height);
+        io.DisplaySize = ImVec2(static_cast<float>(width), static_cast<float>(height));
+        io.DisplayFramebufferScale = ImVec2(1.0F, 1.0F);
+        double now = glfwGetTime();
+        // ImGui asserts on a frame time of zero, which two frames inside the timer's resolution would give.
+        if (now <= m_imguiTime) {
+            now = m_imguiTime + 0.00001;
+        }
+        io.DeltaTime = m_imguiTime > 0.0 ? static_cast<float>(now - m_imguiTime) : 1.0F / 60.0F;
+        m_imguiTime = now;
     }
 
     void EditorApp::loadLayout() {
@@ -415,7 +440,7 @@ namespace TechEngine {
         const ImGuiContext& context = *ImGui::GetCurrentContext();
         const bool hadInput = !context.InputEventsQueue.empty();
 
-        ImGui_ImplGlfw_NewFrame();
+        newImGuiPlatformFrame();
         ImGui::NewFrame();
 
         m_taskList.update(ImGui::GetTime());

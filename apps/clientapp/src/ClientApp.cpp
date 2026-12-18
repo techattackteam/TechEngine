@@ -40,6 +40,10 @@ namespace TechEngine {
         return m_client.nativeWindow();
     }
 
+    RenderBackend ClientApp::getRenderBackend() const {
+        return m_backend;
+    }
+
     void ClientApp::detachInput() {
         m_client.detachInput();
     }

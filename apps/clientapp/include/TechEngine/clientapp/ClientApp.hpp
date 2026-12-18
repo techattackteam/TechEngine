@@ -51,6 +51,8 @@ namespace TechEngine {
 
         GLFWwindow* nativeWindow() const;
 
+        RenderBackend getRenderBackend() const;
+
         void detachInput();
 
         // A close the render thread caused cannot be cancelled: shouldClose() stays true.
