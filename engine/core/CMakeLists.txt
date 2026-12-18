@@ -1,6 +1,7 @@
 techengine_module(core
   SOURCES src/assets/ImportBlock.cpp
           src/assets/PackSource.cpp
+          src/cinematics/CameraPathEvaluator.cpp
           src/components/Camera.cpp
           src/components/MeshRenderer.cpp
           src/components/Transform.cpp
@@ -49,7 +50,10 @@ techengine_module(core
           include/TechEngine/core/assets/AssetSource.hpp
           include/TechEngine/core/assets/ImportBlock.hpp
           include/TechEngine/core/assets/PackSource.hpp
+          include/TechEngine/core/cinematics/CameraPathEvaluator.hpp
           include/TechEngine/core/components/Camera.hpp
+          include/TechEngine/core/components/CameraPath.hpp
+          include/TechEngine/core/components/CameraPathKey.hpp
           include/TechEngine/core/components/Hierarchy.hpp
           include/TechEngine/core/components/MeshRenderer.hpp
           include/TechEngine/core/components/Name.hpp
@@ -133,6 +137,8 @@ if(TE_BUILD_TESTS)
           tests/EngineContextTests.cpp
           tests/assets/ImportBlockTests.cpp
           tests/assets/PackSourceTests.cpp
+          tests/cinematics/CameraPathEvaluatorTests.cpp
+          tests/components/CameraPathTests.cpp
           tests/components/CameraTests.cpp
           tests/components/HierarchyTests.cpp
           tests/components/MeshRendererTests.cpp
