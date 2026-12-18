@@ -258,7 +258,11 @@ namespace TechEngine {
         }
 
         const std::string_view sourceName = AssetPaths::nameOf(request.sourcePath);
-        progress.reportStep(SKY_DECODE_STEP, "Decoding", sourceName, 0.0f);
+        const bool goesOnDecoding = progress.reportStep(SKY_DECODE_STEP, "Decoding", sourceName, 0.0f);
+        if (!goesOnDecoding) {
+            return ProjectError::ImportCancelled;
+        }
+
         std::vector<std::byte> sourceBytes;
         const std::error_code readError = m_files->read(request.sourcePath, sourceBytes);
         if (readError) {
@@ -278,7 +282,10 @@ namespace TechEngine {
         texture.height = image.height;
         texture.sampler = SKY_SAMPLER;
 
-        progress.reportStep(SKY_ENCODE_STEP, "Encoding", sourceName, 0.0f);
+        const bool goesOnEncoding = progress.reportStep(SKY_ENCODE_STEP, "Encoding", sourceName, 0.0f);
+        if (!goesOnEncoding) {
+            return ProjectError::ImportCancelled;
+        }
         std::vector<FloatImage> chain;
         buildMipChain(image, chain);
         texture.mips.resize(chain.size() + 1);

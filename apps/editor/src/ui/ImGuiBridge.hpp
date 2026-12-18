@@ -1,6 +1,7 @@
 #pragma once
 
 #include <TechEngine/client/render/ImGuiHook.hpp>
+#include <TechEngine/client/render/RenderBackend.hpp>
 
 #include <ui/ViewTextureSwap.hpp>
 
@@ -15,6 +16,7 @@
 namespace TechEngine {
     class ImGuiBridge final : public ImGuiHook {
     private:
+        RenderBackend m_backend;
         std::mutex m_mutex;
         // Render keeps drawing its slot while main may publish twice, so two slots are not enough.
         std::array<ImDrawDataSnapshot, 3> m_snapshots;
@@ -29,7 +31,7 @@ namespace TechEngine {
         ViewTextureSwap m_viewTextureSwap;
 
     public:
-        ImGuiBridge();
+        explicit ImGuiBridge(RenderBackend backend);
 
         void beginFrame();
 
@@ -40,5 +42,9 @@ namespace TechEngine {
         void draw(std::span<const ImGuiViewTexture> viewTextures) override;
 
         void stop() override;
+
+    private:
+        // ImTextureQueue calls it through a plain function pointer, so it cannot be bound to an instance.
+        static void updateNullTexture(ImTextureData* texture);
     };
 }

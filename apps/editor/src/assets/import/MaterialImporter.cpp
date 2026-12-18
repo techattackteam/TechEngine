@@ -74,7 +74,11 @@ namespace TechEngine {
         std::vector<std::byte> bytes;
         for (std::size_t i = 0; i < plan.textures.size(); i++) {
             const TextureOutput& output = plan.textures[i];
-            progress.reportItem(MODEL_ENCODE_STEP, "Encoding", AssetPaths::stemOf(output.path), i);
+            const bool goesOn = progress.reportItem(MODEL_ENCODE_STEP, "Encoding", AssetPaths::stemOf(output.path), i);
+            if (!goesOn) {
+                return ProjectError::ImportCancelled;
+            }
+
             ByteImage image;
             if (!loadTexture(output, image)) {
                 continue;
@@ -95,7 +99,11 @@ namespace TechEngine {
 
         for (std::size_t i = 0; i < plan.materials.size(); i++) {
             const MaterialOutput& output = plan.materials[i];
-            progress.reportItem(MODEL_WRITE_STEP, "Writing", AssetPaths::nameOf(output.path), i);
+            const bool goesOn = progress.reportItem(MODEL_WRITE_STEP, "Writing", AssetPaths::nameOf(output.path), i);
+            if (!goesOn) {
+                return ProjectError::ImportCancelled;
+            }
+
             Material material = output.material;
             const std::array<AssetRef<Texture>*, 4> inputs{&material.baseColorTexture, &material.occlusionRoughnessMetallicTexture, &material.normalTexture, &material.emissiveTexture};
             for (std::size_t input = 0; input < inputs.size(); input++) {

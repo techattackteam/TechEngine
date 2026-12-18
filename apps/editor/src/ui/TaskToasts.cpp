@@ -35,19 +35,21 @@ namespace TechEngine {
             corner.y -= drawMoreLine(corner, more, openWindow) + TOAST_SPACING;
         }
 
-        bool dismissed = false;
-        std::uint64_t dismissedId = 0;
+        TaskAction action = TaskAction::None;
+        std::uint64_t actionId = 0;
         for (std::size_t slot = 0; slot < m_list->getToastCount(); slot++) {
-            bool slotDismissed = false;
-            corner.y -= drawToast(slot, corner, slotDismissed) + TOAST_SPACING;
-            if (slotDismissed) {
-                dismissed = true;
-                dismissedId = m_list->get(slot).task.id;
+            TaskAction slotAction = TaskAction::None;
+            corner.y -= drawToast(slot, corner, slotAction) + TOAST_SPACING;
+            if (slotAction != TaskAction::None) {
+                action = slotAction;
+                actionId = m_list->get(slot).task.id;
             }
         }
         // After the loop, because a dismiss shifts every later task down one index.
-        if (dismissed) {
-            m_list->dismiss(dismissedId);
+        if (action == TaskAction::Dismiss) {
+            m_list->dismiss(actionId);
+        } else if (action == TaskAction::Cancel) {
+            m_list->cancel(actionId);
         }
         return openWindow;
     }
@@ -63,10 +65,10 @@ namespace TechEngine {
         return height;
     }
 
-    float TaskToasts::drawToast(const std::size_t slot, const ImVec2 corner, bool& dismissed) {
+    float TaskToasts::drawToast(const std::size_t slot, const ImVec2 corner, TaskAction& action) {
         float height = 0.0f;
         if (beginToastWindow(TOAST_NAMES[slot], corner)) {
-            dismissed = drawTaskProgress(m_list->get(slot), m_list->getElapsedSeconds(slot, ImGui::GetTime()));
+            action = drawTaskProgress(m_list->get(slot), m_list->getElapsedSeconds(slot, ImGui::GetTime()));
             height = ImGui::GetWindowHeight();
         }
         ImGui::End();

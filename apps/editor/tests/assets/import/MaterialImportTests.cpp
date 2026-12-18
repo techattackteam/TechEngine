@@ -15,6 +15,7 @@
 #include <assets/import/ModelTestFiles.hpp>
 #include <assets/import/TextureTestFiles.hpp>
 #include <assets/index/AssetIndex.hpp>
+#include <project/ProjectError.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -69,6 +70,10 @@ public:
     }
 
     void importFile(const std::string_view fileName, const ImportMode mode = ImportMode::Model, const TechEngine::ImportProgress& progress = {}) {
+        REQUIRE(tryImportFile(fileName, mode, progress) == std::error_code{});
+    }
+
+    std::error_code tryImportFile(const std::string_view fileName, const ImportMode mode, const TechEngine::ImportProgress& progress) {
         ModelImportRequest request;
         request.sourcePath = "project://assets/client/" + std::string(fileName);
         request.side = TechEngine::Side::Client;
@@ -77,7 +82,7 @@ public:
         const TechEngine::ModelImporter importer(files, [this] {
             return ResourceId{nextId++};
         });
-        REQUIRE(importer.importFile(request, result, progress) == std::error_code{});
+        return importer.importFile(request, result, progress);
     }
 
     std::vector<AssetRecord> recordsOf(const StringId typeTag) const {
@@ -163,6 +168,7 @@ static std::vector<ReportedProgress> importReporting(MaterialImportFixture& fixt
     std::vector<ReportedProgress> reports;
     const TechEngine::ImportProgress progress(TechEngine::MODEL_STEP_COUNT, [&reports](std::string line, const float fraction) {
         reports.push_back(ReportedProgress{std::move(line), fraction});
+        return true;
     });
     fixture.importFile(fileName, mode, progress);
     return reports;
@@ -698,4 +704,85 @@ TEST_CASE("a model create reports reading, baking, encoding and writing in order
             }
         }
     }
+}
+
+TEST_CASE("a model create cancelled at any report point leaves no folder, ends as cancelled and starts no later step", "[editor][assets][import][materials][progress][os]") {
+    MaterialImportFixture fixture{"materialsCancelled"};
+    fixture.scratch.writeFile("assets/client/Textures/wall.png", TechEngineTests::solidPng(4, 4, {200, 100, 50, 255}));
+    fixture.scratch.writeFile(
+        "assets/client/Wall.gltf",
+        materialsGltf(
+            4,
+            R"("materials":[{"name":"Brick","pbrMetallicRoughness":{"baseColorTexture":{"index":0}}},)"
+            R"({"name":"Stone","pbrMetallicRoughness":{"baseColorTexture":{"index":0}}},)"
+            R"({"name":"Bump","normalTexture":{"index":0}},)"
+            R"({"name":"Clamped","pbrMetallicRoughness":{"baseColorTexture":{"index":1}}}],)"
+            R"("textures":[{"source":0},{"source":0,"sampler":0}],)"
+            R"("samplers":[{"wrapS":33071,"wrapT":33071,"magFilter":9728}],)"
+            R"("images":[{"uri":"Textures/wall.png"}])"));
+
+    // The cancel lands on the line after `skipped` lines of that verb, and every later report is refused too, as a
+    // cancelling task's board refuses them.
+    std::string cancelAt;
+    std::size_t skipped = 0;
+    ImportMode mode = ImportMode::Model;
+    SECTION("before the read") {
+        cancelAt = "Reading";
+    }
+    SECTION("during the read, seen once assimp returns") {
+        cancelAt = "Reading";
+        skipped = 1;
+    }
+    SECTION("while baking a model") {
+        cancelAt = "Baking";
+    }
+    SECTION("while baking a merged mesh") {
+        cancelAt = "Baking";
+        mode = ImportMode::MergedMesh;
+    }
+    SECTION("while encoding") {
+        cancelAt = "Encoding";
+        skipped = 1;
+    }
+    SECTION("while writing a material") {
+        cancelAt = "Writing";
+    }
+    SECTION("while writing a mesh") {
+        cancelAt = "Writing";
+        skipped = 4;
+    }
+    SECTION("at the model, the last report") {
+        cancelAt = "Writing";
+        skipped = 8;
+    }
+    SECTION("at a merged mesh's root asset") {
+        cancelAt = "Writing";
+        skipped = 4;
+        mode = ImportMode::MergedMesh;
+    }
+
+    std::vector<std::string> lines;
+    std::size_t matching = 0;
+    std::size_t firstRefused = 0;
+    bool cancelled = false;
+    const TechEngine::ImportProgress progress(TechEngine::MODEL_STEP_COUNT, [&lines, &matching, &firstRefused, &cancelled, &cancelAt, skipped](std::string line, float) {
+        if (!cancelled && line.starts_with(cancelAt)) {
+            if (matching == skipped) {
+                cancelled = true;
+                firstRefused = lines.size();
+            }
+            matching++;
+        }
+        lines.push_back(std::move(line));
+        return !cancelled;
+    });
+
+    CHECK(fixture.tryImportFile("Wall.gltf", mode, progress) == std::error_code{TechEngine::ProjectError::ImportCancelled});
+
+    REQUIRE(cancelled);
+    for (std::size_t i = firstRefused; i < lines.size(); i++) {
+        CHECK(lines[i].starts_with(cancelAt));
+    }
+    CHECK_FALSE(fixture.exists("assets/client/Wall"));
+    CHECK(fixture.result.records.empty());
 }

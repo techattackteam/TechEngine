@@ -31,7 +31,8 @@ namespace TechEngine {
         SystemSettingsNotInTarget,
         DeletesSystemSettings,
         ShaderHasNoStage,
-        ShaderStageMissing
+        ShaderStageMissing,
+        ImportCancelled
     };
 
     const std::error_category& projectErrorCategory();

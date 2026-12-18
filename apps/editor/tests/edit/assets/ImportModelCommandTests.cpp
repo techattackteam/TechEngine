@@ -114,7 +114,7 @@ TEST_CASE("the import command returns before the job is done and writes the file
     app.waitForImports();
     const std::vector<TechEngine::BackgroundTask> ended = app.taskList();
     REQUIRE(ended.size() == 1);
-    CHECK(ended[0].state == TechEngine::TaskState::Done);
+    CHECK(ended[0].state == TechEngine::TaskState::Succeeded);
     CHECK(ended[0].fraction == 1.0f);
     CHECK_FALSE(ended[0].error);
 

@@ -11,7 +11,7 @@ namespace TechEngine {
 
     void TaskList::update(const double now) {
         for (const ListedTask& listed: m_tasks) {
-            const bool expired = listed.task.state == TaskState::Done && listed.endShown && now >= listed.endShownAt + DONE_TOAST_SECONDS;
+            const bool expired = closesItself(listed.task) && listed.endShown && now >= listed.endShownAt + DONE_TOAST_SECONDS;
             if (expired) {
                 m_board->remove(listed.task.id);
             }
@@ -32,7 +32,7 @@ namespace TechEngine {
                 m_tasks[kept] = std::move(m_tasks[i]);
             }
             ListedTask& listed = m_tasks[kept];
-            const bool endsNow = listed.task.state == TaskState::Running && m_copied[copiedIndex].state != TaskState::Running;
+            const bool endsNow = !listed.task.hasEnded() && m_copied[copiedIndex].hasEnded();
             listed.task = m_copied[copiedIndex];
             if (endsNow) {
                 listed.endedAt = now;
@@ -52,7 +52,7 @@ namespace TechEngine {
 
         for (std::size_t i = 0; i < getToastCount(); i++) {
             ListedTask& listed = m_tasks[i];
-            if (listed.task.state != TaskState::Running && !listed.endShown) {
+            if (listed.task.hasEnded() && !listed.endShown) {
                 listed.endShown = true;
                 listed.endShownAt = now;
             }
@@ -61,9 +61,13 @@ namespace TechEngine {
 
     void TaskList::dismiss(const std::uint64_t id) {
         std::erase_if(m_tasks, [id](const ListedTask& listed) {
-            return listed.task.id == id && listed.task.state != TaskState::Running;
+            return listed.task.id == id && listed.task.hasEnded();
         });
         m_board->remove(id);
+    }
+
+    void TaskList::cancel(const std::uint64_t id) {
+        m_board->cancel(id);
     }
 
     std::size_t TaskList::getCount() const {
@@ -84,7 +88,7 @@ namespace TechEngine {
 
     double TaskList::getElapsedSeconds(const std::size_t index, const double now) const {
         const ListedTask& listed = m_tasks[index];
-        const double end = listed.task.state == TaskState::Running ? now : listed.endedAt;
+        const double end = listed.task.hasEnded() ? listed.endedAt : now;
         return std::max(end - listed.startedAt, 0.0);
     }
 
@@ -93,9 +97,9 @@ namespace TechEngine {
         double soonest = 0.0;
         for (const ListedTask& listed: m_tasks) {
             double untilChange = 0.0;
-            if (listed.task.state == TaskState::Running) {
+            if (!listed.task.hasEnded()) {
                 untilChange = 1.0 - std::fmod(std::max(now - listed.startedAt, 0.0), 1.0);
-            } else if (listed.task.state == TaskState::Done && listed.endShown) {
+            } else if (closesItself(listed.task) && listed.endShown) {
                 untilChange = std::max(listed.endShownAt + DONE_TOAST_SECONDS - now, 0.0);
             } else {
                 continue;
@@ -109,5 +113,9 @@ namespace TechEngine {
             seconds = soonest;
         }
         return changes;
+    }
+
+    bool TaskList::closesItself(const BackgroundTask& task) const {
+        return task.state == TaskState::Succeeded || task.state == TaskState::Cancelled;
     }
 }

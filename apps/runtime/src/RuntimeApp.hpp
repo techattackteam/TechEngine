@@ -16,7 +16,7 @@ namespace TechEngine {
         PackSource m_source;
 
     public:
-        explicit RuntimeApp(std::filesystem::path folder);
+        RuntimeApp(std::filesystem::path folder, RenderBackend backend);
 
         ~RuntimeApp() override = default;
 

@@ -33,67 +33,6 @@ TEST_CASE("Window opens and closes on main without claiming the context", "[plat
     CHECK(glfwGetCurrentContext() == nullptr);
 }
 
-TEST_CASE("Window exposes its native handle only while open", "[platform][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    CHECK(window.nativeWindow() == nullptr);
-    REQUIRE(window.open(320, 240, "Native handle test") == std::error_code{});
-    GLFWwindow* const native = window.nativeWindow();
-    REQUIRE(native != nullptr);
-    CHECK_FALSE(window.shouldClose());
-    glfwSetWindowShouldClose(native, GLFW_TRUE);
-    CHECK(window.shouldClose());
-    window.close();
-    CHECK(window.nativeWindow() == nullptr);
-}
-
-TEST_CASE("Window cancels a close request only while it is open", "[platform][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-
-    window.cancelClose();
-    CHECK(window.shouldClose());
-
-    REQUIRE(window.open(320, 240, "Cancel close test") == std::error_code{});
-    GLFWwindow* const native = window.nativeWindow();
-    REQUIRE(native != nullptr);
-
-    SECTION("a requested close is cleared and the window stays open") {
-        glfwSetWindowShouldClose(native, GLFW_TRUE);
-        REQUIRE(window.shouldClose());
-
-        window.cancelClose();
-
-        CHECK_FALSE(window.shouldClose());
-        CHECK(window.nativeWindow() == native);
-    }
-
-    SECTION("a cancel with no close requested changes nothing") {
-        window.cancelClose();
-
-        CHECK_FALSE(window.shouldClose());
-    }
-
-    SECTION("a second close request after a cancel is seen again") {
-        glfwSetWindowShouldClose(native, GLFW_TRUE);
-        window.cancelClose();
-        glfwSetWindowShouldClose(native, GLFW_TRUE);
-
-        CHECK(window.shouldClose());
-    }
-
-    SECTION("a closed window stays closed after a cancel") {
-        window.close();
-
-        window.cancelClose();
-
-        CHECK(window.shouldClose());
-        CHECK(window.nativeWindow() == nullptr);
-    }
-}
-
 TEST_CASE("GLFW grows and frees its blocks through the allocator Window installs", "[platform][window]") {
     const TechEngineTests::WindowTerminateGuard scope;
     REQUIRE(TechEngine::Window::initialize() == std::error_code{});
@@ -159,80 +98,6 @@ TEST_CASE("Window title uses the supplied string view and buffers swap on the co
     CHECK(window.shouldClose());
 }
 
-TEST_CASE("Window publishes framebuffer pixels and callback changes to the render thread", "[platform][window][framebuffer][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    CHECK(window.framebufferSize().width == 0);
-    CHECK(window.framebufferSize().height == 0);
-    REQUIRE(window.open(320, 240, "Framebuffer size test") == std::error_code{});
-
-    GLFWwindow* nativeWindow = nullptr;
-    TechEngine::FramebufferSize observed;
-    {
-        std::jthread worker([&] {
-            window.makeContextCurrent();
-            nativeWindow = glfwGetCurrentContext();
-            observed = window.framebufferSize();
-            window.releaseContext();
-        });
-    }
-    REQUIRE(nativeWindow != nullptr);
-    int width = 0;
-    int height = 0;
-    glfwGetFramebufferSize(nativeWindow, &width, &height);
-    CHECK(observed.width == width);
-    CHECK(observed.height == height);
-    CHECK(glfwGetCurrentContext() == nullptr);
-
-    const GLFWframebuffersizefun callback = glfwSetFramebufferSizeCallback(nativeWindow, nullptr);
-    REQUIRE(callback != nullptr);
-    glfwSetFramebufferSizeCallback(nativeWindow, callback);
-    callback(nativeWindow, 640, 360);
-    {
-        std::jthread worker([&] {
-            observed = window.framebufferSize();
-        });
-    }
-    CHECK(observed.width == 640);
-    CHECK(observed.height == 360);
-
-    callback(nativeWindow, 1, 2);
-    std::barrier start{2};
-    bool coherent = true;
-    {
-        std::jthread worker([&] {
-            start.arrive_and_wait();
-            for (int i = 0; i < 20000; i++) {
-                const TechEngine::FramebufferSize size = window.framebufferSize();
-                if (size.width <= 0 || size.height != size.width * 2) {
-                    coherent = false;
-                }
-            }
-        });
-        start.arrive_and_wait();
-        for (int i = 1; i <= 20000; i++) {
-            callback(nativeWindow, i, i * 2);
-        }
-    }
-    CHECK(coherent);
-    CHECK(window.framebufferSize().width == 20000);
-    CHECK(window.framebufferSize().height == 40000);
-    callback(nativeWindow, 0, 0);
-    CHECK(window.framebufferSize().width == 0);
-    CHECK(window.framebufferSize().height == 0);
-    callback(nativeWindow, 800, 600);
-    CHECK(window.framebufferSize().width == 800);
-    CHECK(window.framebufferSize().height == 600);
-    CHECK(glfwGetCurrentContext() == nullptr);
-    window.close();
-    CHECK(window.framebufferSize().width == 0);
-    CHECK(window.framebufferSize().height == 0);
-    REQUIRE(window.open(160, 120, "Reopened framebuffer test") == std::error_code{});
-    CHECK(window.framebufferSize().width > 0);
-    CHECK(window.framebufferSize().height > 0);
-}
-
 TEST_CASE("Window event waiting returns when another thread posts an empty event", "[platform][window][gpu]") {
     const TechEngineTests::WindowTerminateGuard scope;
     REQUIRE(TechEngine::Window::initialize() == std::error_code{});
@@ -288,45 +153,8 @@ struct InputWindowFixture {
     }
 };
 
-TEST_CASE("Window callbacks publish input into the attached buffer", "[platform][window][input][gpu]") {
-    InputWindowFixture env{"Input test"};
-    REQUIRE(env.callbacks.key != nullptr);
-    REQUIRE(env.callbacks.button != nullptr);
-    REQUIRE(env.callbacks.cursor != nullptr);
-    REQUIRE(env.callbacks.focus != nullptr);
-
-    env.callbacks.focus(env.nativeWindow, GLFW_TRUE);
-    env.callbacks.cursor(env.nativeWindow, 10.0, 10.0);
-    env.callbacks.key(env.nativeWindow, GLFW_KEY_W, 0, GLFW_PRESS, 0);
-    env.callbacks.key(env.nativeWindow, GLFW_KEY_W, 0, GLFW_REPEAT, 0);
-    env.callbacks.button(env.nativeWindow, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
-    env.callbacks.cursor(env.nativeWindow, 13.0, 6.0);
-    env.callbacks.key(env.nativeWindow, GLFW_KEY_W, 0, GLFW_RELEASE, 0);
-
-    TechEngine::InputFrame frame;
-    env.input.consume(frame);
-    REQUIRE(frame.events.size() == 5);
-    CHECK(frame.events[0].kind == TechEngine::InputKind::Focus);
-    CHECK(frame.events[0].pressed);
-    CHECK(frame.events[1].kind == TechEngine::InputKind::Key);
-    CHECK(frame.events[1].key == TechEngine::Key::W);
-    CHECK(frame.events[1].pressed);
-    CHECK(frame.events[2].kind == TechEngine::InputKind::Button);
-    CHECK(frame.events[2].button == TechEngine::MouseButton::Left);
-    CHECK(frame.events[2].pressed);
-    CHECK(frame.events[3].kind == TechEngine::InputKind::Motion);
-    CHECK(frame.events[3].x == 3.0);
-    CHECK(frame.events[3].y == -4.0);
-    CHECK(frame.events[4].kind == TechEngine::InputKind::Key);
-    CHECK(frame.events[4].key == TechEngine::Key::W);
-    CHECK_FALSE(frame.events[4].pressed);
-    CHECK_FALSE(frame.held.isHeld(TechEngine::Key::W));
-    CHECK(frame.held.isHeld(TechEngine::MouseButton::Left));
-    CHECK(env.input.presentationState().lookX == 3.0);
-}
-
-TEST_CASE("Window translates known controls and drops unknown ones before the buffer", "[platform][window][input][gpu]") {
-    InputWindowFixture env{"Unknown input test"};
+TEST_CASE("Window translates known controls and drops unknown ones before the buffer", "[platform][window][input]") {
+    InputWindowFixture env{"Unknown input test", TechEngine::WindowPlatform::Null};
 
     env.callbacks.focus(env.nativeWindow, GLFW_TRUE);
     env.callbacks.key(env.nativeWindow, GLFW_KEY_UNKNOWN, 0, GLFW_PRESS, 0);
@@ -354,8 +182,8 @@ TEST_CASE("Window translates known controls and drops unknown ones before the bu
     CHECK(env.input.presentationState().sequence == frame.events[2].sequence);
 }
 
-TEST_CASE("Window keeps press and release order and never turns GLFW repeat into a press", "[platform][window][input][gpu]") {
-    InputWindowFixture env{"Input order test"};
+TEST_CASE("Window keeps press and release order and never turns GLFW repeat into a press", "[platform][window][input]") {
+    InputWindowFixture env{"Input order test", TechEngine::WindowPlatform::Null};
 
     env.callbacks.focus(env.nativeWindow, GLFW_TRUE);
     env.callbacks.key(env.nativeWindow, GLFW_KEY_S, 0, GLFW_REPEAT, 0);
@@ -395,8 +223,8 @@ TEST_CASE("Window keeps press and release order and never turns GLFW repeat into
     CHECK(frame.held.buttons.none());
 }
 
-TEST_CASE("Window translated controls reach the presentation copy without a simulation consume", "[platform][window][input][gpu]") {
-    InputWindowFixture env{"Presentation input test"};
+TEST_CASE("Window translated controls reach the presentation copy without a simulation consume", "[platform][window][input]") {
+    InputWindowFixture env{"Presentation input test", TechEngine::WindowPlatform::Null};
 
     env.callbacks.focus(env.nativeWindow, GLFW_TRUE);
     env.callbacks.key(env.nativeWindow, GLFW_KEY_W, 0, GLFW_PRESS, 0);
@@ -434,6 +262,7 @@ TEST_CASE("Window opens and closes on the null platform with no client API", "[p
     REQUIRE(TechEngine::Window::initialize(TechEngine::WindowPlatform::Null) == std::error_code{});
     REQUIRE(glfwGetPlatform() == GLFW_PLATFORM_NULL);
     TechEngine::Window window;
+    CHECK(window.nativeWindow() == nullptr);
     REQUIRE(window.open(320, 240, "Null window test") == std::error_code{});
     GLFWwindow* const native = window.nativeWindow();
     REQUIRE(native != nullptr);
@@ -478,6 +307,34 @@ TEST_CASE("Window on the null platform reports its framebuffer size and follows 
     CHECK(observed.width == 640);
     CHECK(observed.height == 360);
 
+    const GLFWframebuffersizefun callback = glfwSetFramebufferSizeCallback(native, nullptr);
+    REQUIRE(callback != nullptr);
+    glfwSetFramebufferSizeCallback(native, callback);
+    callback(native, 1, 2);
+    std::barrier start{2};
+    bool coherent = true;
+    {
+        std::jthread worker([&] {
+            start.arrive_and_wait();
+            for (int i = 0; i < 20000; i++) {
+                const TechEngine::FramebufferSize size = window.framebufferSize();
+                if (size.width <= 0 || size.height != size.width * 2) {
+                    coherent = false;
+                }
+            }
+        });
+        start.arrive_and_wait();
+        for (int i = 1; i <= 20000; i++) {
+            callback(native, i, i * 2);
+        }
+    }
+    CHECK(coherent);
+    CHECK(window.framebufferSize().width == 20000);
+    CHECK(window.framebufferSize().height == 40000);
+    callback(native, 0, 0);
+    CHECK(window.framebufferSize().width == 0);
+    CHECK(window.framebufferSize().height == 0);
+
     window.close();
     CHECK(window.framebufferSize().width == 0);
     CHECK(window.framebufferSize().height == 0);
@@ -490,6 +347,8 @@ TEST_CASE("Window on the null platform takes a title and a close request", "[pla
     const TechEngineTests::WindowTerminateGuard scope;
     REQUIRE(TechEngine::Window::initialize(TechEngine::WindowPlatform::Null) == std::error_code{});
     TechEngine::Window window;
+    window.cancelClose();
+    CHECK(window.shouldClose());
     REQUIRE(window.open(320, 240, "Original title") == std::error_code{});
     GLFWwindow* const native = window.nativeWindow();
     REQUIRE(native != nullptr);
@@ -500,15 +359,21 @@ TEST_CASE("Window on the null platform takes a title and a close request", "[pla
     REQUIRE(actualTitle != nullptr);
     CHECK(std::string_view{actualTitle} == "Updated title");
 
+    window.cancelClose();
+    CHECK_FALSE(window.shouldClose());
     glfwSetWindowShouldClose(native, GLFW_TRUE);
     CHECK(window.shouldClose());
     window.cancelClose();
     CHECK_FALSE(window.shouldClose());
+    CHECK(window.nativeWindow() == native);
+    glfwSetWindowShouldClose(native, GLFW_TRUE);
+    CHECK(window.shouldClose());
 
     window.close();
     window.setTitle("Closed window");
     window.cancelClose();
     CHECK(window.shouldClose());
+    CHECK(window.nativeWindow() == nullptr);
 }
 
 TEST_CASE("Window on the null platform publishes the focus changes GLFW reports", "[platform][window][input]") {
@@ -560,10 +425,12 @@ TEST_CASE("Window on the null platform feeds its input buffer", "[platform][wind
     CHECK(frame.events[1].pressed);
     CHECK(frame.events[2].kind == TechEngine::InputKind::Button);
     CHECK(frame.events[2].button == TechEngine::MouseButton::Left);
+    CHECK(frame.events[2].pressed);
     CHECK(frame.events[3].kind == TechEngine::InputKind::Motion);
     CHECK(frame.events[3].x == 3.0);
     CHECK(frame.events[3].y == -4.0);
     CHECK(frame.events[4].kind == TechEngine::InputKind::Key);
+    CHECK(frame.events[4].key == TechEngine::Key::W);
     CHECK_FALSE(frame.events[4].pressed);
     CHECK_FALSE(frame.held.isHeld(TechEngine::Key::W));
     CHECK(frame.held.isHeld(TechEngine::MouseButton::Left));

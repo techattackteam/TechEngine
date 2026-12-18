@@ -253,10 +253,10 @@ namespace {
         using TechEngine::RuntimeApp::mountAssets;
         using TechEngine::RuntimeApp::simulationTicks;
 
-        RuntimeProbe() : RuntimeApp(std::filesystem::path{}) {
+        RuntimeProbe() : RuntimeApp(std::filesystem::path{}, TechEngine::RenderBackend::Null) {
         }
 
-        explicit RuntimeProbe(const std::filesystem::path& folder) : RuntimeApp(folder) {
+        explicit RuntimeProbe(const std::filesystem::path& folder) : RuntimeApp(folder, TechEngine::RenderBackend::Null) {
         }
 
         void bootstrapSimulation() {
@@ -554,9 +554,9 @@ TEST_CASE("the runtime says its simulation ticks", "[runtime]") {
     CHECK(runtime.simulationTicks());
 }
 
-TEST_CASE("runtime init starts the client, and a second start throws without stopping it", "[runtime][window][gpu][os]") {
+TEST_CASE("runtime init starts the client, and a second start throws without stopping it", "[runtime][window][os]") {
     const ScratchDirectory scratch{"runtimeInitStartsClient"};
-    RuntimeClientProbe runtime{scratch.root()};
+    RuntimeClientProbe runtime{scratch.root(), TechEngine::RenderBackend::Null};
     CHECK(runtime.shouldClose());
 
     runtime.init();
@@ -569,9 +569,9 @@ TEST_CASE("runtime init starts the client, and a second start throws without sto
     CHECK(runtime.shouldClose());
 }
 
-TEST_CASE("setTitle names the window with the title alone, and setting the same title again keeps it", "[runtime][window][gpu][os]") {
+TEST_CASE("setTitle names the window with the title alone, and setting the same title again keeps it", "[runtime][window][os]") {
     const ScratchDirectory scratch{"runtimeSetsTitle"};
-    RuntimeClientProbe runtime{scratch.root()};
+    RuntimeClientProbe runtime{scratch.root(), TechEngine::RenderBackend::Null};
     runtime.init();
     REQUIRE_FALSE(runtime.shouldClose());
 
@@ -586,9 +586,9 @@ TEST_CASE("setTitle names the window with the title alone, and setting the same 
     runtime.shutdown();
 }
 
-TEST_CASE("a main update with a requested time returns once it passes, with no event, and a plain request polls", "[runtime][window][gpu][os]") {
+TEST_CASE("a main update with a requested time returns once it passes, with no event, and a plain request polls", "[runtime][window][os]") {
     const ScratchDirectory scratch{"runtimeTimedMainUpdate"};
-    RuntimeClientProbe runtime{scratch.root()};
+    RuntimeClientProbe runtime{scratch.root(), TechEngine::RenderBackend::Null};
     runtime.init();
     REQUIRE_FALSE(runtime.shouldClose());
 
@@ -1163,10 +1163,10 @@ protected:
     }
 };
 
-TEST_CASE("runtime simulation and render progress during a main stall then consume delayed input", "[runtime][window][integration][gpu][os]") {
+TEST_CASE("runtime simulation and render progress during a main stall then consume delayed input", "[runtime][window][integration][os]") {
     const ScratchDirectory scratch{"runtimeThreadedStall"};
     writeClientExport(scratch, TechEngine::Side::Common, startupSceneBytes());
-    RuntimeStallProbe runtime{scratch.root()};
+    RuntimeStallProbe runtime{scratch.root(), TechEngine::RenderBackend::Null};
     REQUIRE(runtime.simulationTicks());
     std::atomic<bool> progressed = false;
     std::jthread controller{[&] {
