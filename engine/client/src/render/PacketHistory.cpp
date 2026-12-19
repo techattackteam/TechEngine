@@ -1,7 +1,11 @@
 #include <TechEngine/base/diagnostics/Log.hpp>
+#include <TechEngine/base/math/Math.hpp>
+#include <TechEngine/core/components/Transform.hpp>
 
 #include <render/FramePacketPool.hpp>
 #include <render/PacketHistory.hpp>
+
+#include <glm/geometric.hpp>
 
 #include <algorithm>
 #include <array>
@@ -121,15 +125,57 @@ namespace TechEngine {
         interpolateWorlds(m_previous ? &m_previous->spotLights : nullptr, current.spotLights, blend, out.spotLightWorlds);
 
         if (current.hasMainCamera) {
-            const PacketCamera& currentCamera = current.cameras[current.mainCamera].camera;
+            const PacketSceneCamera& currentCamera = current.cameras[current.mainCamera];
             out.hasCamera = true;
+            out.camera = currentCamera.camera;
             if (m_previous && m_previous->hasMainCamera) {
-                out.camera.world = blendWorld(m_previous->cameras[m_previous->mainCamera].camera.world, currentCamera.world, blend);
-            } else {
-                out.camera.world = currentCamera.world;
+                const PacketSceneCamera& previousCamera = m_previous->cameras[m_previous->mainCamera];
+                if (continuesCamera(previousCamera, currentCamera)) {
+                    out.camera = blendCamera(previousCamera.camera, currentCamera.camera, blend);
+                }
             }
-            out.camera.settings = currentCamera.settings;
         }
+    }
+
+    bool PacketHistory::continuesCamera(const PacketSceneCamera& previous, const PacketSceneCamera& current) {
+        if (previous.entity != current.entity) {
+            return false;
+        }
+        if (previous.camera.settings.cutCount != current.camera.settings.cutCount) {
+            return false;
+        }
+        return true;
+    }
+
+    PacketCamera PacketHistory::blendCamera(const PacketCamera& from, const PacketCamera& to, const float blend) {
+        const TransformValues fromValues = decomposeWorld(from.world);
+        const TransformValues toValues = decomposeWorld(to.world);
+        const Vec3 position = glm::mix(fromValues.position, toValues.position, blend);
+        const Vec3 scale = glm::mix(fromValues.scale, toValues.scale, blend);
+        const Mat3 basis = glm::mat3_cast(glm::slerp(fromValues.rotation, toValues.rotation, blend));
+
+        PacketCamera camera = to;
+        for (int column = 0; column < 3; column++) {
+            camera.world[column] = Vec4(basis[column] * scale[column], 0.0f);
+        }
+        camera.world[3] = Vec4(position, 1.0f);
+        camera.settings.verticalFieldOfView = std::lerp(from.settings.verticalFieldOfView, to.settings.verticalFieldOfView, blend);
+        camera.settings.exposure = std::lerp(from.settings.exposure, to.settings.exposure, blend);
+        return camera;
+    }
+
+    TransformValues PacketHistory::decomposeWorld(const Mat4& world) {
+        TransformValues values;
+        Mat3 basis = Mat3(1.0f);
+        for (int column = 0; column < 3; column++) {
+            const Vec3 axis = Vec3(world[column]);
+            values.scale[column] = glm::length(axis);
+            // quat_cast reads a scaled basis as a different rotation, so each axis goes back to unit length first.
+            basis[column] = axis / values.scale[column];
+        }
+        values.position = Vec3(world[3]);
+        values.rotation = glm::quat_cast(basis);
+        return values;
     }
 
     Mat4 PacketHistory::blendWorld(const Mat4& from, const Mat4& to, float blend) {

@@ -12,6 +12,7 @@
 
 namespace TechEngine {
     class FramePacketPool;
+    struct TransformValues;
 
     class PacketHistory {
     private:
@@ -47,6 +48,12 @@ namespace TechEngine {
 
         template<typename Record>
         static void interpolateWorlds(const std::vector<Record>* previous, const std::vector<Record>& current, float blend, std::vector<Mat4>& out);
+
+        static bool continuesCamera(const PacketSceneCamera& previous, const PacketSceneCamera& current);
+
+        static PacketCamera blendCamera(const PacketCamera& from, const PacketCamera& to, float blend);
+
+        static TransformValues decomposeWorld(const Mat4& world);
 
         static Mat4 blendWorld(const Mat4& from, const Mat4& to, float blend);
     };

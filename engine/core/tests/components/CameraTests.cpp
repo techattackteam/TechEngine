@@ -189,6 +189,27 @@ TEST_CASE("a scene saves and loads every Camera field", "[core][camera][scene]")
     CHECK(camera.main == saved.main);
 }
 
+TEST_CASE("a scene does not save a camera's cut count, so a loaded camera starts at zero", "[core][camera][scene]") {
+    Camera saved;
+    saved.cutCount = 7;
+    std::vector<std::byte> bytes;
+    {
+        ComponentRegistry registry;
+        Scene source(registerCameraComponents(registry));
+        source.addComponent<Camera>(source.createEntity(), saved);
+        SceneAsset{CAMERA_SCENE_ID}.write(source, bytes);
+    }
+
+    ComponentRegistry registry;
+    Scene loaded(registerCameraComponents(registry));
+    SceneAsset asset;
+    const std::error_code readError = asset.read(bytes, loaded);
+    REQUIRE(!readError);
+    const std::vector<Entity> roots = loaded.getRoots();
+    REQUIRE(roots.size() == 1);
+    CHECK(loaded.getComponent<Camera>(roots[0]).cutCount == 0);
+}
+
 static bool contains(const std::vector<Entity>& entities, const Entity entity) {
     for (const Entity candidate: entities) {
         if (candidate == entity) {

@@ -1,4 +1,5 @@
 #include <TechEngine/base/math/Math.hpp>
+#include <TechEngine/core/components/Camera.hpp>
 #include <TechEngine/core/components/light/DirectionalLight.hpp>
 #include <TechEngine/core/components/light/PointLight.hpp>
 #include <TechEngine/core/components/light/SpotLight.hpp>
@@ -10,6 +11,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <array>
@@ -55,13 +57,24 @@ static Mat4 translationX(float x) {
     return world;
 }
 
-static void setMainCamera(FramePacket& packet, Entity entity, float x) {
+static void setMainCamera(FramePacket& packet, Entity entity, const Mat4& world, const TechEngine::Camera& settings = {}) {
     TechEngine::PacketSceneCamera camera;
     camera.entity = entity;
-    camera.camera.world = translationX(x);
+    camera.camera.world = world;
+    camera.camera.settings = settings;
     packet.cameras.push_back(camera);
     packet.hasMainCamera = true;
     packet.mainCamera = static_cast<std::uint32_t>(packet.cameras.size() - 1);
+}
+
+static void setMainCamera(FramePacket& packet, Entity entity, float x) {
+    setMainCamera(packet, entity, translationX(x));
+}
+
+static Mat4 yawDegrees(float degrees, float x = 0.0f) {
+    Mat4 world = glm::rotate(Mat4(1.0f), glm::radians(degrees), TechEngine::Vec3{0.0f, 1.0f, 0.0f});
+    world[3] = Vec4(x, 0.0f, 0.0f, 1.0f);
+    return world;
 }
 
 static void addInstance(FramePacket& packet, Entity entity, float x) {
@@ -332,6 +345,112 @@ TEST_CASE("the frame's camera is the packet's main one, not the first in its cam
     const FrameView view = frameAt(history, 1050ms);
     REQUIRE(view.hasCamera);
     CHECK(view.camera.world[3].x == 6.0f);
+}
+
+TEST_CASE("a camera whose cut count differs between packets snaps to the current packet, even when the count skipped a dropped packet's cut", "[client][history][camera]") {
+    FramePacketPool pool;
+    PacketHistory history{pool};
+    TechEngine::Camera before;
+    before.verticalFieldOfView = 40.0f;
+    before.exposure = 0.0f;
+    std::unique_ptr<FramePacket> previous = packetAt(pool, 1, 1000ms, 0.0F);
+    setMainCamera(*previous, Entity{1, 0}, translationX(0.0f), before);
+    history.acquire(std::move(previous));
+    TechEngine::Camera after = before;
+    after.verticalFieldOfView = 80.0f;
+    after.exposure = 10.0f;
+    after.cutCount = 2;
+    std::unique_ptr<FramePacket> current = packetAt(pool, 2, 1100ms, 0.0F);
+    setMainCamera(*current, Entity{1, 0}, translationX(10.0f), after);
+    history.acquire(std::move(current));
+
+    const FrameView view = frameAt(history, 1150ms);
+    REQUIRE(view.hasCamera);
+    CHECK(view.camera.world[3].x == 10.0f);
+    CHECK(view.camera.settings.verticalFieldOfView == 80.0f);
+    CHECK(view.camera.settings.exposure == 10.0f);
+    CHECK(view.camera.settings.cutCount == 2);
+}
+
+TEST_CASE("a switch to another main camera snaps to it instead of blending the two cameras", "[client][history][camera]") {
+    FramePacketPool pool;
+    PacketHistory history{pool};
+    std::unique_ptr<FramePacket> previous = packetAt(pool, 1, 1000ms, 0.0F);
+    setMainCamera(*previous, Entity{1, 0}, 0.0f);
+    history.acquire(std::move(previous));
+    std::unique_ptr<FramePacket> current = packetAt(pool, 2, 1100ms, 0.0F);
+    setMainCamera(*current, Entity{2, 0}, 10.0f);
+    history.acquire(std::move(current));
+
+    const FrameView view = frameAt(history, 1150ms);
+    REQUIRE(view.hasCamera);
+    CHECK(view.camera.world[3].x == 10.0f);
+}
+
+TEST_CASE("a camera that continues blends its field of view and exposure and takes every other setting from the current packet", "[client][history][camera]") {
+    FramePacketPool pool;
+    PacketHistory history{pool};
+    TechEngine::Camera before;
+    before.verticalFieldOfView = 40.0f;
+    before.exposure = 0.0f;
+    before.nearPlane = 0.1f;
+    before.cutCount = 3;
+    std::unique_ptr<FramePacket> previous = packetAt(pool, 1, 1000ms, 0.0F);
+    setMainCamera(*previous, Entity{1, 0}, translationX(0.0f), before);
+    history.acquire(std::move(previous));
+    TechEngine::Camera after = before;
+    after.verticalFieldOfView = 80.0f;
+    after.exposure = 10.0f;
+    after.nearPlane = 0.5f;
+    std::unique_ptr<FramePacket> current = packetAt(pool, 2, 1100ms, 0.0F);
+    setMainCamera(*current, Entity{1, 0}, translationX(10.0f), after);
+    history.acquire(std::move(current));
+
+    const FrameView view = frameAt(history, 1150ms);
+    REQUIRE(view.hasCamera);
+    CHECK(view.camera.world[3].x == Catch::Approx(5.0f));
+    CHECK(view.camera.settings.verticalFieldOfView == Catch::Approx(60.0f));
+    CHECK(view.camera.settings.exposure == Catch::Approx(5.0f));
+    CHECK(view.camera.settings.nearPlane == 0.5f);
+}
+
+TEST_CASE("a camera turning between two packets keeps unit-length axes halfway, unlike a blended light", "[client][history][camera]") {
+    FramePacketPool pool;
+    PacketHistory history{pool};
+    std::unique_ptr<FramePacket> previous = packetAt(pool, 1, 1000ms, 0.0F);
+    setMainCamera(*previous, Entity{1, 0}, yawDegrees(0.0f, 0.0f));
+    history.acquire(std::move(previous));
+    std::unique_ptr<FramePacket> current = packetAt(pool, 2, 1100ms, 0.0F);
+    setMainCamera(*current, Entity{1, 0}, yawDegrees(90.0f, 10.0f));
+    history.acquire(std::move(current));
+
+    const FrameView view = frameAt(history, 1150ms);
+    REQUIRE(view.hasCamera);
+    for (int column = 0; column < 3; column++) {
+        CHECK(glm::length(TechEngine::Vec3(view.camera.world[column])) == Catch::Approx(1.0f));
+    }
+    const TechEngine::Vec3 axis = TechEngine::Vec3(view.camera.world[2]);
+    CHECK(axis.x == Catch::Approx(0.70710678f));
+    CHECK(axis.z == Catch::Approx(0.70710678f));
+    CHECK(view.camera.world[3].x == Catch::Approx(5.0f));
+    CHECK(view.camera.world[3].w == Catch::Approx(1.0f));
+}
+
+TEST_CASE("a camera turning across the half turn takes the short way round", "[client][history][camera]") {
+    FramePacketPool pool;
+    PacketHistory history{pool};
+    std::unique_ptr<FramePacket> previous = packetAt(pool, 1, 1000ms, 0.0F);
+    setMainCamera(*previous, Entity{1, 0}, yawDegrees(170.0f));
+    history.acquire(std::move(previous));
+    std::unique_ptr<FramePacket> current = packetAt(pool, 2, 1100ms, 0.0F);
+    setMainCamera(*current, Entity{1, 0}, yawDegrees(-170.0f));
+    history.acquire(std::move(current));
+
+    const FrameView view = frameAt(history, 1150ms);
+    REQUIRE(view.hasCamera);
+    const TechEngine::Vec3 axis = TechEngine::Vec3(view.camera.world[2]);
+    CHECK(axis.x == Catch::Approx(0.0f).margin(1e-5));
+    CHECK(axis.z == Catch::Approx(-1.0f));
 }
 
 TEST_CASE("a light of each kind in both packets is interpolated, matched by entity rather than by position", "[client][history][lights]") {
