@@ -510,3 +510,107 @@ TEST_CASE("keys play in time order, two keys at one time cut to the later child,
     CHECK_FALSE(evaluator.crossesCut(1.0f, 2.0f));
     CHECK_FALSE(evaluator.crossesCut(0.0f, 0.9f));
 }
+
+TEST_CASE("getKeys lists the keys in time order with their entities, their own world pose and their interpolation", "[core][camera][path]") {
+    CameraPathScene fixture;
+    const Quat turned = glm::angleAxis(glm::radians(90.0f), Vec3(0.0f, 1.0f, 0.0f));
+    const Entity late = fixture.addKey(2.0f, Vec3(20.0f, 0.0f, 0.0f), CameraPathInterpolation::Linear);
+    const Entity early = fixture.addKey(0.0f, Vec3(0.0f), CameraPathInterpolation::Step, turned);
+    const Entity middle = fixture.addKey(1.0f, Vec3(10.0f, 0.0f, 0.0f));
+    const CameraPathEvaluator evaluator = fixture.build();
+
+    const auto keys = evaluator.getKeys();
+    REQUIRE(keys.size() == 3);
+    CHECK(keys[0].entity == early);
+    CHECK(keys[1].entity == middle);
+    CHECK(keys[2].entity == late);
+    CHECK(keys[0].interpolation == CameraPathInterpolation::Step);
+    CHECK(keys[2].interpolation == CameraPathInterpolation::Linear);
+    CHECK(near(keys[1].position, Vec3(10.0f, 0.0f, 0.0f)));
+    CHECK(std::abs(glm::dot(keys[0].rotation, turned)) == Approx(1.0f));
+}
+
+TEST_CASE("getKeys gives the key's own rotation, while getKeyRotation and evaluate aim a look-at key at its target", "[core][camera][path]") {
+    CameraPathScene fixture;
+    const Entity target = fixture.addTarget(Vec3(10.0f, 0.0f, 0.0f));
+    CameraPathKey key;
+    key.lookAtTarget = target;
+    fixture.addKey(key, Vec3(0.0f));
+    const CameraPathEvaluator evaluator = fixture.build();
+
+    REQUIRE(evaluator.getKeys().size() == 1);
+    CHECK(std::abs(glm::dot(evaluator.getKeys()[0].rotation, Quat(1.0f, 0.0f, 0.0f, 0.0f))) == Approx(1.0f));
+    const Vec3 forward = sampleAt(evaluator, 0.0f).rotation * Vec3(0.0f, 0.0f, -1.0f);
+    CHECK(near(forward, Vec3(1.0f, 0.0f, 0.0f)));
+    const Vec3 keyForward = evaluator.getKeyRotation(evaluator.getKeys()[0]) * Vec3(0.0f, 0.0f, -1.0f);
+    CHECK(near(keyForward, Vec3(1.0f, 0.0f, 0.0f)));
+}
+
+TEST_CASE("a rebuild replaces the keys getKeys lists, and a path with no keys lists none", "[core][camera][path]") {
+    CameraPathScene fixture;
+    CameraPathEvaluator evaluator;
+    REQUIRE(evaluator.build(fixture.scene, fixture.path));
+    CHECK(evaluator.getKeys().empty());
+
+    const Entity only = fixture.addKey(0.0f, Vec3(1.0f, 2.0f, 3.0f));
+    REQUIRE(evaluator.build(fixture.scene, fixture.path));
+    REQUIRE(evaluator.getKeys().size() == 1);
+    CHECK(evaluator.getKeys()[0].entity == only);
+
+    CHECK_FALSE(evaluator.build(fixture.scene, only));
+    CHECK(evaluator.getKeys().empty());
+}
+
+TEST_CASE("breaksAfter is true after a Step key and between two keys at one time, where crossesCut sees no time to cross", "[core][camera][path]") {
+    CameraPathScene fixture;
+    fixture.addKey(0.0f, Vec3(0.0f), CameraPathInterpolation::Smooth);
+    fixture.addKey(1.0f, Vec3(10.0f, 0.0f, 0.0f), CameraPathInterpolation::Linear);
+    fixture.addKey(2.0f, Vec3(20.0f, 0.0f, 0.0f), CameraPathInterpolation::Step);
+    fixture.addKey(3.0f, Vec3(30.0f, 0.0f, 0.0f), CameraPathInterpolation::Linear);
+    fixture.addKey(3.0f, Vec3(30.0f, 5.0f, 0.0f), CameraPathInterpolation::Linear);
+    const CameraPathEvaluator evaluator = fixture.build();
+
+    CHECK_FALSE(evaluator.breaksAfter(0));
+    CHECK_FALSE(evaluator.breaksAfter(1));
+    CHECK(evaluator.breaksAfter(2));
+    CHECK(evaluator.breaksAfter(3));
+    CHECK(evaluator.crossesCut(2.0f, 3.0f));
+    CHECK_FALSE(evaluator.crossesCut(3.0f, 3.0f));
+}
+
+TEST_CASE("getKeyRotation levels a rolled key when the path keeps the horizon level, and keeps the roll when it does not", "[core][camera][path]") {
+    const Quat rolled = glm::angleAxis(glm::radians(30.0f), Vec3(0.0f, 0.0f, -1.0f));
+
+    CameraPathScene level;
+    level.addKey(0.0f, Vec3(0.0f), CameraPathInterpolation::Smooth, rolled);
+    const CameraPathEvaluator levelled = level.build();
+    REQUIRE(levelled.getKeys().size() == 1);
+    const Vec3 levelledUp = levelled.getKeyRotation(levelled.getKeys()[0]) * Vec3(0.0f, 1.0f, 0.0f);
+    CHECK(near(levelledUp, Vec3(0.0f, 1.0f, 0.0f)));
+
+    CameraPath banked;
+    banked.keepHorizonLevel = false;
+    CameraPathScene roll{banked};
+    roll.addKey(0.0f, Vec3(0.0f), CameraPathInterpolation::Smooth, rolled);
+    const CameraPathEvaluator kept = roll.build();
+    REQUIRE(kept.getKeys().size() == 1);
+    CHECK(std::abs(glm::dot(kept.getKeyRotation(kept.getKeys()[0]), rolled)) == Approx(1.0f));
+}
+
+TEST_CASE("getKeyRotation gives the earlier of two keys at one time its own aim, which evaluate never reaches", "[core][camera][path]") {
+    CameraPathScene fixture;
+    const Entity target = fixture.addTarget(Vec3(0.0f, 0.0f, 10.0f));
+    CameraPathKey aimed;
+    aimed.time = 1.0f;
+    aimed.lookAtTarget = target;
+    fixture.addKey(0.0f, Vec3(0.0f), CameraPathInterpolation::Linear);
+    fixture.addKey(aimed, Vec3(0.0f));
+    fixture.addKey(1.0f, Vec3(5.0f, 0.0f, 0.0f), CameraPathInterpolation::Linear);
+    const CameraPathEvaluator evaluator = fixture.build();
+
+    REQUIRE(evaluator.getKeys().size() == 3);
+    const Vec3 earlierForward = evaluator.getKeyRotation(evaluator.getKeys()[1]) * Vec3(0.0f, 0.0f, -1.0f);
+    CHECK(near(earlierForward, Vec3(0.0f, 0.0f, 1.0f)));
+    const Vec3 evaluatedForward = sampleAt(evaluator, 1.0f).rotation * Vec3(0.0f, 0.0f, -1.0f);
+    CHECK(near(evaluatedForward, Vec3(0.0f, 0.0f, -1.0f)));
+}

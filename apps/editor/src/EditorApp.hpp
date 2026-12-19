@@ -90,6 +90,8 @@ namespace TechEngine {
 
         void publishEdits(const Scene& scene) override;
 
+        void describeFrameExtraction(FrameExtractionOptions& out) const override;
+
         bool takeSnapshot(EditorSnapshot& out);
 
         void logSelectedTransform(const Scene& scene, const EditorSnapshot& snapshot);

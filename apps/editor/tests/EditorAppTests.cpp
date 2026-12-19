@@ -1,4 +1,5 @@
 #include <TechEngine/base/math/Math.hpp>
+#include <TechEngine/client/render/FrameExtraction.hpp>
 #include <TechEngine/core/components/Camera.hpp>
 #include <TechEngine/core/components/Hierarchy.hpp>
 #include <TechEngine/core/components/MeshRenderer.hpp>
@@ -71,6 +72,7 @@ namespace {
         }
 
         using TechEngine::EditorApp::canRun;
+        using TechEngine::EditorApp::describeFrameExtraction;
         using TechEngine::EditorApp::mainThreadUpdate;
         using TechEngine::EditorApp::pollRuntime;
         using TechEngine::EditorApp::publishEdits;
@@ -154,6 +156,10 @@ namespace {
 
         void applyRunCommand() {
             makeRunCommand()->apply(AppTestAccess::scene(*this));
+        }
+
+        void setCameraPathPreview(const TechEngine::CameraPathPreview preview) {
+            getSession().setCameraPathPreview(preview);
         }
 
         void saveScene() {
@@ -1490,4 +1496,27 @@ TEST_CASE("the editor refuses to save over an adopted Startup.tescene that does 
     REQUIRE(editor.files().read(STARTUP_SCENE_PATH, after) == std::error_code{});
     CHECK(after == original);
     editor.shutdown();
+}
+
+TEST_CASE("the editor asks for camera paths and previews what its session holds", "[editor][path][preview]") {
+    EditorProbe editor{std::filesystem::path{}, std::filesystem::path{}};
+
+    TechEngine::FrameExtractionOptions stopped;
+    editor.describeFrameExtraction(stopped);
+    CHECK(stopped.extractsCameraPaths);
+    CHECK_FALSE(stopped.preview.active);
+
+    const TechEngine::Entity path{3, 1};
+    editor.setCameraPathPreview(TechEngine::CameraPathPreview{.active = true, .path = path, .time = 4.0f});
+    TechEngine::FrameExtractionOptions previewing;
+    editor.describeFrameExtraction(previewing);
+    CHECK(previewing.extractsCameraPaths);
+    CHECK(previewing.preview.active);
+    CHECK(previewing.preview.path == path);
+    CHECK(previewing.preview.time == 4.0f);
+
+    editor.setCameraPathPreview(TechEngine::CameraPathPreview{});
+    TechEngine::FrameExtractionOptions ended;
+    editor.describeFrameExtraction(ended);
+    CHECK_FALSE(ended.preview.active);
 }

@@ -95,8 +95,13 @@ namespace TechEngine {
         packet->timeline = simulation.timeline;
         packet->input = simulation.input.held;
         packet->sequence = m_packetSequence++;
-        FrameExtraction::extractFramePacket(scene, m_warnedNoCamera, *packet);
+        FrameExtractionOptions options;
+        describeFrameExtraction(options);
+        FrameExtraction::extractFramePacket(scene, options, m_warnedNoCamera, *packet);
         m_client.publish(std::move(packet));
+    }
+
+    void ClientApp::describeFrameExtraction(FrameExtractionOptions&) const {
     }
 
     void ClientApp::simulationShutdown() {

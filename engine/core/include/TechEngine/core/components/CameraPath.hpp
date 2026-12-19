@@ -6,6 +6,8 @@
 #include <string_view>
 
 namespace TechEngine {
+    class Scene;
+
     // Its keys are its direct children that carry a CameraPathKey, played in the order of their times.
     struct CameraPath {
         static constexpr std::string_view tag = "TechEngine::CameraPath";
@@ -22,5 +24,8 @@ namespace TechEngine {
             archive.field("keepHorizonLevel", value.keepHorizonLevel, {.tooltip = "Keeps the horizon level along the path. Turn it off for a banked shot that rolls the camera."});
             archive.field("camera", value.camera, {.tooltip = "The camera the path moves. When empty, the path moves the scene's main camera."});
         }
+
+        // path must be a live entity with a CameraPath.
+        static bool findCamera(const Scene& scene, Entity path, Entity& camera, bool& warnedNone);
     };
 }

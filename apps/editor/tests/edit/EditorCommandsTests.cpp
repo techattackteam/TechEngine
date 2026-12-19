@@ -1,6 +1,7 @@
 #include <TechEngine/app/App.hpp>
 #include <TechEngine/app/SimulationError.hpp>
 #include <TechEngine/base/diagnostics/Log.hpp>
+#include <TechEngine/client/render/FrameExtraction.hpp>
 #include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/resources/ResourceCache.hpp>
 #include <TechEngine/core/resources/ResourceHandle.hpp>
@@ -195,6 +196,8 @@ TEST_CASE("every sender method reaches the live scene through the running simula
             step();
             commands.setRotationAxis({child}, child, TechEngine::Transform::fromEulerDegrees(TechEngine::Vec3(0.0f, 45.0f, 0.0f)), 1, 45.0f);
             step();
+            commands.setCameraPathPreview(TechEngine::CameraPathPreview{.active = true, .path = child, .time = 1.5f});
+            step();
         }
         app.requestStop();
     }};
@@ -202,7 +205,7 @@ TEST_CASE("every sender method reaches the live scene through the running simula
     controller.join();
 
     REQUIRE(startedInTime);
-    REQUIRE(steps.size() == 10);
+    REQUIRE(steps.size() == 11);
     CHECK(std::ranges::all_of(stepsInTime, [](const bool inTime) {
         return inTime;
     }));
@@ -251,6 +254,11 @@ TEST_CASE("every sender method reaches the live scene through the running simula
     CHECK(rotated->fields[5].value == FieldValue{expected.y});
     CHECK(rotated->fields[6].value == FieldValue{expected.z});
     CHECK(steps[9].editRevision > steps[8].editRevision);
+    CHECK(steps[10].editRevision == steps[9].editRevision);
+    const TechEngine::CameraPathPreview& preview = app.session.getCameraPathPreview();
+    CHECK(preview.active);
+    CHECK(preview.path == child);
+    CHECK(preview.time == 1.5f);
     const TechEngine::Scene& scene = TechEngineTests::AppTestAccess::scene(app);
     CHECK_FALSE(scene.contains(parent));
     CHECK(scene.contains(child));
@@ -287,6 +295,7 @@ TEST_CASE("a sender on an app that is not running applies nothing and logs the r
     folder.folder = "project://assets/client";
     folder.name = "Walls";
     commands.createFolder(folder);
+    commands.setCameraPathPreview(TechEngine::CameraPathPreview{.active = true, .path = Entity{0, 0}, .time = 1.0f});
     commands.save();
     commands.saveAndClose();
 
@@ -297,7 +306,8 @@ TEST_CASE("a sender on an app that is not running applies nothing and logs the r
     const auto refusals = std::ranges::count_if(logs.getMessages(), [](const std::string& message) {
         return message.find("refused an edit") != std::string::npos;
     });
-    CHECK(refusals == 18);
+    CHECK(refusals == 19);
+    CHECK_FALSE(app.session.getCameraPathPreview().active);
 }
 
 TEST_CASE("every sender method returns the queue's refusal to its caller", "[editor][edit][commands]") {
@@ -335,6 +345,7 @@ TEST_CASE("every sender method returns the queue's refusal to its caller", "[edi
         commands.createSky(sky),
         commands.createMaterial(material),
         commands.createFolder(folder),
+        commands.setCameraPathPreview(TechEngine::CameraPathPreview{.active = true, .path = Entity{0, 0}, .time = 1.0f}),
         commands.previewDelete({"project://assets/client/Kart.gltf"}, 1),
         commands.deleteAssets({"project://assets/client/Kart.gltf"}),
         commands.save(),

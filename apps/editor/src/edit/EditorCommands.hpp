@@ -25,6 +25,7 @@ namespace TechEngine {
     class FileAccess;
     class Project;
     class ResourceCache;
+    struct CameraPathPreview;
     struct FolderCreateRequest;
     struct MaterialCreateRequest;
     struct ModelImportRequest;
@@ -87,6 +88,8 @@ namespace TechEngine {
         std::error_code createMaterial(MaterialCreateRequest request);
 
         std::error_code createFolder(FolderCreateRequest request);
+
+        std::error_code setCameraPathPreview(CameraPathPreview preview);
 
         std::error_code previewDelete(std::vector<std::string> paths, std::uint64_t sequence);
 

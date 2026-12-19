@@ -71,6 +71,14 @@ namespace TechEngine {
         return m_playState;
     }
 
+    void EditSession::setCameraPathPreview(const CameraPathPreview preview) {
+        m_cameraPathPreview = preview;
+    }
+
+    const CameraPathPreview& EditSession::getCameraPathPreview() const {
+        return m_cameraPathPreview;
+    }
+
     void EditSession::setSceneFile(SceneFile file) {
         m_sceneFile = std::move(file);
     }

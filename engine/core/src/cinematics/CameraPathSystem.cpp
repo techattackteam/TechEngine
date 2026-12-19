@@ -23,7 +23,7 @@ namespace TechEngine {
         Entity path;
         Entity camera;
         const bool pathFound = ComponentFlag::findFirst(scene, &CameraPath::active, path);
-        const bool cameraFound = pathFound && findTargetCamera(scene, path, camera);
+        const bool cameraFound = pathFound && CameraPath::findCamera(scene, path, camera, m_warnedNoCamera);
         if (!cameraFound) {
             m_path = Entity{};
             m_playing = false;
@@ -86,15 +86,6 @@ namespace TechEngine {
             // Forgetting the path makes the next tick rebuild it, rewind to its first key, pause and count a cut.
             m_path = Entity{};
         }
-    }
-
-    bool CameraPathSystem::findTargetCamera(const Scene& scene, const Entity path, Entity& out) {
-        const Entity named = scene.getComponent<CameraPath>(path).camera;
-        if (named.valid() && scene.contains(named) && scene.hasComponent<Camera>(named)) {
-            out = named;
-            return true;
-        }
-        return Camera::findMainCamera(scene, out, m_warnedNoCamera);
     }
 
     void CameraPathSystem::applySample(Scene& scene, const Entity camera, const CameraPathSample& sample, const bool cut) const {

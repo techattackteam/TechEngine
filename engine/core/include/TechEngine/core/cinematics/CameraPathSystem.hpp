@@ -33,8 +33,6 @@ namespace TechEngine {
     private:
         void handleInput(const InputNotification& input);
 
-        bool findTargetCamera(const Scene& scene, Entity path, Entity& out);
-
         void applySample(Scene& scene, Entity camera, const CameraPathSample& sample, bool cut) const;
     };
 }

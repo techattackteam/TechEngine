@@ -33,6 +33,7 @@ techengine_app(editor
           src/edit/fields/FieldValue.cpp
           src/edit/project/ExportCommand.cpp
           src/edit/project/SaveSceneCommand.cpp
+          src/edit/scene/CameraPathCommands.cpp
           src/edit/scene/GizmoEditCommand.cpp
           src/edit/scene/HierarchyCommands.cpp
           src/edit/scene/InspectorCommands.cpp
@@ -99,6 +100,7 @@ techengine_app(editor
           src/edit/fields/FieldValue.hpp
           src/edit/project/ExportCommand.hpp
           src/edit/project/SaveSceneCommand.hpp
+          src/edit/scene/CameraPathCommands.hpp
           src/edit/scene/GizmoEditCommand.hpp
           src/edit/scene/HierarchyCommands.hpp
           src/edit/scene/InspectorCommands.hpp
@@ -169,6 +171,7 @@ techengine_app(editor
           tests/edit/console/ConsoleLogTests.cpp
           tests/edit/fields/FieldValueTests.cpp
           tests/edit/project/SaveSceneCommandTests.cpp
+          tests/edit/scene/CameraPathCommandsTests.cpp
           tests/edit/scene/GizmoEditCommandTests.cpp
           tests/edit/scene/HierarchyCommandsTests.cpp
           tests/edit/scene/InspectorCommandsTests.cpp

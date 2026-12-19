@@ -1,3 +1,4 @@
+#include <TechEngine/core/components/Camera.hpp>
 #include <TechEngine/core/components/CameraPath.hpp>
 #include <TechEngine/core/components/CameraPathKey.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
@@ -20,6 +21,7 @@
 #include <system_error>
 #include <vector>
 
+using TechEngine::Camera;
 using TechEngine::CameraPath;
 using TechEngine::CameraPathEasing;
 using TechEngine::CameraPathInterpolation;
@@ -278,4 +280,73 @@ TEST_CASE("every field of a path and a key explains itself, and the key's ranges
     CHECK(keyRecorder.recordedLabels[3].max == 179.0f);
     CHECK(keyRecorder.recordedLabels[4].min == -10.0f);
     CHECK(keyRecorder.recordedLabels[4].max == 20.0f);
+}
+
+static ComponentRegistry& registerCameraPathAndCameraComponents(ComponentRegistry& registry) {
+    registerCameraPathComponents(registry);
+    registry.registerComponent<Camera, &Camera::main>(Camera::tag);
+    return registry;
+}
+
+static Entity addCamera(Scene& scene, const bool main) {
+    const Entity camera = scene.createEntity();
+    Camera settings;
+    settings.main = main;
+    scene.addComponent<Camera>(camera, settings);
+    return camera;
+}
+
+TEST_CASE("a path that names a live camera finds that camera, not the main one", "[core][camera][path]") {
+    ComponentRegistry registry;
+    Scene scene(registerCameraPathAndCameraComponents(registry));
+    addCamera(scene, true);
+    const Entity named = addCamera(scene, false);
+    const Entity path = addPath(scene, true);
+    scene.getComponent<CameraPath>(path).camera = named;
+
+    Entity found;
+    bool warnedNone = false;
+    REQUIRE(CameraPath::findCamera(scene, path, found, warnedNone));
+    CHECK(found == named);
+    CHECK_FALSE(warnedNone);
+}
+
+TEST_CASE("a path that names no camera, a dead entity or an entity with no Camera finds the main camera", "[core][camera][path]") {
+    ComponentRegistry registry;
+    Scene scene(registerCameraPathAndCameraComponents(registry));
+    const Entity main = addCamera(scene, true);
+    const Entity path = addPath(scene, true);
+
+    SECTION("no camera named") {
+    }
+
+    SECTION("a dead entity named") {
+        const Entity dead = addCamera(scene, false);
+        scene.getComponent<CameraPath>(path).camera = dead;
+        REQUIRE(scene.destroyEntity(dead));
+    }
+
+    SECTION("an entity with no Camera named") {
+        scene.getComponent<CameraPath>(path).camera = scene.createEntity();
+    }
+
+    Entity found;
+    bool warnedNone = false;
+    REQUIRE(CameraPath::findCamera(scene, path, found, warnedNone));
+    CHECK(found == main);
+}
+
+TEST_CASE("a path finds no camera when it names none and the scene has no main camera, and warns only once", "[core][camera][path]") {
+    ComponentRegistry registry;
+    Scene scene(registerCameraPathAndCameraComponents(registry));
+    addCamera(scene, false);
+    const Entity path = addPath(scene, true);
+
+    const TechEngineTests::LogCaptureGuard logs{TechEngine::Level::Warn};
+    Entity found;
+    bool warnedNone = false;
+    CHECK_FALSE(CameraPath::findCamera(scene, path, found, warnedNone));
+    CHECK(warnedNone);
+    CHECK_FALSE(CameraPath::findCamera(scene, path, found, warnedNone));
+    CHECK(logs.getMessages().size() == 1);
 }
