@@ -1,3 +1,6 @@
+#include <TechEngine/core/components/Camera.hpp>
+#include <TechEngine/core/components/CameraPath.hpp>
+#include <TechEngine/core/components/CameraPathKey.hpp>
 #include <TechEngine/core/components/MeshRenderer.hpp>
 #include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/components/light/DirectionalLight.hpp>
@@ -100,6 +103,9 @@ namespace TechEngine {
             {PointLight::tag, "Light/Point Light", &InspectorPanel::drawFields},
             {SpotLight::tag, "Light/Spot Light", &InspectorPanel::drawFields},
             {SkyLight::tag, "Light/Sky Light", &InspectorPanel::drawFields},
+            {Camera::tag, "Camera/Camera", &InspectorPanel::drawFields},
+            {CameraPath::tag, "Camera/Camera Path", &InspectorPanel::drawFields},
+            {CameraPathKey::tag, "Camera/Camera Path Key", &InspectorPanel::drawFields, true},
         };
     }
 
@@ -511,11 +517,19 @@ namespace TechEngine {
             if (!ImGui::BeginMenu(groupName.c_str())) {
                 continue;
             }
+            bool drewMember = false;
             for (std::size_t j = i; j < snapshot.addable.size(); j++) {
-                const std::string_view memberPath = getMenuPath(snapshot.addable[j]);
-                if (getMenuGroup(memberPath) == group) {
-                    drawAddMenuItem(snapshot, snapshot.addable[j], getMenuItemName(memberPath));
+                const ComponentChoice& member = snapshot.addable[j];
+                const std::string_view memberPath = getMenuPath(member);
+                if (getMenuGroup(memberPath) != group) {
+                    continue;
                 }
+                const ComponentDrawer* drawer = findDrawer(member.tag);
+                if (drewMember && drawer != nullptr && drawer->separatorAbove) {
+                    ImGui::Separator();
+                }
+                drawAddMenuItem(snapshot, member, getMenuItemName(memberPath));
+                drewMember = true;
             }
             ImGui::EndMenu();
         }
