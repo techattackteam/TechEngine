@@ -4,6 +4,7 @@ techengine_module(core
           src/cinematics/CameraPathEvaluator.cpp
           src/cinematics/CameraPathSystem.cpp
           src/components/Camera.cpp
+          src/components/CameraPath.cpp
           src/components/MeshRenderer.cpp
           src/components/Transform.cpp
           src/events/EventRegistry.cpp

@@ -68,9 +68,12 @@ namespace TechEngine {
         FrameStreamBuffer m_lightStream{{}, 0, "Lights"};
 
         PassProgram m_shapePass;
+        // The shape shader again, for the see-through triangles.
+        PassProgram m_shapeFillPass;
 
         Visualizers m_visualizers;
         FrameStreamBuffer m_shapeStream{{}, 0, "Shape vertices"};
+        FrameStreamBuffer m_shapeTriangleStream{{}, 0, "Shape triangles"};
 
         PassProgram m_gridPass;
 
@@ -153,6 +156,8 @@ namespace TechEngine {
 
         void drawShapes(const FrameView& frame, std::span<const Entity> selection);
 
+        void drawShapeVertices(FrameStreamBuffer& stream, PipelineHandle pipeline, const std::vector<ShapeVertex>& vertices);
+
         void drawGrid();
 
         // Writes the view's HDR image to its display texture, or to the window for the window's target.
@@ -163,6 +168,8 @@ namespace TechEngine {
         static PipelineDescription describePipeline(DrawBucket bucket, ProgramHandle forward, ProgramHandle cutout, ProgramHandle blended, FillMode fill);
 
         static PipelineDescription describeShapePipeline();
+
+        static PipelineDescription describeShapeFillPipeline();
 
         static PipelineDescription describeGridPipeline();
 

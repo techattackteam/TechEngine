@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstddef>
+#include <span>
 #include <vector>
 
 namespace TechEngine {
@@ -22,27 +23,8 @@ namespace TechEngine {
     public:
         static constexpr std::size_t ARC_LENGTH_SAMPLE_COUNT = 16;
 
-        // Copies the keys' and targets' world transforms as they are now, so a path whose keys or targets move must be
-        // built again. False, holding no keys, when path is not an entity with a CameraPath.
-        bool build(const Scene& scene, Entity path);
-
-        std::size_t getKeyCount() const;
-
-        float getStartTime() const;
-
-        float getEndTime() const;
-
-        // False, leaving out unchanged, when the path has no keys.
-        bool evaluate(float time, CameraPathSample& out) const;
-
-        // True when the camera jumps somewhere between the two times instead of moving: a Step key's cut, two keys at
-        // one time, or a loop starting again.
-        bool crossesCut(float fromTime, float toTime) const;
-
-        bool isLooping() const;
-
-    private:
         struct Key {
+            Entity entity;
             float time = 0.0f;
             CameraPathInterpolation interpolation = CameraPathInterpolation::Smooth;
             Vec3 position = Vec3(0.0f);
@@ -55,13 +37,41 @@ namespace TechEngine {
             std::array<float, ARC_LENGTH_SAMPLE_COUNT + 1> arcLengths{};
         };
 
+        // Copies the keys' and targets' world transforms as they are now, so a path whose keys or targets move must be
+        // built again. False, holding no keys, when path is not an entity with a CameraPath.
+        bool build(const Scene& scene, Entity path);
+
+        std::size_t getKeyCount() const;
+
+        // In time order. A key's rotation is its entity's own; getKeyRotation gives the one the camera takes there.
+        std::span<const Key> getKeys() const;
+
+        // Aimed at the key's look-at target, or levelled when the path keeps the horizon level.
+        Quat getKeyRotation(const Key& key) const;
+
+        float getStartTime() const;
+
+        float getEndTime() const;
+
+        // False, leaving out unchanged, when the path has no keys.
+        bool evaluate(float time, CameraPathSample& out) const;
+
+        // True when the camera jumps somewhere between the two times instead of moving: a Step key's cut, two keys at
+        // one time, or a loop starting again.
+        bool crossesCut(float fromTime, float toTime) const;
+
+        // True when the camera jumps from this key to the next instead of moving: a Step key, or a next key at the same
+        // time, which crossesCut cannot see because no time lies between the two. key must have a next key.
+        bool breaksAfter(std::size_t key) const;
+
+        bool isLooping() const;
+
+    private:
         std::vector<Key> m_keys;
         bool m_loop = false;
         bool m_keepHorizonLevel = true;
 
         float toPathTime(float time) const;
-
-        bool breaksAfter(std::size_t key) const;
 
         bool hasNeighborBefore(std::size_t segment) const;
 
@@ -78,8 +88,6 @@ namespace TechEngine {
         float evaluateScalar(std::size_t segment, float alpha, float Key::* value) const;
 
         Quat evaluateRotation(std::size_t segment, float alpha, const Vec3& position) const;
-
-        Quat getKeyRotation(const Key& key) const;
 
         static Quat levelHorizon(const Quat& rotation);
 

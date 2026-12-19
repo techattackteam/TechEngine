@@ -133,6 +133,7 @@ namespace TechEngine {
             const GpuCopy* shapeShader = copies.findCopy(settingsCopy->shapeShader);
             if (shapeShader != nullptr) {
                 m_shapePass.build(*m_device, shapeShader->vertexShaderSource, shapeShader->fragmentShaderSource, describeShapePipeline(), "shape");
+                m_shapeFillPass.build(*m_device, shapeShader->vertexShaderSource, shapeShader->fragmentShaderSource, describeShapeFillPipeline(), "shape fill");
             }
             const GpuCopy* gridShader = copies.findCopy(settingsCopy->gridShader);
             if (gridShader != nullptr) {
@@ -344,6 +345,7 @@ namespace TechEngine {
         m_skyUniforms.destroy(*m_device);
         m_finalUniforms.destroy(*m_device);
         m_shapeStream.destroy(*m_device);
+        m_shapeTriangleStream.destroy(*m_device);
         m_lightStream.destroy(*m_device);
         m_commands.destroy(*m_device);
         m_drawInstances.destroy(*m_device);
@@ -363,6 +365,7 @@ namespace TechEngine {
         m_finalPass.destroy(*m_device);
         m_gridPass.destroy(*m_device);
         m_shapePass.destroy(*m_device);
+        m_shapeFillPass.destroy(*m_device);
         destroyPrograms(m_forwardPrograms);
         m_drawList.clear();
         m_lights = LightList{};
@@ -507,17 +510,23 @@ namespace TechEngine {
 
     void FrameRenderer::drawShapes(const FrameView& frame, const std::span<const Entity> selection) {
         m_visualizers.build(*frame.packet, selection);
-        const std::vector<ShapeVertex>& vertices = m_visualizers.getVertices();
+        drawShapeVertices(m_shapeStream, m_shapePass.pipeline, m_visualizers.getVertices());
+        if (m_shapeFillPass.pipeline.valid()) {
+            drawShapeVertices(m_shapeTriangleStream, m_shapeFillPass.pipeline, m_visualizers.getTriangles());
+        }
+    }
+
+    void FrameRenderer::drawShapeVertices(FrameStreamBuffer& stream, const PipelineHandle pipeline, const std::vector<ShapeVertex>& vertices) {
         if (vertices.empty()) {
             return;
         }
-        const std::error_code writeError = m_shapeStream.write(*m_device, std::as_bytes(std::span{vertices}));
+        const std::error_code writeError = stream.write(*m_device, std::as_bytes(std::span{vertices}));
         if (writeError) {
-            TE_LOGGER_ERROR("The shape pass skipped a view because its vertex buffer was not written: {0}", writeError.message());
+            TE_LOGGER_ERROR("The shape pass skipped part of a view because its {0} buffer was not written: {1}", stream.debugName, writeError.message());
             return;
         }
-        m_device->bindPipeline(m_shapePass.pipeline);
-        m_device->bindVertexBuffer(SHAPE_VERTEX_BINDING, m_shapeStream.buffer, 0);
+        m_device->bindPipeline(pipeline);
+        m_device->bindVertexBuffer(SHAPE_VERTEX_BINDING, stream.buffer, 0);
         m_device->draw(static_cast<std::uint32_t>(vertices.size()), 0);
     }
 
@@ -616,6 +625,13 @@ namespace TechEngine {
         description.cull = CullMode::None;
         description.depth = DepthState{true, false, CompareOp::Less};
         description.blend = BlendMode::Opaque;
+        return description;
+    }
+
+    PipelineDescription FrameRenderer::describeShapeFillPipeline() {
+        PipelineDescription description = describeShapePipeline();
+        description.topology = PrimitiveTopology::Triangles;
+        description.blend = BlendMode::AlphaBlend;
         return description;
     }
 

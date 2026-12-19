@@ -1,5 +1,6 @@
 #include <TechEngine/base/stringid/StringId.hpp>
 #include <TechEngine/client/Client.hpp>
+#include <TechEngine/client/render/FrameExtraction.hpp>
 #include <TechEngine/client/render/FramePacket.hpp>
 #include <TechEngine/client/render/RenderBackend.hpp>
 #include <TechEngine/clientapp/ClientApp.hpp>
@@ -46,6 +47,7 @@ private:
     TechEngineTests::MemoryAssetSource m_source;
 
 public:
+    using TechEngine::ClientApp::describeFrameExtraction;
     using TechEngine::ClientApp::startClient;
     using TechEngine::ClientApp::stopClient;
 
@@ -117,4 +119,12 @@ TEST_CASE("an empty packet pool holds no upload back, because publishFrame sends
     CHECK(leftInCache.empty());
     REQUIRE(finished.size() == 1);
     CHECK(finished.front().slot == handle.slot());
+}
+
+TEST_CASE("a client app asks for no camera path and previews none, as the runtime needs", "[clientapp][path]") {
+    const ClientAppProbe app;
+    TechEngine::FrameExtractionOptions options;
+    app.describeFrameExtraction(options);
+    CHECK_FALSE(options.extractsCameraPaths);
+    CHECK_FALSE(options.preview.active);
 }

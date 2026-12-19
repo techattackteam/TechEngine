@@ -1,5 +1,6 @@
 #pragma once
 
+#include <TechEngine/client/render/FrameExtraction.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 
@@ -47,6 +48,8 @@ namespace TechEngine {
         DeletePreview m_deletePreview;
         // TODO(E11): Play and Stop set this. Until then nothing but a test leaves Stopped.
         PlayState m_playState = PlayState::Stopped;
+        // Not an edit: it never raises the edit revision, and the Scene never sees it.
+        CameraPathPreview m_cameraPathPreview;
 
     public:
         // A sequence older than the last one applied changes nothing.
@@ -69,6 +72,10 @@ namespace TechEngine {
         void setPlayState(PlayState state);
 
         PlayState getPlayState() const;
+
+        void setCameraPathPreview(CameraPathPreview preview);
+
+        const CameraPathPreview& getCameraPathPreview() const;
 
         void setSceneFile(SceneFile file);
 

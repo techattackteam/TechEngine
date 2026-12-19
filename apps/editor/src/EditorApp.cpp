@@ -1,6 +1,7 @@
 #include <TechEngine/base/diagnostics/Assert.hpp>
 #include <TechEngine/base/diagnostics/Log.hpp>
 #include <TechEngine/base/math/Math.hpp>
+#include <TechEngine/client/render/FrameExtraction.hpp>
 #include <TechEngine/core/assets/AssetSource.hpp>
 #include <TechEngine/core/components/Camera.hpp>
 #include <TechEngine/core/components/CameraPath.hpp>
@@ -285,6 +286,11 @@ namespace TechEngine {
             world.x,
             world.y,
             world.z);
+    }
+
+    void EditorApp::describeFrameExtraction(FrameExtractionOptions& out) const {
+        out.extractsCameraPaths = true;
+        out.preview = m_session.getCameraPathPreview();
     }
 
     bool EditorApp::takeSnapshot(EditorSnapshot& out) {

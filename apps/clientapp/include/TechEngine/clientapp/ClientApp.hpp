@@ -17,6 +17,7 @@ namespace TechEngineTests {
 }
 
 namespace TechEngine {
+    struct FrameExtractionOptions;
     struct RendererSettings;
 
     class ClientApp : public App {
@@ -67,6 +68,9 @@ namespace TechEngine {
         std::error_code loadRendererSettings(ResourceId id);
 
         void publishFrame(const Scene& scene, const SimulationContext& simulation) override;
+
+        // Simulation thread only.
+        virtual void describeFrameExtraction(FrameExtractionOptions& out) const;
 
         void simulationShutdown() override;
 

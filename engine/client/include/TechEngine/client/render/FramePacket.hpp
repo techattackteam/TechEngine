@@ -27,6 +27,8 @@ namespace TechEngine {
     struct PacketSceneCamera {
         Entity entity;
         PacketCamera camera;
+        // The editor's camera path preview replaced the scene's pose and lens; the Scene still holds them.
+        bool previewed = false;
     };
 
     template<typename Light>
@@ -42,6 +44,25 @@ namespace TechEngine {
         ResourceHandle<Mesh> mesh;
         std::uint32_t firstMaterial = 0;
         std::uint32_t materialCount = 0;
+    };
+
+    struct PacketCameraPathKey {
+        Entity entity;
+        Mat4 world = Mat4(1.0f);
+    };
+
+    struct PacketCameraPathPoint {
+        Vec3 position = Vec3(0.0f);
+        // The line from the path's previous point to this one is a jump, not a move.
+        bool cut = false;
+    };
+
+    struct PacketCameraPath {
+        Entity entity;
+        std::uint32_t firstKey = 0;
+        std::uint32_t keyCount = 0;
+        std::uint32_t firstPoint = 0;
+        std::uint32_t pointCount = 0;
     };
 
     struct FramePacket {
@@ -67,5 +88,9 @@ namespace TechEngine {
         SkyLight skyLight;
         std::vector<PacketInstance> instances;
         std::vector<ResourceHandle<Material>> materials;
+        // Only the editor fills these, for the scene view.
+        std::vector<PacketCameraPath> cameraPaths;
+        std::vector<PacketCameraPathKey> cameraPathKeys;
+        std::vector<PacketCameraPathPoint> cameraPathPoints;
     };
 }

@@ -14,6 +14,7 @@
 #include <edit/assets/RefreshAssetsCommand.hpp>
 #include <edit/assets/ReloadShadersCommand.hpp>
 #include <edit/project/SaveSceneCommand.hpp>
+#include <edit/scene/CameraPathCommands.hpp>
 #include <edit/scene/GizmoEditCommand.hpp>
 #include <edit/scene/HierarchyCommands.hpp>
 #include <edit/scene/InspectorCommands.hpp>
@@ -101,6 +102,10 @@ namespace TechEngine {
 
     std::error_code EditorCommands::createFolder(FolderCreateRequest request) {
         return submit(std::make_unique<CreateFolderCommand>(*m_files, *m_assets, std::move(request)));
+    }
+
+    std::error_code EditorCommands::setCameraPathPreview(const CameraPathPreview preview) {
+        return submit(std::make_unique<SetCameraPathPreviewCommand>(*m_session, preview));
     }
 
     std::error_code EditorCommands::previewDelete(std::vector<std::string> paths, const std::uint64_t sequence) {

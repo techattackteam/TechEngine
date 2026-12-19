@@ -38,6 +38,7 @@ namespace TechEngine {
             const CameraPathKey& source = scene.getComponent<CameraPathKey>(child);
             const TransformValues& world = scene.getComponent<Transform>(child).getWorld();
             Key key;
+            key.entity = child;
             key.time = source.time > 0.0f ? source.time : 0.0f;
             key.interpolation = source.interpolation;
             key.position = world.position;
@@ -60,6 +61,10 @@ namespace TechEngine {
 
     std::size_t CameraPathEvaluator::getKeyCount() const {
         return m_keys.size();
+    }
+
+    std::span<const CameraPathEvaluator::Key> CameraPathEvaluator::getKeys() const {
+        return m_keys;
     }
 
     float CameraPathEvaluator::getStartTime() const {
