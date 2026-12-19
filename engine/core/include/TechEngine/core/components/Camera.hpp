@@ -4,6 +4,7 @@
 #include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/core/serialization/FieldLabels.hpp>
 
+#include <cstdint>
 #include <string_view>
 
 namespace TechEngine {
@@ -19,6 +20,9 @@ namespace TechEngine {
         // EV100: the frame is scaled by 1 / (1.2 * 2^exposure), so 0 leaves it close to unscaled.
         float exposure = 0.0f;
         bool main = true;
+        // Not saved and not shown. Whatever jumps the camera instead of moving it adds one, and render snaps to the
+        // camera instead of blending whenever two packets disagree on the count, so a cut survives a dropped packet.
+        std::uint32_t cutCount = 0;
 
         template<typename Archive>
         friend void visit(Archive& archive, Camera& value) {

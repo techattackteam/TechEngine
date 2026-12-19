@@ -2,6 +2,7 @@
 #include <TechEngine/base/diagnostics/StoredLogRecord.hpp>
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/core/SimulationContext.hpp>
+#include <TechEngine/core/cinematics/CameraPathSystem.hpp>
 #include <TechEngine/core/components/Camera.hpp>
 #include <TechEngine/core/components/Hierarchy.hpp>
 #include <TechEngine/core/components/MeshRenderer.hpp>
@@ -333,6 +334,11 @@ namespace {
             return m_schedule.getEntries().size();
         }
 
+        template<std::derived_from<TechEngine::ISystem> System>
+        bool schedules() const {
+            return m_schedule.getEntryByType().contains(typeid(System));
+        }
+
         std::size_t eventTypeCount() const {
             return m_eventRegistry.typeCount();
         }
@@ -606,11 +612,12 @@ TEST_CASE("a main update with a requested time returns once it passes, with no e
     runtime.shutdown();
 }
 
-TEST_CASE("runtime configures no systems and no event types of its own", "[runtime]") {
+TEST_CASE("runtime configures the camera path system as its only system, and no event types of its own", "[runtime]") {
     RuntimeProbe runtime;
     runtime.bootstrapSimulation();
 
-    CHECK(runtime.systemCount() == 0);
+    CHECK(runtime.systemCount() == 1);
+    CHECK(runtime.schedules<TechEngine::CameraPathSystem>());
     CHECK(runtime.eventTypeCount() == 0);
     REQUIRE(runtime.advanceSteps(1.5) == 1);
     CHECK(runtime.entityCount() == 0);

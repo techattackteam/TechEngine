@@ -125,6 +125,10 @@ namespace TechEngine {
         return false;
     }
 
+    bool CameraPathEvaluator::isLooping() const {
+        return m_loop;
+    }
+
     float CameraPathEvaluator::toPathTime(const float time) const {
         const float start = m_keys.front().time;
         const float end = m_keys.back().time;

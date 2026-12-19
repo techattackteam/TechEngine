@@ -32,6 +32,7 @@ namespace TechEngine {
             // A group before the slash, "Light/Point Light", is a submenu of Add Component.
             std::string_view menuPath;
             void (InspectorPanel::*draw)(const EditorSnapshot&, const ComponentRow&) = nullptr;
+            bool separatorAbove = false;
         };
 
         EditorCommands* m_commands = nullptr;

@@ -1,6 +1,7 @@
 #include <TechEngine/base/diagnostics/Log.hpp>
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/core/assets/PackSource.hpp>
+#include <TechEngine/core/cinematics/CameraPathSystem.hpp>
 #include <TechEngine/core/components/Camera.hpp>
 #include <TechEngine/core/components/CameraPath.hpp>
 #include <TechEngine/core/components/CameraPathKey.hpp>
@@ -68,6 +69,7 @@ namespace TechEngine {
         m_resources.markUploaded<Material>();
         m_resources.markUploaded<Shader>();
         m_resources.markUploaded<RendererSettings>();
+        m_schedule.add<CameraPathSystem>();
     }
 
     std::error_code RuntimeApp::simulationStartupLoad(Scene& scene) {

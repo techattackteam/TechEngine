@@ -39,6 +39,8 @@ namespace TechEngine {
         // one time, or a loop starting again.
         bool crossesCut(float fromTime, float toTime) const;
 
+        bool isLooping() const;
+
     private:
         struct Key {
             float time = 0.0f;
