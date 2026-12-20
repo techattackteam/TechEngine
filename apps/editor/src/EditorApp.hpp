@@ -121,6 +121,9 @@ namespace TechEngine {
         // Main thread only. With unsaved edits it asks first.
         void requestOpenScene(ResourceId scene, std::string path);
 
+        // Main thread only.
+        void handleCloseChoice(CloseChoice choice);
+
         void shutdown() override;
 
     private:

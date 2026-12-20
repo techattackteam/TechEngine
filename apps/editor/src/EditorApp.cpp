@@ -533,7 +533,10 @@ namespace TechEngine {
     }
 
     void EditorApp::drawClosePrompt() {
-        const CloseChoice choice = m_closePrompt.draw();
+        handleCloseChoice(m_closePrompt.draw());
+    }
+
+    void EditorApp::handleCloseChoice(const CloseChoice choice) {
         ResourceId openTarget;
         const bool opening = m_closePrompt.getOpenTarget(openTarget);
         switch (choice) {

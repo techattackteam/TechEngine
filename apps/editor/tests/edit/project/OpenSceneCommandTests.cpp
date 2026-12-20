@@ -66,6 +66,7 @@ using TechEngine::Transform;
 static constexpr ResourceId FIRST_SCENE_ID{0x0BE5CE7E00000001};
 static constexpr ResourceId SECOND_SCENE_ID{0x0BE5CE7E00000002};
 static constexpr ResourceId BROKEN_SCENE_ID{0x0BE5CE7E0000000B};
+static constexpr ResourceId UNINDEXED_SCENE_ID{0x0BE5CE7E0000000C};
 static constexpr ResourceId SHARED_MESH_ID{0x0BE53E5400000001};
 static constexpr ResourceId FIRST_ONLY_MESH_ID{0x0BE53E5400000002};
 static constexpr std::string_view FIRST_SCENE_PATH = "project://First.tescene";
@@ -296,6 +297,19 @@ TEST_CASE("an open command that fails logs the scene it could not open", "[edito
 
     CHECK(fixture.scene.getRoots().empty());
     CHECK(logs.contains("does not open"));
+}
+
+TEST_CASE("a scene the index does not hold opens, but with no scene file, so it cannot be saved", "[editor][edit][open]") {
+    const TechEngineTests::LogCaptureGuard logs;
+    OpenFixture fixture;
+    fixture.source.addAsset(UNINDEXED_SCENE_ID, sceneBytes(UNINDEXED_SCENE_ID, {{"Unindexed", SHARED_MESH_ID}}));
+
+    REQUIRE(fixture.open(UNINDEXED_SCENE_ID) == std::error_code{});
+
+    CHECK(getRootNames(fixture.scene) == std::vector<std::string>{"Unindexed"});
+    SceneFile file;
+    CHECK_FALSE(fixture.session.getSceneFile(file));
+    CHECK(logs.contains("not in the asset index"));
 }
 
 TEST_CASE("a select or a field edit queued with an entity of the old scene changes nothing after the open", "[editor][edit][open]") {
