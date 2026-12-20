@@ -53,6 +53,9 @@ namespace TechEngine {
     protected:
         void onDraw(const EditorSnapshot& snapshot) override;
 
+        // A preview left on would hold the game view on the path with no panel to end it.
+        void onClose() override;
+
     private:
         void parkOnSelectedKey(const EditorSnapshot& snapshot);
 

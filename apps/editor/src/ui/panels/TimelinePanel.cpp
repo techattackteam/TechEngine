@@ -44,9 +44,9 @@ namespace TechEngine {
     static constexpr const char* KEY_MENU = "TimelineKeyMenu";
     static constexpr const char* DISTRIBUTE_POPUP = "TimelineDistribute";
 
-    // Positions in CameraPath's and CameraPathKey's visit, so reordering either visit moves them.
+    // Positions in CameraPath's and CameraPathKey's visit, so reordering either visit moves them. The key's time is
+    // CAMERA_PATH_KEY_TIME_FIELD, beside the commands.
     static constexpr std::uint32_t CAMERA_PATH_LOOP_FIELD = 1;
-    static constexpr std::uint32_t CAMERA_PATH_KEY_TIME_FIELD = 0;
     static constexpr std::uint32_t CAMERA_PATH_KEY_INTERPOLATION_FIELD = 1;
 
     TimelinePanel::TimelinePanel(EditorCommands& commands, FlyCamera& sceneCamera, HierarchyPanel& hierarchy)
@@ -75,6 +75,10 @@ namespace TechEngine {
         drawTrack(snapshot, path);
         drawKeyMenu(snapshot);
         sendPreview();
+    }
+
+    void TimelinePanel::onClose() {
+        stop();
     }
 
     void TimelinePanel::parkOnSelectedKey(const EditorSnapshot& snapshot) {
@@ -159,16 +163,23 @@ namespace TechEngine {
             m_playback = TimelinePlayback::Paused;
         }
 
+        // A second key at a key's time is a hard cut, and selecting a key parks the playhead exactly there.
+        const bool onKey = std::ranges::any_of(evaluator.getKeys(), [&](const CameraPathEvaluator::Key& key) {
+            return key.time == m_time;
+        });
+        const char* onKeyTooltip = "A key already sits at the playhead. Use Update to change it, or move the playhead first.";
         ImGui::SameLine();
+        ImGui::BeginDisabled(onKey);
         if (ImGui::Button("Add Key")) {
             addKey(path);
         }
-        ImGui::SetItemTooltip("Adds a key at the playhead, where the path already passes. On a path with no keys it captures the scene camera.");
+        ImGui::SetItemTooltip("%s", onKey ? onKeyTooltip : "Adds a key at the playhead, where the path already passes. On a path with no keys it captures the scene camera.");
         ImGui::SameLine();
         if (ImGui::Button("Capture")) {
             m_commands->addCameraPathKey(path.entity, m_time, captureSceneCamera());
         }
-        ImGui::SetItemTooltip("Capture from Scene Camera: adds a key at the playhead with the scene view camera's position, rotation and lens.");
+        ImGui::SetItemTooltip("%s", onKey ? onKeyTooltip : "Capture from Scene Camera: adds a key at the playhead with the scene view camera's position, rotation and lens.");
+        ImGui::EndDisabled();
 
         std::size_t keyPath = 0;
         std::size_t keyIndex = 0;
@@ -424,15 +435,13 @@ namespace TechEngine {
             return;
         }
         const CameraPathEvaluator& evaluator = path.evaluator;
-        const float start = evaluator.getStartTime();
         const float end = evaluator.getEndTime();
-        const float duration = end - start;
         m_time += std::max(deltaTime, 0.0f);
         if (m_time < end) {
             return;
         }
-        if (evaluator.isLooping() && duration > 0.0f) {
-            m_time = start + std::fmod(m_time - start, duration);
+        if (evaluator.isLooping() && end > evaluator.getStartTime()) {
+            m_time = evaluator.toPathTime(m_time);
             return;
         }
         m_time = end;

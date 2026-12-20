@@ -561,6 +561,28 @@ TEST_CASE("a rebuild replaces the keys getKeys lists, and a path with no keys li
     CHECK(evaluator.getKeys().empty());
 }
 
+TEST_CASE("toPathTime wraps a looping path's time into its keys' span and clamps a path that does not loop", "[core][camera][path]") {
+    CameraPath looping;
+    looping.loop = true;
+    CameraPathScene loop(looping);
+    loop.addKey(1.0f, Vec3(0.0f), CameraPathInterpolation::Linear);
+    loop.addKey(3.0f, Vec3(10.0f, 0.0f, 0.0f), CameraPathInterpolation::Linear);
+    const CameraPathEvaluator loopEvaluator = loop.build();
+    CHECK(loopEvaluator.toPathTime(2.0f) == Approx(2.0f));
+    CHECK(loopEvaluator.toPathTime(3.5f) == Approx(1.5f));
+    CHECK(loopEvaluator.toPathTime(7.5f) == Approx(1.5f));
+    CHECK(loopEvaluator.toPathTime(0.5f) == Approx(2.5f));
+    CHECK(loopEvaluator.toPathTime(3.0f) == Approx(1.0f));
+
+    CameraPathScene once;
+    once.addKey(1.0f, Vec3(0.0f), CameraPathInterpolation::Linear);
+    once.addKey(3.0f, Vec3(10.0f, 0.0f, 0.0f), CameraPathInterpolation::Linear);
+    const CameraPathEvaluator onceEvaluator = once.build();
+    CHECK(onceEvaluator.toPathTime(0.0f) == 1.0f);
+    CHECK(onceEvaluator.toPathTime(2.0f) == 2.0f);
+    CHECK(onceEvaluator.toPathTime(100.0f) == 3.0f);
+}
+
 TEST_CASE("breaksAfter is true after a Step key and between two keys at one time, where crossesCut sees no time to cross", "[core][camera][path]") {
     CameraPathScene fixture;
     fixture.addKey(0.0f, Vec3(0.0f), CameraPathInterpolation::Smooth);

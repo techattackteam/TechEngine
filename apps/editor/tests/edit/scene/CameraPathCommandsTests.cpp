@@ -449,6 +449,81 @@ TEST_CASE("distribute refuses a duration or speed that is not above zero, and a 
     CHECK(edit.editRevision() == before);
 }
 
+TEST_CASE("distribute by speed keeps the duration of a Step cut and of a turn in place", "[editor][edit][commands][path]") {
+    CameraPathEditScene edit;
+    const Entity path = edit.addPath();
+    const Entity first = edit.addKey(path, 0.0f, Vec3(0.0f));
+    const Entity step = edit.addKey(path, 1.0f, Vec3(1.0f, 0.0f, 0.0f), CameraPathInterpolation::Step);
+    const Entity afterCut = edit.addKey(path, 4.0f, Vec3(5.0f, 0.0f, 0.0f));
+    const Entity turned = edit.addKey(path, 5.0f, Vec3(5.0f, 0.0f, 0.0f));
+    const Entity last = edit.addKey(path, 9.0f, Vec3(7.0f, 0.0f, 0.0f));
+
+    DistributeCameraPathTimesCommand{edit.session, path, CameraPathTiming::Speed, 0.5f}.apply(edit.scene);
+
+    CHECK(edit.timeOf(first) == Approx(0.0f).margin(MARGIN));
+    CHECK(edit.timeOf(step) == Approx(2.0f).margin(MARGIN));
+    CHECK(edit.timeOf(afterCut) == Approx(5.0f).margin(MARGIN));
+    CHECK(edit.timeOf(turned) == Approx(6.0f).margin(MARGIN));
+    CHECK(edit.timeOf(last) == Approx(10.0f).margin(MARGIN));
+}
+
+TEST_CASE("distribute by total duration gives the moving segments what the cuts and turns in place leave", "[editor][edit][commands][path]") {
+    CameraPathEditScene edit;
+    const Entity path = edit.addPath();
+    const Entity first = edit.addKey(path, 0.0f, Vec3(0.0f));
+    const Entity step = edit.addKey(path, 1.0f, Vec3(1.0f, 0.0f, 0.0f), CameraPathInterpolation::Step);
+    const Entity afterCut = edit.addKey(path, 4.0f, Vec3(5.0f, 0.0f, 0.0f));
+    const Entity turned = edit.addKey(path, 5.0f, Vec3(5.0f, 0.0f, 0.0f));
+    const Entity last = edit.addKey(path, 9.0f, Vec3(7.0f, 0.0f, 0.0f));
+
+    DistributeCameraPathTimesCommand{edit.session, path, CameraPathTiming::TotalDuration, 10.0f}.apply(edit.scene);
+
+    CHECK(edit.timeOf(first) == Approx(0.0f).margin(MARGIN));
+    CHECK(edit.timeOf(step) == Approx(2.0f).margin(MARGIN));
+    CHECK(edit.timeOf(afterCut) == Approx(5.0f).margin(MARGIN));
+    CHECK(edit.timeOf(turned) == Approx(6.0f).margin(MARGIN));
+    CHECK(edit.timeOf(last) == Approx(10.0f).margin(MARGIN));
+}
+
+TEST_CASE("distribute keeps two keys at one time together, so their cut survives", "[editor][edit][commands][path]") {
+    CameraPathEditScene edit;
+    const Entity path = edit.addPath();
+    edit.addKey(path, 0.0f, Vec3(0.0f));
+    const Entity beforeCut = edit.addKey(path, 2.0f, Vec3(1.0f, 0.0f, 0.0f));
+    const Entity afterCut = edit.addKey(path, 2.0f, Vec3(4.0f, 0.0f, 0.0f));
+    const Entity last = edit.addKey(path, 5.0f, Vec3(5.0f, 0.0f, 0.0f));
+
+    DistributeCameraPathTimesCommand{edit.session, path, CameraPathTiming::Speed, 1.0f}.apply(edit.scene);
+
+    CHECK(edit.timeOf(beforeCut) == Approx(1.0f).margin(MARGIN));
+    CHECK(edit.timeOf(afterCut) == edit.timeOf(beforeCut));
+    CHECK(edit.timeOf(last) == Approx(2.0f).margin(MARGIN));
+}
+
+TEST_CASE("distribute refuses a total too short for the cuts and turns in place, and a path that never moves", "[editor][edit][commands][path]") {
+    CameraPathEditScene edit;
+    const Entity path = edit.addPath();
+    const Entity first = edit.addKey(path, 0.0f, Vec3(0.0f), CameraPathInterpolation::Step);
+    const Entity second = edit.addKey(path, 3.0f, Vec3(1.0f, 0.0f, 0.0f));
+    const Entity third = edit.addKey(path, 4.0f, Vec3(2.0f, 0.0f, 0.0f));
+    const Entity still = edit.addPath();
+    const Entity stillFirst = edit.addKey(still, 0.0f, Vec3(1.0f));
+    const Entity stillSecond = edit.addKey(still, 2.0f, Vec3(1.0f));
+    const std::uint64_t before = edit.editRevision();
+
+    DistributeCameraPathTimesCommand{edit.session, path, CameraPathTiming::TotalDuration, 3.0f}.apply(edit.scene);
+    DistributeCameraPathTimesCommand{edit.session, still, CameraPathTiming::Speed, 1.0f}.apply(edit.scene);
+    DistributeCameraPathTimesCommand{edit.session, still, CameraPathTiming::TotalDuration, 5.0f}.apply(edit.scene);
+
+    CHECK(edit.timeOf(first) == 0.0f);
+    CHECK(edit.timeOf(second) == 3.0f);
+    CHECK(edit.timeOf(third) == 4.0f);
+    CHECK(edit.timeOf(stillFirst) == 0.0f);
+    CHECK(edit.timeOf(stillSecond) == 2.0f);
+    CHECK(edit.session.getRecords().empty());
+    CHECK(edit.editRevision() == before);
+}
+
 TEST_CASE("a marker drag's release, a set field on time, moves the key in time order and records its old time", "[editor][edit][commands][path]") {
     CameraPathEditScene edit;
     const Entity path = edit.addPath();

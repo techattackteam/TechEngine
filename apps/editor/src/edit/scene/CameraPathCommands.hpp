@@ -10,6 +10,8 @@
 namespace TechEngine {
     class EditSession;
 
+    inline constexpr std::uint32_t CAMERA_PATH_KEY_TIME_FIELD = 0;
+
     class SetCameraPathPreviewCommand final : public Command {
     private:
         EditSession* m_session = nullptr;
@@ -50,7 +52,6 @@ namespace TechEngine {
 
     enum class CameraPathTiming : std::uint8_t { TotalDuration, Speed };
 
-    // Seconds for TotalDuration, metres per second for Speed. The first key keeps its time.
     class DistributeCameraPathTimesCommand final : public Command {
     private:
         EditSession* m_session = nullptr;

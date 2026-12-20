@@ -28,7 +28,13 @@ namespace TechEngine {
         ImGui::PopStyleVar(static_cast<int>(m_styleVars.size()));
         // Unlike BeginMenu or BeginPopup, Begin needs its End even when it returns false.
         ImGui::End();
+        if (!m_open) {
+            onClose();
+        }
         return visible;
+    }
+
+    void Panel::onClose() {
     }
 
     void Panel::addStyleVar(const ImGuiStyleVar var, const float value) {
