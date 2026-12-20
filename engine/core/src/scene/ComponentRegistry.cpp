@@ -1,5 +1,6 @@
 #include <TechEngine/base/diagnostics/Assert.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
+#include <TechEngine/core/scene/Scene.hpp>
 
 #include <scene/BoolFieldFinder.hpp>
 
@@ -31,6 +32,11 @@ namespace TechEngine {
 
     std::span<const ComponentTypeRecord> ComponentRegistry::records() const {
         return m_componentRecords;
+    }
+
+    const ComponentTypeRecord* ComponentRegistry::findOrderedByParent(const Scene& scene, const Entity entity) const {
+        // TODO(S14-T17): the first record with an orderUnderParent whose component entity carries; null for a dead entity.
+        return nullptr;
     }
 
     void ComponentRegistry::freeze() {
@@ -82,6 +88,13 @@ namespace TechEngine {
         record.setFlagOnly = setFlagOnly;
         record.countFlagged = countFlagged;
         record.flagField = flagField;
+    }
+
+    void ComponentRegistry::setOrderUnderParent(const ComponentTypeId id, void (*orderUnderParent)(Scene&, Entity)) {
+        TE_CHECK(!m_frozen, "Component registration is closed - an order function is set after the registry was frozen");
+        const auto it = m_indexById.find(id);
+        TE_CHECK(it != m_indexById.end(), "An order function is set on a component type that is not registered");
+        m_componentRecords[it->second].orderUnderParent = orderUnderParent;
     }
 
     std::uint32_t ComponentRegistry::findBoolField(void (*visitFields)(FieldVisitor&, void*), void* instance, const bool* flag) {

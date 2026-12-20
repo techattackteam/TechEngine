@@ -133,7 +133,7 @@ namespace TechEngine {
 
     private:
         // A new component has its flag set by default, so one added beside another with the flag set starts cleared.
-        void clearFlagIfTaken(Scene& scene, Entity entity) const;
+        void clearFlagIfTaken(Scene& scene, const ComponentTypeRecord& record, Entity entity) const;
     };
 
     class RemoveComponentCommand final : public Command {

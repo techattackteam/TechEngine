@@ -281,11 +281,11 @@ TEST_CASE("editing one placed copy changes neither the other copy nor the model 
     std::vector<std::byte> fileBefore;
     REQUIRE(fixture.files.read(KART_MODEL_PATH, fileBefore) == std::error_code{});
 
-    RenameEntityCommand rename{fixture.edit.session, {edited.body}, "Edited body"};
+    RenameEntityCommand rename{fixture.edit.session, fixture.edit.getRegistry(), {edited.body}, "Edited body"};
     rename.apply(fixture.edit.scene);
     const TransformValues movedBody = makeLocal(Vec3(5.0f, 0.0f, 0.0f), Vec3(0.0f, 0.0f, 30.0f), Vec3(3.0f));
     REQUIRE(fixture.edit.scene.getComponent<Transform>(edited.body).setLocal(movedBody));
-    DestroyEntityCommand destroy{fixture.edit.session, {edited.wheel}};
+    DestroyEntityCommand destroy{fixture.edit.session, fixture.edit.getRegistry(), {edited.wheel}};
     destroy.apply(fixture.edit.scene);
 
     CHECK(fixture.edit.scene.getComponent<Name>(edited.body).value == "Edited body");
@@ -380,7 +380,7 @@ TEST_CASE("a model placed on an entity the scene no longer holds places nothing"
     PlaceFixture fixture{"placeUnderDeadEntity"};
     fixture.addModel(makeKart(), KART_MODEL_PATH);
     const Entity parent = fixture.edit.createWithMeshRenderer("Parent");
-    DestroyEntityCommand destroy{fixture.edit.session, {parent}};
+    DestroyEntityCommand destroy{fixture.edit.session, fixture.edit.getRegistry(), {parent}};
     destroy.apply(fixture.edit.scene);
     REQUIRE_FALSE(fixture.edit.scene.contains(parent));
     const std::uint64_t revisionBefore = fixture.editRevision();

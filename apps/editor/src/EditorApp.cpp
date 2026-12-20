@@ -172,7 +172,7 @@ namespace TechEngine {
         m_registry.registerComponent<SpotLight>(SpotLight::tag);
         m_registry.registerComponent<SkyLight, &SkyLight::active>(SkyLight::tag);
         m_registry.registerComponent<CameraPath, &CameraPath::active>(CameraPath::tag);
-        m_registry.registerComponent<CameraPathKey>(CameraPathKey::tag);
+        m_registry.registerComponent<CameraPathKey>(CameraPathKey::tag, &CameraPath::orderKeys);
         m_resources.registerLoader<SceneBytes>(SCENE_KIND, SCENE_TYPE_TAG, &SceneBytes::loadPayload);
         m_resources.registerLoader<Mesh>(MESH_KIND, MESH_TYPE_TAG, &Mesh::loadPayload);
         m_resources.registerLoader<Texture>(TEXTURE_KIND, TEXTURE_TYPE_TAG, &Texture::loadPayload);

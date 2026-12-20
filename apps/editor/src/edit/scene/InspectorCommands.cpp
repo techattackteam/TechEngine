@@ -71,6 +71,7 @@ namespace TechEngine {
         }
 
         bool changed = false;
+        std::vector<Entity> orderedParents;
         for (Entity entity: m_entities) {
             if (!entity.valid()) {
                 TE_LOGGER_WARN("SetFieldCommand applied with an invalid entity");
@@ -100,9 +101,15 @@ namespace TechEngine {
             edit.oldValue = setter.getOldValue();
             m_session->record(std::move(edit));
             changed = true;
+            if (record->orderUnderParent != nullptr) {
+                orderedParents.push_back(scene.getParent(entity));
+            }
         }
 
         if (changed) {
+            for (const Entity parent: orderedParents) {
+                record->orderUnderParent(scene, parent);
+            }
             m_session->recordSceneChange();
         }
     }
@@ -432,6 +439,7 @@ namespace TechEngine {
     }
 
     void AddComponentCommand::apply(Scene& scene) {
+        const ComponentTypeRecord* record = m_registry->find(m_component);
         for (Entity entity: m_entities) {
             if (!entity.valid()) {
                 TE_LOGGER_WARN("AddComponentCommand applied with an invalid entity");
@@ -448,25 +456,29 @@ namespace TechEngine {
                     TE_LOGGER_WARN("AddComponentCommand: Failed to add component {0} to entity {1}", m_component.stringId(), entity);
                     continue;
                 }
-                clearFlagIfTaken(scene, entity);
+                if (record != nullptr) {
+                    clearFlagIfTaken(scene, *record, entity);
+                    if (record->orderUnderParent != nullptr) {
+                        record->orderUnderParent(scene, scene.getParent(entity));
+                    }
+                }
 
-                ComponentAddedRecord record;
-                record.entity = entity;
-                record.component = m_component;
-                m_session->record(std::move(record));
+                ComponentAddedRecord added;
+                added.entity = entity;
+                added.component = m_component;
+                m_session->record(std::move(added));
                 m_session->recordSceneChange();
             }
         }
     }
 
-    void AddComponentCommand::clearFlagIfTaken(Scene& scene, const Entity entity) const {
-        const ComponentTypeRecord* record = m_registry->find(m_component);
-        if (record == nullptr || record->countFlagged == nullptr || record->countFlagged(scene) <= 1) {
+    void AddComponentCommand::clearFlagIfTaken(Scene& scene, const ComponentTypeRecord& record, const Entity entity) const {
+        if (record.countFlagged == nullptr || record.countFlagged(scene) <= 1) {
             return;
         }
         const FieldValue cleared{false};
-        FieldSetter setter(record->flagField, cleared);
-        record->editFields(setter, scene.componentRaw(entity, m_component));
+        FieldSetter setter(record.flagField, cleared);
+        record.editFields(setter, scene.componentRaw(entity, m_component));
     }
 
     RemoveComponentCommand::RemoveComponentCommand(EditSession& session, const ComponentRegistry& registry, std::vector<Entity> entities, const ComponentTypeId component) : m_session(&session), m_registry(&registry), m_entities(std::move(entities)), m_component(component) {
@@ -490,6 +502,9 @@ namespace TechEngine {
             if (!removed) {
                 TE_LOGGER_WARN("RemoveComponentCommand: Failed to remove component {0} from entity {1}", m_component.stringId(), entity);
                 continue;
+            }
+            if (typeRecord != nullptr && typeRecord->orderUnderParent != nullptr) {
+                typeRecord->orderUnderParent(scene, scene.getParent(entity));
             }
 
             m_session->record(std::move(record));

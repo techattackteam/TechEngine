@@ -28,6 +28,8 @@ namespace TechEngine {
         std::uint32_t depth = 0;
         std::string name;
         std::size_t childCount = 0;
+        // Its parent orders and names it, as a camera path does its keys, so the Hierarchy neither renames nor moves it.
+        bool orderedByParent = false;
     };
 
     struct FieldRow {

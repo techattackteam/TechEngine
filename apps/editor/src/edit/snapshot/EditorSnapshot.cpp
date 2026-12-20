@@ -130,6 +130,7 @@ namespace TechEngine {
         if (!found || (parent.valid() && isInSubtree(parent, dragged))) {
             return false;
         }
+        // TODO(S14-T17): refuse a dragged row that is orderedByParent.
 
         const Entity currentParent = getParentOfRow(draggedRow);
         if (currentParent != parent) {
@@ -160,6 +161,7 @@ namespace TechEngine {
             if (isInSubtree(parent, entity)) {
                 return false;
             }
+            // TODO(S14-T17): refuse the drop when this row is orderedByParent.
             if (hierarchy[row].depth > 0) {
                 anyChild = true;
             }

@@ -97,7 +97,7 @@ TEST_CASE("destroy removes the entity with its subtree and raises the edit revis
     const Entity d = edit.createNamed("D");
     const EditorSnapshot before = edit.snapshot();
 
-    DestroyEntityCommand destroy{edit.session, {b}};
+    DestroyEntityCommand destroy{edit.session, edit.getRegistry(), {b}};
     destroy.apply(edit.scene);
 
     CHECK_FALSE(edit.scene.contains(b));
@@ -118,7 +118,7 @@ TEST_CASE("destroy drops the destroyed entities from the selection and keeps the
 
     SECTION("the only selected entity") {
         edit.selectOnly(b);
-        DestroyEntityCommand destroy{edit.session, {b}};
+        DestroyEntityCommand destroy{edit.session, edit.getRegistry(), {b}};
         destroy.apply(edit.scene);
 
         const EditorSnapshot after = edit.snapshot();
@@ -128,7 +128,7 @@ TEST_CASE("destroy drops the destroyed entities from the selection and keeps the
 
     SECTION("an ancestor of a selected entity") {
         edit.session.setSelection({b, other}, other, 1);
-        DestroyEntityCommand destroy{edit.session, {a}};
+        DestroyEntityCommand destroy{edit.session, edit.getRegistry(), {a}};
         destroy.apply(edit.scene);
 
         const EditorSnapshot after = edit.snapshot();
@@ -138,7 +138,7 @@ TEST_CASE("destroy drops the destroyed entities from the selection and keeps the
 
     SECTION("an entity outside the selection and its ancestry") {
         edit.selectOnly(b);
-        DestroyEntityCommand destroy{edit.session, {other}};
+        DestroyEntityCommand destroy{edit.session, edit.getRegistry(), {other}};
         destroy.apply(edit.scene);
 
         const EditorSnapshot after = edit.snapshot();
@@ -161,7 +161,7 @@ TEST_CASE("deleting a selected parent and its selected child is one command with
     std::vector<Entity> topmost;
     before.collectTopmost(before.selection, topmost);
     REQUIRE(std::ranges::is_permutation(topmost, std::vector<Entity>{parent, other}));
-    DestroyEntityCommand destroy{edit.session, topmost};
+    DestroyEntityCommand destroy{edit.session, edit.getRegistry(), topmost};
     destroy.apply(edit.scene);
 
     CHECK_FALSE(edit.scene.contains(parent));
@@ -184,12 +184,12 @@ TEST_CASE("destroy of an entity that is not alive changes nothing", "[editor][ed
     const EditorSnapshot before = edit.snapshot();
 
     SECTION("a destroyed entity") {
-        DestroyEntityCommand destroy{edit.session, {dead}};
+        DestroyEntityCommand destroy{edit.session, edit.getRegistry(), {dead}};
         destroy.apply(edit.scene);
     }
 
     SECTION("the empty entity") {
-        DestroyEntityCommand destroy{edit.session, {Entity{}}};
+        DestroyEntityCommand destroy{edit.session, edit.getRegistry(), {Entity{}}};
         destroy.apply(edit.scene);
     }
 
@@ -210,7 +210,7 @@ TEST_CASE("destroy of several skips an entity that is not alive and still destro
     edit.session.setSelection({first, last, kept}, last, 1);
     const EditorSnapshot before = edit.snapshot();
 
-    DestroyEntityCommand destroy{edit.session, {first, dead, Entity{}, last}};
+    DestroyEntityCommand destroy{edit.session, edit.getRegistry(), {first, dead, Entity{}, last}};
     destroy.apply(edit.scene);
 
     CHECK_FALSE(edit.scene.contains(first));
@@ -230,7 +230,7 @@ TEST_CASE("reparent moves an entity under a new parent at the given position", "
     const Entity moved = edit.createNamed("Moved");
     const EditorSnapshot before = edit.snapshot();
 
-    ReparentEntityCommand reparent{edit.session, {moved}, parent, 1};
+    ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {moved}, parent, 1};
     reparent.apply(edit.scene);
 
     CHECK(edit.scene.getChildren(parent) == std::vector<Entity>{first, moved, last});
@@ -248,7 +248,7 @@ TEST_CASE("reparent with no parent makes the entity a root and keeps its own sub
     const Entity grandchild = edit.createNamed("Grandchild", child);
     const EditorSnapshot before = edit.snapshot();
 
-    ReparentEntityCommand reparent{edit.session, {child}, Entity{}, 0};
+    ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {child}, Entity{}, 0};
     reparent.apply(edit.scene);
 
     CHECK_FALSE(edit.scene.getParent(child).valid());
@@ -270,21 +270,21 @@ TEST_CASE("reparent to the current parent reorders, counting the position among 
     const EditorSnapshot before = edit.snapshot();
 
     SECTION("moving down one place") {
-        ReparentEntityCommand reparent{edit.session, {first}, parent, 1};
+        ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {first}, parent, 1};
         reparent.apply(edit.scene);
 
         CHECK(edit.scene.getChildren(parent) == std::vector<Entity>{second, first, third});
     }
 
     SECTION("moving to the end") {
-        ReparentEntityCommand reparent{edit.session, {first}, parent, 2};
+        ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {first}, parent, 2};
         reparent.apply(edit.scene);
 
         CHECK(edit.scene.getChildren(parent) == std::vector<Entity>{second, third, first});
     }
 
     SECTION("moving up to the top") {
-        ReparentEntityCommand reparent{edit.session, {third}, parent, 0};
+        ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {third}, parent, 0};
         reparent.apply(edit.scene);
 
         CHECK(edit.scene.getChildren(parent) == std::vector<Entity>{third, first, second});
@@ -306,7 +306,7 @@ TEST_CASE("reparent with no parent keeps the entity where it is in the world", "
     childLocal.position = Vec3(1.0f, 2.0f, 0.0f);
     REQUIRE(edit.scene.getComponent<Transform>(child).setLocal(childLocal));
 
-    ReparentEntityCommand reparent{edit.session, {child}, Entity{}, 0};
+    ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {child}, Entity{}, 0};
     reparent.apply(edit.scene);
 
     REQUIRE_FALSE(edit.scene.getParent(child).valid());
@@ -326,32 +326,32 @@ TEST_CASE("reparent that the scene refuses changes nothing", "[editor][edit][com
     const EditorSnapshot before = edit.snapshot();
 
     SECTION("onto itself") {
-        ReparentEntityCommand reparent{edit.session, {a}, a, 0};
+        ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {a}, a, 0};
         reparent.apply(edit.scene);
     }
 
     SECTION("onto its own descendant") {
-        ReparentEntityCommand reparent{edit.session, {a}, c, 0};
+        ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {a}, c, 0};
         reparent.apply(edit.scene);
     }
 
     SECTION("onto a dead parent") {
-        ReparentEntityCommand reparent{edit.session, {c}, dead, 0};
+        ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {c}, dead, 0};
         reparent.apply(edit.scene);
     }
 
     SECTION("a dead child") {
-        ReparentEntityCommand reparent{edit.session, {dead}, a, 0};
+        ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {dead}, a, 0};
         reparent.apply(edit.scene);
     }
 
     SECTION("the empty entity as the child") {
-        ReparentEntityCommand reparent{edit.session, {Entity{}}, a, 0};
+        ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {Entity{}}, a, 0};
         reparent.apply(edit.scene);
     }
 
     SECTION("a root moved to the root") {
-        ReparentEntityCommand reparent{edit.session, {a}, Entity{}, 0};
+        ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {a}, Entity{}, 0};
         reparent.apply(edit.scene);
     }
 
@@ -375,14 +375,14 @@ TEST_CASE("a move of several under a new parent keeps their order", "[editor][ed
     const EditorSnapshot before = edit.snapshot();
 
     SECTION("at the top") {
-        ReparentEntityCommand reparent{edit.session, {first, second, root}, target, 0};
+        ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {first, second, root}, target, 0};
         reparent.apply(edit.scene);
 
         CHECK(edit.scene.getChildren(target) == std::vector<Entity>{first, second, root, existing});
     }
 
     SECTION("at the end") {
-        ReparentEntityCommand reparent{edit.session, {first, second, root}, target, 1};
+        ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {first, second, root}, target, 1};
         reparent.apply(edit.scene);
 
         CHECK(edit.scene.getChildren(target) == std::vector<Entity>{existing, first, second, root});
@@ -401,21 +401,21 @@ TEST_CASE("a move of several inside their own parent counts the position among t
     const Entity d = edit.createNamed("D", parent);
 
     SECTION("to the end") {
-        ReparentEntityCommand reparent{edit.session, {a, c}, parent, 2};
+        ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {a, c}, parent, 2};
         reparent.apply(edit.scene);
 
         CHECK(edit.scene.getChildren(parent) == std::vector<Entity>{b, d, a, c});
     }
 
     SECTION("between the two left behind") {
-        ReparentEntityCommand reparent{edit.session, {a, c}, parent, 1};
+        ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {a, c}, parent, 1};
         reparent.apply(edit.scene);
 
         CHECK(edit.scene.getChildren(parent) == std::vector<Entity>{b, a, c, d});
     }
 
     SECTION("up to the top") {
-        ReparentEntityCommand reparent{edit.session, {b, d}, parent, 0};
+        ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {b, d}, parent, 0};
         reparent.apply(edit.scene);
 
         CHECK(edit.scene.getChildren(parent) == std::vector<Entity>{b, d, a, c});
@@ -439,14 +439,14 @@ TEST_CASE("a move of several skips a child the scene refuses, moves the rest and
     const EditorSnapshot before = edit.snapshot();
 
     SECTION("under a parent") {
-        ReparentEntityCommand reparent{edit.session, {first, flat, last}, target, 0};
+        ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {first, flat, last}, target, 0};
         reparent.apply(edit.scene);
 
         CHECK(edit.scene.getChildren(target) == std::vector<Entity>{first, last});
     }
 
     SECTION("to the root") {
-        ReparentEntityCommand reparent{edit.session, {first, flat, last}, Entity{}, 0};
+        ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {first, flat, last}, Entity{}, 0};
         reparent.apply(edit.scene);
 
         CHECK_FALSE(edit.scene.getParent(first).valid());
@@ -465,7 +465,7 @@ TEST_CASE("a move of several to the root skips the entities that are already roo
     const EditorSnapshot before = edit.snapshot();
 
     SECTION("a root beside a child moves only the child") {
-        ReparentEntityCommand reparent{edit.session, {root, child}, Entity{}, 0};
+        ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {root, child}, Entity{}, 0};
         reparent.apply(edit.scene);
 
         CHECK_FALSE(edit.scene.getParent(child).valid());
@@ -474,7 +474,7 @@ TEST_CASE("a move of several to the root skips the entities that are already roo
     }
 
     SECTION("only roots change nothing") {
-        ReparentEntityCommand reparent{edit.session, {root, parent}, Entity{}, 0};
+        ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {root, parent}, Entity{}, 0};
         reparent.apply(edit.scene);
 
         CHECK(edit.scene.getParent(child) == parent);
@@ -494,12 +494,12 @@ TEST_CASE("a move into any moved subtree is refused and moves none of them", "[e
     const EditorSnapshot before = edit.snapshot();
 
     SECTION("under a child of the second moved entity") {
-        ReparentEntityCommand reparent{edit.session, {first, second}, inside, 0};
+        ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {first, second}, inside, 0};
         reparent.apply(edit.scene);
     }
 
     SECTION("under one of the moved entities") {
-        ReparentEntityCommand reparent{edit.session, {first, second}, second, 0};
+        ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {first, second}, second, 0};
         reparent.apply(edit.scene);
     }
 
@@ -516,7 +516,7 @@ TEST_CASE("rename changes only that entity's name and raises the edit revision",
     const Entity other = edit.createNamed("Old");
     const EditorSnapshot before = edit.snapshot();
 
-    RenameEntityCommand rename{edit.session, {renamed}, "New"};
+    RenameEntityCommand rename{edit.session, edit.getRegistry(), {renamed}, "New"};
     rename.apply(edit.scene);
 
     const EditorSnapshot after = edit.snapshot();
@@ -529,7 +529,7 @@ TEST_CASE("rename records the name it replaces", "[editor][edit][commands]") {
     EditTestScene edit;
     const Entity entity = edit.createNamed("Old");
 
-    RenameEntityCommand rename{edit.session, {entity}, "New"};
+    RenameEntityCommand rename{edit.session, edit.getRegistry(), {entity}, "New"};
     rename.apply(edit.scene);
 
     REQUIRE(edit.session.getRecords().size() == 1);
@@ -544,7 +544,7 @@ TEST_CASE("rename of an entity that is not alive records nothing", "[editor][edi
     const Entity dead = edit.createNamed("Dead");
     REQUIRE(edit.scene.destroyEntity(dead));
 
-    RenameEntityCommand rename{edit.session, {dead}, "New"};
+    RenameEntityCommand rename{edit.session, edit.getRegistry(), {dead}, "New"};
     rename.apply(edit.scene);
 
     CHECK(edit.session.getRecords().empty());
@@ -556,7 +556,7 @@ TEST_CASE("rename accepts an empty name and a name another entity already has", 
     const Entity second = edit.createNamed("Second");
 
     SECTION("an empty name") {
-        RenameEntityCommand rename{edit.session, {second}, ""};
+        RenameEntityCommand rename{edit.session, edit.getRegistry(), {second}, ""};
         rename.apply(edit.scene);
 
         const EditorSnapshot after = edit.snapshot();
@@ -564,7 +564,7 @@ TEST_CASE("rename accepts an empty name and a name another entity already has", 
     }
 
     SECTION("a repeated name") {
-        RenameEntityCommand rename{edit.session, {second}, "Taken"};
+        RenameEntityCommand rename{edit.session, edit.getRegistry(), {second}, "Taken"};
         rename.apply(edit.scene);
 
         const EditorSnapshot after = edit.snapshot();
@@ -578,7 +578,7 @@ TEST_CASE("rename to the current name keeps the edit revision and records nothin
     const Entity entity = edit.createNamed("Same");
     const EditorSnapshot before = edit.snapshot();
 
-    RenameEntityCommand rename{edit.session, {entity}, "Same"};
+    RenameEntityCommand rename{edit.session, edit.getRegistry(), {entity}, "Same"};
     rename.apply(edit.scene);
 
     CHECK(edit.snapshot().editRevision == before.editRevision);
@@ -593,12 +593,12 @@ TEST_CASE("rename of an entity that is not alive changes nothing", "[editor][edi
     const EditorSnapshot before = edit.snapshot();
 
     SECTION("a destroyed entity") {
-        RenameEntityCommand rename{edit.session, {dead}, "New"};
+        RenameEntityCommand rename{edit.session, edit.getRegistry(), {dead}, "New"};
         rename.apply(edit.scene);
     }
 
     SECTION("the empty entity") {
-        RenameEntityCommand rename{edit.session, {Entity{}}, "New"};
+        RenameEntityCommand rename{edit.session, edit.getRegistry(), {Entity{}}, "New"};
         rename.apply(edit.scene);
     }
 
@@ -616,7 +616,7 @@ TEST_CASE("a rename of several gives each the name and records every name it rep
     const Entity untouched = edit.createNamed("Untouched");
     const EditorSnapshot before = edit.snapshot();
 
-    RenameEntityCommand rename{edit.session, {first, kept, third}, "Kept"};
+    RenameEntityCommand rename{edit.session, edit.getRegistry(), {first, kept, third}, "Kept"};
     rename.apply(edit.scene);
 
     const EditorSnapshot after = edit.snapshot();
@@ -644,7 +644,7 @@ TEST_CASE("a rename of several skips a dead entity and renames the rest", "[edit
     const Entity dead = edit.createNamed("Dead");
     REQUIRE(edit.scene.destroyEntity(dead));
 
-    RenameEntityCommand rename{edit.session, {dead, alive}, "New"};
+    RenameEntityCommand rename{edit.session, edit.getRegistry(), {dead, alive}, "New"};
     rename.apply(edit.scene);
 
     const EditorSnapshot after = edit.snapshot();

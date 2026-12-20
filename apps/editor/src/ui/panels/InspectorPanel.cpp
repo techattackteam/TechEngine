@@ -149,7 +149,13 @@ namespace TechEngine {
         }
 
         const std::string& name = snapshot.hierarchy[row].name;
+        // TODO(S14-T17): when any selected row is orderedByParent, draw the name read-only and send no rename.
         // The selection can change while a name is being typed, so the rename goes to the entities the edit started on.
+        if (snapshot.hierarchy[row].orderedByParent) {
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            ImGui::InputText("##EntityName", const_cast<std::string&>(name).data(), ImGuiInputTextFlags_ReadOnly);
+            return;
+        }
         if (!m_nameField.isEditing()) {
             m_nameEntities = snapshot.selection;
         }

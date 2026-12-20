@@ -61,6 +61,7 @@ namespace TechEngine {
         value.verticalFieldOfView = m_pose.verticalFieldOfView;
         value.exposure = m_pose.exposure;
         scene.addComponent<CameraPathKey>(key, value);
+        CameraPath::orderKeys(scene, m_path);
         m_session->recordSceneChange();
     }
 
@@ -166,6 +167,7 @@ namespace TechEngine {
             changed = true;
         }
         if (changed) {
+            CameraPath::orderKeys(scene, m_path);
             m_session->recordSceneChange();
         }
     }
