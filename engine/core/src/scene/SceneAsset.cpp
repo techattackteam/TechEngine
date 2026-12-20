@@ -284,6 +284,20 @@ namespace TechEngine {
             return phaseError;
         }
 
+        for (const ResourceId& reference: references) {
+            const auto it = slots.find(reference);
+            TE_CHECK(it != slots.end(), "Reference {0:#018x} was collected but never added to the scene", reference.value());
+            const ResourceSlotId slot = it->second;
+            ResourceState state = ResourceState::Pending;
+            const bool found = cache.getState(slot, state);
+            TE_CHECK(found, "Reference {0:#018x} was freed while the scene held it", reference.value());
+            if (state == ResourceState::Failed) {
+                std::error_code error;
+                cache.getError(slot, error);
+                return error;
+            }
+        }
+
         SceneAssetHandleFiller filler{slots};
         visitReferences(scene, filler);
         return {};
