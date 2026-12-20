@@ -36,6 +36,9 @@ namespace TechEngine {
         std::size_t (*countFlagged)(const Scene& scene) = nullptr;
         // The flag's index in a visitFields or editFields walk, read only when setFlagOnly is set.
         std::uint32_t flagField = 0;
+        // Set for a component whose entities their parent orders and names, such as a camera path's keys. The editor
+        // then refuses to rename or move such an entity, and calls this after any edit that may change the order.
+        void (*orderUnderParent)(Scene& scene, Entity parent) = nullptr;
     };
 
     class ComponentRegistry {
@@ -86,6 +89,13 @@ namespace TechEngine {
             return id;
         }
 
+        template<ComponentValue T>
+        ComponentTypeId registerComponent(const std::string_view tag, void (*orderUnderParent)(Scene& scene, Entity parent)) {
+            const ComponentTypeId id = registerComponent<T>(tag);
+            setOrderUnderParent(id, orderUnderParent);
+            return id;
+        }
+
         // A record pointer, and the span from records(), dangle after the next registration, which can
         // reallocate the records. Once the registry is frozen they never move.
         const ComponentTypeRecord* find(ComponentTypeId id) const;
@@ -95,6 +105,9 @@ namespace TechEngine {
         ComponentDenseId getDenseId(ComponentTypeId id) const;
 
         std::span<const ComponentTypeRecord> records() const;
+
+        // The record of the component that has entity ordered and named by its parent, or null when it carries none.
+        const ComponentTypeRecord* findOrderedByParent(const Scene& scene, Entity entity) const;
 
         void freeze();
 
@@ -114,6 +127,8 @@ namespace TechEngine {
             void (*editFields)(FieldVisitor&, void*));
 
         void setFlag(ComponentTypeId id, bool (*setFlagOnly)(Scene&, Entity, bool&, std::vector<Entity>&), std::size_t (*countFlagged)(const Scene&), std::uint32_t flagField);
+
+        void setOrderUnderParent(ComponentTypeId id, void (*orderUnderParent)(Scene&, Entity));
 
         // The index of the bool at flag in a visitFields walk of instance, one per visit call, which is the index an
         // editor's field edit names. Checks that the walk reaches flag.

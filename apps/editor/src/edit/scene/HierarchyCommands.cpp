@@ -1,5 +1,6 @@
 #include <TechEngine/base/diagnostics/Log.hpp>
 #include <TechEngine/core/components/Name.hpp>
+#include <TechEngine/core/scene/ComponentRegistry.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 
 #include <edit/scene/HierarchyCommands.hpp>
@@ -9,6 +10,11 @@
 #include <utility>
 
 namespace TechEngine {
+    struct OrderedParent {
+        void (*order)(Scene& scene, Entity parent) = nullptr;
+        Entity parent;
+    };
+
     CreateEntityCommand::CreateEntityCommand(EditSession& session, const Entity parent) : m_session(&session), m_parent(parent) {
     }
 
@@ -27,11 +33,12 @@ namespace TechEngine {
         m_session->recordSceneChange();
     }
 
-    DestroyEntityCommand::DestroyEntityCommand(EditSession& session, std::vector<Entity> entities) : m_session(&session), m_entities(std::move(entities)) {
+    DestroyEntityCommand::DestroyEntityCommand(EditSession& session, const ComponentRegistry& registry, std::vector<Entity> entities) : m_session(&session), m_registry(&registry), m_entities(std::move(entities)) {
     }
 
     void DestroyEntityCommand::apply(Scene& scene) {
         bool anyDestroyed = false;
+        std::vector<OrderedParent> orderedParents;
         for (const Entity entity: m_entities) {
             if (!entity.valid()) {
                 TE_LOGGER_WARN("DestroyEntityCommand applied with an invalid entity");
@@ -43,22 +50,32 @@ namespace TechEngine {
                 continue;
             }
 
+            // Read before the destroy, which takes the entity's components and its parent with it.
+            const ComponentTypeRecord* ordered = m_registry->findOrderedByParent(scene, entity);
+            const Entity parent = scene.getParent(entity);
             const bool destroyed = scene.destroyEntity(entity);
             if (!destroyed) {
                 TE_LOGGER_WARN("DestroyEntityCommand failed to destroy entity {0}", entity);
                 continue;
             }
             anyDestroyed = true;
+            if (ordered != nullptr) {
+                orderedParents.push_back(OrderedParent{ordered->orderUnderParent, parent});
+            }
         }
 
         if (!anyDestroyed) {
             return;
         }
+        for (const OrderedParent& ordered: orderedParents) {
+            ordered.order(scene, ordered.parent);
+        }
         m_session->removeDeadFromSelection(scene);
         m_session->recordSceneChange();
     }
 
-    ReparentEntityCommand::ReparentEntityCommand(EditSession& session, std::vector<Entity> children, const Entity parent, const std::size_t position) : m_session(&session), m_children(std::move(children)), m_parent(parent), m_position(position) {
+    ReparentEntityCommand::ReparentEntityCommand(EditSession& session, const ComponentRegistry& registry, std::vector<Entity> children, const Entity parent, const std::size_t position)
+        : m_session(&session), m_registry(&registry), m_children(std::move(children)), m_parent(parent), m_position(position) {
     }
 
     void ReparentEntityCommand::apply(Scene& scene) {
@@ -69,6 +86,10 @@ namespace TechEngine {
             }
             if (!scene.contains(child)) {
                 TE_LOGGER_WARN("ReparentEntityCommand applied with a dead child");
+                return;
+            }
+            if (m_registry->findOrderedByParent(scene, child) != nullptr) {
+                TE_LOGGER_WARN("ReparentEntityCommand refused to move entity {0} that is ordered by its parent", child);
                 return;
             }
         }
@@ -162,7 +183,7 @@ namespace TechEngine {
         return position;
     }
 
-    RenameEntityCommand::RenameEntityCommand(EditSession& session, std::vector<Entity> entities, std::string name) : m_session(&session), m_entities(std::move(entities)), m_name(std::move(name)) {
+    RenameEntityCommand::RenameEntityCommand(EditSession& session, const ComponentRegistry& registry, std::vector<Entity> entities, std::string name) : m_session(&session), m_registry(&registry), m_entities(std::move(entities)), m_name(std::move(name)) {
     }
 
     void RenameEntityCommand::apply(Scene& scene) {
@@ -174,6 +195,10 @@ namespace TechEngine {
             }
             if (!scene.contains(entity)) {
                 TE_LOGGER_WARN("RenameEntityCommand applied with a dead entity");
+                continue;
+            }
+            if (m_registry->findOrderedByParent(scene, entity) != nullptr) {
+                TE_LOGGER_WARN("RenameEntityCommand refused to rename entity {0} that is ordered by its parent", entity);
                 continue;
             }
 

@@ -36,6 +36,17 @@ namespace TechEngine {
         return false;
     }
 
+    bool EditorSnapshot::selectsOrderedByParent() const {
+        for (const Entity entity: selection) {
+            std::size_t row = 0;
+            const bool found = findRow(entity, row);
+            if (found && hierarchy[row].orderedByParent) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     bool EditorSnapshot::isInSubtree(const Entity entity, const Entity root) const {
         if (!root.valid()) {
             return false;
@@ -131,6 +142,10 @@ namespace TechEngine {
             return false;
         }
 
+        if (hierarchy[draggedRow].orderedByParent) {
+            return false;
+        }
+
         const Entity currentParent = getParentOfRow(draggedRow);
         if (currentParent != parent) {
             position = gap;
@@ -160,6 +175,11 @@ namespace TechEngine {
             if (isInSubtree(parent, entity)) {
                 return false;
             }
+
+            if (hierarchy[row].orderedByParent) {
+                return false;
+            }
+
             if (hierarchy[row].depth > 0) {
                 anyChild = true;
             }

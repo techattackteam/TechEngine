@@ -9,6 +9,7 @@
 #include <vector>
 
 namespace TechEngine {
+    class ComponentRegistry;
     class EditSession;
 
     class CreateEntityCommand final : public Command {
@@ -25,10 +26,11 @@ namespace TechEngine {
     class DestroyEntityCommand final : public Command {
     private:
         EditSession* m_session = nullptr;
+        const ComponentRegistry* m_registry = nullptr;
         std::vector<Entity> m_entities;
 
     public:
-        DestroyEntityCommand(EditSession& session, std::vector<Entity> entities);
+        DestroyEntityCommand(EditSession& session, const ComponentRegistry& registry, std::vector<Entity> entities);
 
         void apply(Scene& scene) override;
     };
@@ -36,12 +38,14 @@ namespace TechEngine {
     class ReparentEntityCommand final : public Command {
     private:
         EditSession* m_session = nullptr;
+        const ComponentRegistry* m_registry = nullptr;
         std::vector<Entity> m_children;
         Entity m_parent;
         std::size_t m_position = 0;
 
     public:
-        ReparentEntityCommand(EditSession& session, std::vector<Entity> children, Entity parent, std::size_t position);
+        // Refused whole when any child is one its parent orders, such as a camera path key.
+        ReparentEntityCommand(EditSession& session, const ComponentRegistry& registry, std::vector<Entity> children, Entity parent, std::size_t position);
 
         void apply(Scene& scene) override;
 
@@ -58,11 +62,13 @@ namespace TechEngine {
     class RenameEntityCommand final : public Command {
     private:
         EditSession* m_session = nullptr;
+        const ComponentRegistry* m_registry = nullptr;
         std::vector<Entity> m_entities;
         std::string m_name;
 
     public:
-        RenameEntityCommand(EditSession& session, std::vector<Entity> entities, std::string name);
+        // An entity its parent names, such as a camera path key, keeps its name; the rest are renamed.
+        RenameEntityCommand(EditSession& session, const ComponentRegistry& registry, std::vector<Entity> entities, std::string name);
 
         void apply(Scene& scene) override;
     };

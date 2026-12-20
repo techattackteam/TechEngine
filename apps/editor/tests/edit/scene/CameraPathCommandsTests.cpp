@@ -1,3 +1,4 @@
+#include <TechEngine/base/diagnostics/Log.hpp>
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/client/render/FrameExtraction.hpp>
 #include <TechEngine/core/cinematics/CameraPathEvaluator.hpp>
@@ -13,6 +14,7 @@
 
 #include <edit/fields/FieldValue.hpp>
 #include <edit/scene/CameraPathCommands.hpp>
+#include <edit/scene/HierarchyCommands.hpp>
 #include <edit/scene/InspectorCommands.hpp>
 #include <edit/session/EditRecord.hpp>
 #include <edit/session/EditSession.hpp>
@@ -35,6 +37,7 @@
 
 using Catch::Approx;
 using TechEngine::AddCameraPathKeyCommand;
+using TechEngine::AddComponentCommand;
 using TechEngine::CameraPath;
 using TechEngine::CameraPathEvaluator;
 using TechEngine::CameraPathInterpolation;
@@ -43,6 +46,7 @@ using TechEngine::CameraPathPreview;
 using TechEngine::CameraPathSample;
 using TechEngine::CameraPathTiming;
 using TechEngine::ComponentRegistry;
+using TechEngine::DestroyEntityCommand;
 using TechEngine::DistributeCameraPathTimesCommand;
 using TechEngine::EditorSnapshot;
 using TechEngine::EditRecord;
@@ -52,6 +56,9 @@ using TechEngine::FieldEditRecord;
 using TechEngine::FieldValue;
 using TechEngine::Mat4;
 using TechEngine::Quat;
+using TechEngine::RemoveComponentCommand;
+using TechEngine::RenameEntityCommand;
+using TechEngine::ReparentEntityCommand;
 using TechEngine::Scene;
 using TechEngine::SetCameraPathPreviewCommand;
 using TechEngine::SetFieldCommand;
@@ -61,6 +68,7 @@ using TechEngine::UpdateCameraPathKeyCommand;
 using TechEngine::Vec3;
 using TechEngineTests::EditTestScene;
 using TechEngineTests::findRecord;
+using TechEngineTests::rowFor;
 
 static constexpr float MARGIN = 1e-4f;
 // Positions in CameraPath's and CameraPathKey's visit.
@@ -72,7 +80,7 @@ static constexpr std::uint32_t KEY_LOOK_AT_TARGET_FIELD = 5;
 static ComponentRegistry& registerCameraPathEditComponents(ComponentRegistry& registry) {
     TechEngineTests::registerEditComponents(registry);
     registry.registerComponent<CameraPath, &CameraPath::active>(CameraPath::tag);
-    registry.registerComponent<CameraPathKey>(CameraPathKey::tag);
+    registry.registerComponent<CameraPathKey>(CameraPathKey::tag, &CameraPath::orderKeys);
     return registry;
 }
 
@@ -106,6 +114,18 @@ struct CameraPathEditScene {
 
     float timeOf(const Entity key) const {
         return scene.getComponent<CameraPathKey>(key).time;
+    }
+
+    std::string nameOf(const Entity entity) const {
+        return scene.getComponent<TechEngine::Name>(entity).value;
+    }
+
+    std::vector<std::string> namesOf(const std::vector<Entity>& entities) const {
+        std::vector<std::string> names;
+        for (const Entity entity: entities) {
+            names.push_back(nameOf(entity));
+        }
+        return names;
     }
 
     std::uint64_t editRevision() const {
@@ -258,7 +278,7 @@ TEST_CASE("a snapshot of a registry without CameraPath lists no camera paths", "
     CHECK(edit.snapshot().cameraPaths.empty());
 }
 
-TEST_CASE("add key makes the path's last child, at the pose's world position and rotation with its lens", "[editor][edit][commands][path]") {
+TEST_CASE("add key after the last key makes the path's last child and numbers the keys, at the pose's world position and rotation with its lens", "[editor][edit][commands][path]") {
     CameraPathEditScene edit;
     const Entity path = edit.addPath({Vec3(10.0f, 0.0f, 0.0f), glm::angleAxis(glm::radians(90.0f), Vec3(0.0f, 1.0f, 0.0f)), Vec3(1.0f)});
     const Entity existing = edit.addKey(path, 1.0f, Vec3(0.0f));
@@ -282,6 +302,7 @@ TEST_CASE("add key makes the path's last child, at the pose's world position and
     checkNear(world.position, Vec3(3.0f, 4.0f, 5.0f));
     checkSameRotation(world.rotation, rotation);
     checkNear(world.scale, Vec3(1.0f));
+    CHECK(edit.namesOf({existing, added}) == std::vector<std::string>{"Key #1", "Key #2"});
     CHECK(edit.editRevision() > before);
 }
 
@@ -601,4 +622,244 @@ TEST_CASE("the entity picker sets a path's camera and a key's look-at target, an
 
     edit.setField(key, TechEngine::componentTypeId<CameraPathKey>(), KEY_LOOK_AT_TARGET_FIELD, FieldValue{Entity{}});
     CHECK_FALSE(edit.scene.getComponent<CameraPathKey>(key).lookAtTarget.valid());
+}
+
+TEST_CASE("add key and capture before the first key make the new key the first child and number every key again", "[editor][edit][commands][path][order]") {
+    CameraPathEditScene edit;
+    const Entity path = edit.addPath();
+    const Entity first = edit.addKey(path, 1.0f, Vec3(0.0f));
+    const Entity second = edit.addKey(path, 2.0f, Vec3(1.0f, 0.0f, 0.0f));
+    const CameraPathSample pose = makePose(Vec3(5.0f), Quat(1.0f, 0.0f, 0.0f, 0.0f), 60.0f, 0.0f);
+
+    AddCameraPathKeyCommand{edit.session, path, 0.5f, pose}.apply(edit.scene);
+    AddCameraPathKeyCommand{edit.session, path, 1.5f, pose}.apply(edit.scene);
+
+    const std::vector<Entity> children = edit.scene.getChildren(path);
+    REQUIRE(children.size() == 4);
+    CHECK(children[1] == first);
+    CHECK(children[3] == second);
+    CHECK(edit.timeOf(children[0]) == 0.5f);
+    CHECK(edit.timeOf(children[2]) == 1.5f);
+    CHECK(edit.namesOf(children) == std::vector<std::string>{"Key #1", "Key #2", "Key #3", "Key #4"});
+}
+
+TEST_CASE("a time edit that passes another key swaps their sibling order and their numbers", "[editor][edit][commands][path][order]") {
+    CameraPathEditScene edit;
+    const Entity path = edit.addPath();
+    AddCameraPathKeyCommand{edit.session, path, 1.0f, makePose(Vec3(0.0f), Quat(1.0f, 0.0f, 0.0f, 0.0f), 60.0f, 0.0f)}.apply(edit.scene);
+    AddCameraPathKeyCommand{edit.session, path, 2.0f, makePose(Vec3(1.0f), Quat(1.0f, 0.0f, 0.0f, 0.0f), 60.0f, 0.0f)}.apply(edit.scene);
+    const std::vector<Entity> before = edit.scene.getChildren(path);
+    REQUIRE(before.size() == 2);
+    const Entity first = before[0];
+    const Entity second = before[1];
+    REQUIRE(edit.namesOf({first, second}) == std::vector<std::string>{"Key #1", "Key #2"});
+
+    edit.setField(first, TechEngine::componentTypeId<CameraPathKey>(), KEY_TIME_FIELD, FieldValue{3.0f});
+
+    CHECK(edit.scene.getChildren(path) == std::vector<Entity>{second, first});
+    CHECK(edit.namesOf({second, first}) == std::vector<std::string>{"Key #1", "Key #2"});
+    const FieldEditRecord* record = findRecord<FieldEditRecord>(edit.session.getRecords(), first);
+    REQUIRE(record != nullptr);
+    CHECK(record->oldValue == FieldValue{1.0f});
+}
+
+TEST_CASE("a time edit that stays between its neighbours keeps the order and the numbers", "[editor][edit][commands][path][order]") {
+    CameraPathEditScene edit;
+    const Entity path = edit.addPath();
+    const Entity first = edit.addKey(path, 1.0f, Vec3(0.0f));
+    const Entity second = edit.addKey(path, 2.0f, Vec3(1.0f, 0.0f, 0.0f));
+    const Entity third = edit.addKey(path, 3.0f, Vec3(2.0f, 0.0f, 0.0f));
+    TechEngine::CameraPath::orderKeys(edit.scene, path);
+
+    edit.setField(second, TechEngine::componentTypeId<CameraPathKey>(), KEY_TIME_FIELD, FieldValue{2.5f});
+
+    CHECK(edit.scene.getChildren(path) == std::vector<Entity>{first, second, third});
+    CHECK(edit.namesOf({first, second, third}) == std::vector<std::string>{"Key #1", "Key #2", "Key #3"});
+}
+
+TEST_CASE("one time edit on keys of two paths orders each path", "[editor][edit][commands][path][order]") {
+    CameraPathEditScene edit;
+    const Entity left = edit.addPath();
+    const Entity leftFirst = edit.addKey(left, 1.0f, Vec3(0.0f));
+    const Entity leftSecond = edit.addKey(left, 2.0f, Vec3(1.0f, 0.0f, 0.0f));
+    const Entity right = edit.addPath();
+    const Entity rightFirst = edit.addKey(right, 1.0f, Vec3(0.0f));
+    const Entity rightSecond = edit.addKey(right, 2.0f, Vec3(1.0f, 0.0f, 0.0f));
+
+    SetFieldCommand{edit.session, edit.registry, {leftFirst, rightFirst}, TechEngine::componentTypeId<CameraPathKey>(), KEY_TIME_FIELD, FieldValue{5.0f}}.apply(edit.scene);
+
+    CHECK(edit.scene.getChildren(left) == std::vector<Entity>{leftSecond, leftFirst});
+    CHECK(edit.scene.getChildren(right) == std::vector<Entity>{rightSecond, rightFirst});
+    CHECK(edit.namesOf({leftSecond, leftFirst, rightSecond, rightFirst}) == std::vector<std::string>{"Key #1", "Key #2", "Key #1", "Key #2"});
+}
+
+TEST_CASE("a time edit on a key outside any camera path moves and renames nothing", "[editor][edit][commands][path][order]") {
+    CameraPathEditScene edit;
+    const Entity holder = edit.scene.createEntity();
+    const Entity late = edit.scene.createEntity();
+    REQUIRE(edit.scene.setParent(late, holder, 0));
+    edit.scene.addComponent<CameraPathKey>(late);
+    const Entity lone = edit.scene.createEntity();
+    edit.scene.addComponent<CameraPathKey>(lone);
+    const Entity early = edit.scene.createEntity();
+    REQUIRE(edit.scene.setParent(early, holder, 1));
+    edit.scene.addComponent<CameraPathKey>(early);
+    const std::uint64_t before = edit.editRevision();
+
+    SetFieldCommand{edit.session, edit.registry, {late, lone}, TechEngine::componentTypeId<CameraPathKey>(), KEY_TIME_FIELD, FieldValue{4.0f}}.apply(edit.scene);
+
+    CHECK(edit.timeOf(late) == 4.0f);
+    CHECK(edit.timeOf(lone) == 4.0f);
+    CHECK(edit.scene.getChildren(holder) == std::vector<Entity>{late, early});
+    CHECK(edit.namesOf({late, lone, early}) == std::vector<std::string>{"Entity", "Entity", "Entity"});
+    CHECK(edit.editRevision() > before);
+}
+
+TEST_CASE("distribute leaves the keys in time order among the path's children, numbered", "[editor][edit][commands][path][order]") {
+    CameraPathEditScene edit;
+    const Entity path = edit.addPath();
+    const Entity third = edit.addKey(path, 7.0f, Vec3(3.0f, 0.0f, 0.0f));
+    const Entity first = edit.addKey(path, 0.0f, Vec3(0.0f));
+    const Entity second = edit.addKey(path, 5.0f, Vec3(1.0f, 0.0f, 0.0f));
+
+    DistributeCameraPathTimesCommand{edit.session, path, CameraPathTiming::TotalDuration, 3.0f}.apply(edit.scene);
+
+    CHECK(edit.scene.getChildren(path) == std::vector<Entity>{first, second, third});
+    CHECK(edit.namesOf({first, second, third}) == std::vector<std::string>{"Key #1", "Key #2", "Key #3"});
+}
+
+TEST_CASE("rename refuses a camera path key, says so, and renames the rest of the selection", "[editor][edit][commands][path][order]") {
+    CameraPathEditScene edit;
+    const Entity path = edit.addPath();
+    AddCameraPathKeyCommand{edit.session, path, 1.0f, makePose(Vec3(0.0f), Quat(1.0f, 0.0f, 0.0f, 0.0f), 60.0f, 0.0f)}.apply(edit.scene);
+    const Entity key = edit.scene.getChildren(path)[0];
+    const std::size_t recordsBefore = edit.session.getRecords().size();
+    const TechEngineTests::LogCaptureGuard logs{TechEngine::Level::Warn};
+
+    RenameEntityCommand{edit.session, edit.registry, {key, path}, "Fly-through"}.apply(edit.scene);
+
+    CHECK(edit.nameOf(key) == "Key #1");
+    CHECK(edit.nameOf(path) == "Fly-through");
+    CHECK(findRecord<TechEngine::RenameRecord>(edit.session.getRecords(), key) == nullptr);
+    CHECK(edit.session.getRecords().size() == recordsBefore + 1);
+    CHECK(logs.getMessages().size() == 1);
+}
+
+TEST_CASE("reparent refuses, whole, a move that holds a camera path key, and says so", "[editor][edit][commands][path][order]") {
+    CameraPathEditScene edit;
+    const Entity path = edit.addPath();
+    const Entity first = edit.addKey(path, 1.0f, Vec3(0.0f));
+    const Entity second = edit.addKey(path, 2.0f, Vec3(1.0f, 0.0f, 0.0f));
+    const Entity other = edit.addPath();
+    const Entity plain = edit.scene.createEntity();
+    const EditorSnapshot before = edit.snapshot();
+    const TechEngineTests::LogCaptureGuard logs{TechEngine::Level::Warn};
+
+    SECTION("a reorder inside its path") {
+        ReparentEntityCommand{edit.session, edit.registry, {second}, path, 0}.apply(edit.scene);
+    }
+
+    SECTION("a move to another path") {
+        ReparentEntityCommand{edit.session, edit.registry, {first}, other, 0}.apply(edit.scene);
+    }
+
+    SECTION("a move to the root") {
+        ReparentEntityCommand{edit.session, edit.registry, {first}, Entity{}, 0}.apply(edit.scene);
+    }
+
+    SECTION("a move of a plain entity together with a key") {
+        ReparentEntityCommand{edit.session, edit.registry, {plain, first}, other, 0}.apply(edit.scene);
+    }
+
+    CHECK(edit.scene.getChildren(path) == std::vector<Entity>{first, second});
+    CHECK(edit.scene.getChildren(other).empty());
+    CHECK_FALSE(edit.scene.getParent(plain).valid());
+    CHECK(edit.snapshot().editRevision == before.editRevision);
+    CHECK_FALSE(logs.getMessages().empty());
+}
+
+TEST_CASE("reparent still moves a plain entity into a camera path, between its keys", "[editor][edit][commands][path][order]") {
+    CameraPathEditScene edit;
+    const Entity path = edit.addPath();
+    const Entity first = edit.addKey(path, 1.0f, Vec3(0.0f));
+    const Entity second = edit.addKey(path, 2.0f, Vec3(1.0f, 0.0f, 0.0f));
+    const Entity plain = edit.scene.createEntity();
+
+    ReparentEntityCommand{edit.session, edit.registry, {plain}, path, 1}.apply(edit.scene);
+
+    CHECK(edit.scene.getChildren(path) == std::vector<Entity>{first, plain, second});
+}
+
+TEST_CASE("deleting a key numbers the keys left again", "[editor][edit][commands][path][order]") {
+    CameraPathEditScene edit;
+    const Entity path = edit.addPath();
+    const Entity first = edit.addKey(path, 1.0f, Vec3(0.0f));
+    const Entity second = edit.addKey(path, 2.0f, Vec3(1.0f, 0.0f, 0.0f));
+    const Entity third = edit.addKey(path, 3.0f, Vec3(2.0f, 0.0f, 0.0f));
+    TechEngine::CameraPath::orderKeys(edit.scene, path);
+
+    DestroyEntityCommand{edit.session, edit.registry, {second}}.apply(edit.scene);
+
+    CHECK(edit.scene.getChildren(path) == std::vector<Entity>{first, third});
+    CHECK(edit.namesOf({first, third}) == std::vector<std::string>{"Key #1", "Key #2"});
+}
+
+TEST_CASE("deleting a path together with one of its keys leaves nothing behind", "[editor][edit][commands][path][order]") {
+    CameraPathEditScene edit;
+    const Entity path = edit.addPath();
+    const Entity key = edit.addKey(path, 1.0f, Vec3(0.0f));
+
+    SECTION("the key first") {
+        DestroyEntityCommand{edit.session, edit.registry, {key, path}}.apply(edit.scene);
+    }
+
+    SECTION("the path first") {
+        DestroyEntityCommand{edit.session, edit.registry, {path, key}}.apply(edit.scene);
+    }
+
+    CHECK_FALSE(edit.scene.contains(path));
+    CHECK_FALSE(edit.scene.contains(key));
+    CHECK(edit.scene.getRoots().empty());
+}
+
+TEST_CASE("adding a CameraPathKey to a child of a path numbers it in time order", "[editor][edit][commands][path][order]") {
+    CameraPathEditScene edit;
+    const Entity path = edit.addPath();
+    const Entity key = edit.addKey(path, 1.0f, Vec3(0.0f));
+    const Entity child = edit.scene.createEntity();
+    REQUIRE(edit.scene.setParent(child, path, 1));
+
+    AddComponentCommand{edit.session, edit.registry, {child}, TechEngine::componentTypeId<CameraPathKey>()}.apply(edit.scene);
+
+    CHECK(edit.timeOf(child) == 0.0f);
+    CHECK(edit.scene.getChildren(path) == std::vector<Entity>{child, key});
+    CHECK(edit.namesOf({child, key}) == std::vector<std::string>{"Key #1", "Key #2"});
+}
+
+TEST_CASE("removing a key's CameraPathKey numbers the keys left again, and the entity keeps its last name", "[editor][edit][commands][path][order]") {
+    CameraPathEditScene edit;
+    const Entity path = edit.addPath();
+    const Entity first = edit.addKey(path, 1.0f, Vec3(0.0f));
+    const Entity second = edit.addKey(path, 2.0f, Vec3(1.0f, 0.0f, 0.0f));
+    const Entity third = edit.addKey(path, 3.0f, Vec3(2.0f, 0.0f, 0.0f));
+    TechEngine::CameraPath::orderKeys(edit.scene, path);
+
+    RemoveComponentCommand{edit.session, edit.registry, {first}, TechEngine::componentTypeId<CameraPathKey>()}.apply(edit.scene);
+
+    CHECK(edit.scene.getChildren(path) == std::vector<Entity>{first, second, third});
+    CHECK(edit.namesOf({first, second, third}) == std::vector<std::string>{"Key #1", "Key #1", "Key #2"});
+}
+
+TEST_CASE("a key's hierarchy row is ordered by its parent, and its path's and a plain entity's are not", "[editor][edit][snapshot][path][order]") {
+    CameraPathEditScene edit;
+    const Entity path = edit.addPath();
+    const Entity key = edit.addKey(path, 1.0f, Vec3(0.0f));
+    const Entity plain = edit.scene.createEntity();
+    REQUIRE(edit.scene.setParent(plain, path, 0));
+
+    const EditorSnapshot snapshot = edit.snapshot();
+
+    CHECK(rowFor(snapshot, key).orderedByParent);
+    CHECK_FALSE(rowFor(snapshot, path).orderedByParent);
+    CHECK_FALSE(rowFor(snapshot, plain).orderedByParent);
 }

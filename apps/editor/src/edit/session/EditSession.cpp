@@ -127,6 +127,7 @@ namespace TechEngine {
             row.entity = entity;
             row.depth = depth;
             row.name = scene.getComponent<Name>(entity).value;
+            row.orderedByParent = registry.findOrderedByParent(scene, entity) != nullptr;
 
             const std::vector<Entity> children = scene.getChildren(entity);
             row.childCount = children.size();

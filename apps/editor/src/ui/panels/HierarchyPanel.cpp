@@ -436,7 +436,10 @@ namespace TechEngine {
             if (ImGui::MenuItem("Create Child")) {
                 createChild(m_menuTarget);
             }
-            if (ImGui::MenuItem("Rename", ImGui::GetKeyChordName(RENAME_CHORD))) {
+            std::size_t targetRow = 0;
+            const bool listed = snapshot.findRow(m_menuTarget, targetRow);
+            const bool renamable = listed && !snapshot.hierarchy[targetRow].orderedByParent;
+            if (ImGui::MenuItem("Rename", ImGui::GetKeyChordName(RENAME_CHORD), false, renamable)) {
                 beginRename(snapshot, m_menuTarget);
             }
             if (ImGui::MenuItem("Delete", ImGui::GetKeyChordName(DELETE_CHORD))) {
@@ -452,6 +455,9 @@ namespace TechEngine {
         std::size_t rowIndex = 0;
         const bool found = snapshot.findRow(entity, rowIndex);
         if (!found) {
+            return;
+        }
+        if (snapshot.hierarchy[rowIndex].orderedByParent) {
             return;
         }
         m_renaming = entity;

@@ -28,6 +28,8 @@ namespace TechEngine {
         std::uint32_t depth = 0;
         std::string name;
         std::size_t childCount = 0;
+        // Its parent orders and names it, as a camera path does its keys, so the Hierarchy neither renames nor moves it.
+        bool orderedByParent = false;
     };
 
     struct FieldRow {
@@ -38,8 +40,10 @@ namespace TechEngine {
         std::string tooltip;
         FieldKind kind = FieldKind::Bool;
         FieldValue value;
-        // displayName and tooltip are always empty here: they point into the visit, so the collector copies them into
-        // label and tooltip.
+        // Empty unless the field names its values.
+        std::vector<std::string> options;
+        // displayName, tooltip and options are always empty here: they point into the visit, so the collector copies
+        // them into label, tooltip and options.
         FieldLabels labels;
         // Set only on an Asset row.
         StringId assetType;
@@ -116,6 +120,8 @@ namespace TechEngine {
         bool hasUnsavedEdits() const;
 
         bool hasMixedNames() const;
+
+        bool selectsOrderedByParent() const;
 
         bool isInSubtree(Entity entity, Entity root) const;
 

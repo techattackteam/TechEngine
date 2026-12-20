@@ -33,15 +33,15 @@ namespace TechEngine {
     }
 
     std::error_code EditorCommands::destroy(std::vector<Entity> entities) {
-        return submit(std::make_unique<DestroyEntityCommand>(*m_session, std::move(entities)));
+        return submit(std::make_unique<DestroyEntityCommand>(*m_session, *m_registry, std::move(entities)));
     }
 
     std::error_code EditorCommands::reparent(std::vector<Entity> children, const Entity parent, const std::size_t position) {
-        return submit(std::make_unique<ReparentEntityCommand>(*m_session, std::move(children), parent, position));
+        return submit(std::make_unique<ReparentEntityCommand>(*m_session, *m_registry, std::move(children), parent, position));
     }
 
     std::error_code EditorCommands::rename(std::vector<Entity> entities, std::string name) {
-        return submit(std::make_unique<RenameEntityCommand>(*m_session, std::move(entities), std::move(name)));
+        return submit(std::make_unique<RenameEntityCommand>(*m_session, *m_registry, std::move(entities), std::move(name)));
     }
 
     std::error_code EditorCommands::select(std::vector<Entity> selection, const Entity active, const std::uint64_t sequence) {

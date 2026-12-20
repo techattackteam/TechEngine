@@ -11,6 +11,7 @@
 #include <ui/panels/TimelinePanel.hpp>
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <array>
@@ -35,7 +36,7 @@ namespace TechEngine {
     static constexpr float RULER_HEIGHT = 22.0f;
     static constexpr float KEY_ROW_HEIGHT = 28.0f;
     static constexpr float MARKER_RADIUS = 6.0f;
-    static constexpr float LEFT_MARGIN_PIXELS = 2.0f * MARKER_RADIUS;
+    static constexpr float EDGE_MARGIN_PIXELS = 2.0f * MARKER_RADIUS;
     static constexpr float MIN_LABEL_SPACING = 60.0f;
     static constexpr float TICK_HEIGHT = 8.0f;
     static constexpr float PLAYHEAD_HANDLE_SIZE = 5.0f;
@@ -262,11 +263,13 @@ namespace TechEngine {
         if (held && ImGui::IsMouseDown(ImGuiMouseButton_Middle)) {
             m_viewStartTime -= io.MouseDelta.x / m_pixelsPerSecond;
         }
-        m_viewStartTime = std::max(m_viewStartTime, -LEFT_MARGIN_PIXELS / m_pixelsPerSecond);
+        m_viewStartTime = std::max(m_viewStartTime, -EDGE_MARGIN_PIXELS / m_pixelsPerSecond);
         if (held && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
             m_time = std::max(toTime(io.MousePos.x, origin), 0.0f);
             m_playback = TimelinePlayback::Paused;
         }
+        const ImVec2 scrollBarEnd(trackEnd.x, trackEnd.y + ImGui::GetStyle().ScrollbarSize);
+        drawScrollBar(path, ImVec2(origin.x, trackEnd.y), scrollBarEnd);
 
         ImDrawList& drawList = *ImGui::GetWindowDrawList();
         drawList.PushClipRect(origin, trackEnd, true);
@@ -284,8 +287,23 @@ namespace TechEngine {
         drawPlayhead(drawList, origin, RULER_HEIGHT + KEY_ROW_HEIGHT);
         drawList.PopClipRect();
         // ImGui asserts when the cursor is moved past the content with no item after it, hence the Dummy.
-        ImGui::SetCursorScreenPos(ImVec2(origin.x, trackEnd.y));
+        ImGui::SetCursorScreenPos(ImVec2(origin.x, scrollBarEnd.y));
         ImGui::Dummy(ImVec2(0.0f, 0.0f));
+    }
+
+    void TimelinePanel::drawScrollBar(const CameraPathRow& path, const ImVec2& min, const ImVec2& max) {
+        const float width = max.x - min.x;
+        const float margin = EDGE_MARGIN_PIXELS / m_pixelsPerSecond;
+        const float firstTime = -margin;
+        const float viewEndTime = m_viewStartTime + width / m_pixelsPerSecond;
+        // The view may sit past the path's end, after a pan or a scrub there; the bar must still reach it.
+        const float lastTime = std::max({path.evaluator.getEndTime() + margin, m_time + margin, viewEndTime});
+        const auto contentPixels = static_cast<ImS64>(std::ceil((lastTime - firstTime) * m_pixelsPerSecond));
+        auto scrollPixels = static_cast<ImS64>(std::round((m_viewStartTime - firstTime) * m_pixelsPerSecond));
+        const bool held = ImGui::ScrollbarEx(ImRect(min, max), ImGui::GetID("##scroll"), ImGuiAxis_X, &scrollPixels, static_cast<ImS64>(width), contentPixels, ImDrawFlags_RoundCornersNone);
+        if (held) {
+            m_viewStartTime = firstTime + static_cast<float>(scrollPixels) / m_pixelsPerSecond;
+        }
     }
 
     void TimelinePanel::drawRuler(ImDrawList& drawList, const ImVec2& origin, const float width) const {
@@ -503,14 +521,7 @@ namespace TechEngine {
     }
 
     const char* TimelinePanel::getInterpolationName(const CameraPathInterpolation interpolation) {
-        switch (interpolation) {
-            case CameraPathInterpolation::Smooth:
-                return "Smooth";
-            case CameraPathInterpolation::Linear:
-                return "Linear";
-            case CameraPathInterpolation::Step:
-                return "Step";
-        }
-        return "Unknown";
+        // The names are string literals, so data() ends in a null.
+        return CAMERA_PATH_INTERPOLATION_NAMES[static_cast<std::size_t>(interpolation)].data();
     }
 }

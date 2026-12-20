@@ -150,13 +150,16 @@ namespace TechEngine {
 
         const std::string& name = snapshot.hierarchy[row].name;
         // The selection can change while a name is being typed, so the rename goes to the entities the edit started on.
-        if (!m_nameField.isEditing()) {
+        const bool editing = m_nameField.isEditing();
+        if (!editing) {
             m_nameEntities = snapshot.selection;
         }
         const bool mixed = snapshot.hasMixedNames();
         ImGui::SetNextItemWidth(-FLT_MIN);
         std::string edited;
+        ImGui::BeginDisabled(!editing && snapshot.selectsOrderedByParent());
         const bool finished = m_nameField.draw("##EntityName", name, edited, mixed);
+        ImGui::EndDisabled();
         if (finished && (mixed || edited != name)) {
             m_commands->rename(m_nameEntities, edited);
         }
@@ -345,6 +348,15 @@ namespace TechEngine {
                     [&](auto value) {
                         using T = decltype(value);
                         if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
+                            if constexpr (std::is_integral_v<T>) {
+                                if (!field.options.empty()) {
+                                    std::size_t chosen = 0;
+                                    if (drawOptionCombo(field, static_cast<std::int64_t>(value), chosen)) {
+                                        m_commands->setField(snapshot.selection, component, field.index, FieldValue{static_cast<T>(chosen)});
+                                    }
+                                    return;
+                                }
+                            }
                             const float defaultSpeed = std::is_floating_point_v<T> ? FLOAT_DRAG_SPEED : INTEGER_DRAG_SPEED;
                             const float speed = field.labels.speed > 0.0f ? field.labels.speed : defaultSpeed;
                             const bool ranged = field.labels.min < field.labels.max;
@@ -404,6 +416,32 @@ namespace TechEngine {
         if (changed) {
             m_commands->setField(snapshot.selection, component, field.index, FieldValue{value});
         }
+    }
+
+    bool InspectorPanel::drawOptionCombo(const FieldRow& field, const std::int64_t current, std::size_t& chosen) {
+        const bool known = current >= 0 && static_cast<std::uint64_t>(current) < field.options.size();
+        std::string preview = std::to_string(current);
+        if (field.mixed) {
+            preview = "-";
+        } else if (known) {
+            preview = field.options[static_cast<std::size_t>(current)];
+        }
+        if (!ImGui::BeginCombo("##value", preview.c_str())) {
+            return false;
+        }
+        bool changed = false;
+        for (std::size_t i = 0; i < field.options.size(); i++) {
+            const bool selected = !field.mixed && known && i == static_cast<std::size_t>(current);
+            if (ImGui::Selectable(field.options[i].c_str(), selected) && !selected) {
+                chosen = i;
+                changed = true;
+            }
+            if (selected) {
+                ImGui::SetItemDefaultFocus();
+            }
+        }
+        ImGui::EndCombo();
+        return changed;
     }
 
     void InspectorPanel::drawAssetPicker(const EditorSnapshot& snapshot, const ComponentTypeId component, const FieldRow& field) {

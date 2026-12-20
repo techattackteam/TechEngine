@@ -1,6 +1,7 @@
 #include <TechEngine/core/components/Camera.hpp>
 #include <TechEngine/core/components/CameraPath.hpp>
 #include <TechEngine/core/components/CameraPathKey.hpp>
+#include <TechEngine/core/components/Name.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/ComponentFlag.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
@@ -16,8 +17,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <system_error>
 #include <vector>
 
@@ -29,6 +32,7 @@ using TechEngine::CameraPathKey;
 using TechEngine::ComponentFlag;
 using TechEngine::ComponentRegistry;
 using TechEngine::Entity;
+using TechEngine::Name;
 using TechEngine::ResourceId;
 using TechEngine::Scene;
 using TechEngine::SceneAsset;
@@ -40,7 +44,7 @@ static constexpr ResourceId CAMERA_PATH_SCENE_ID{0x5EC0FFEE0000CA71};
 static ComponentRegistry& registerCameraPathComponents(ComponentRegistry& registry) {
     TechEngineTests::registerBuiltInSceneComponents(registry);
     registry.registerComponent<CameraPath, &CameraPath::active>(CameraPath::tag);
-    registry.registerComponent<CameraPathKey>(CameraPathKey::tag);
+    registry.registerComponent<CameraPathKey>(CameraPathKey::tag, &CameraPath::orderKeys);
     return registry;
 }
 
@@ -57,6 +61,22 @@ static Entity addPath(Scene& scene, const bool active) {
     settings.active = active;
     scene.addComponent<CameraPath>(path, settings);
     return path;
+}
+
+static Entity addKey(Scene& scene, const Entity path, const float time) {
+    const Entity key = createChild(scene, path);
+    CameraPathKey value;
+    value.time = time;
+    scene.addComponent<CameraPathKey>(key, value);
+    return key;
+}
+
+static std::vector<std::string> namesOf(const Scene& scene, const std::vector<Entity>& entities) {
+    std::vector<std::string> names;
+    for (const Entity entity: entities) {
+        names.push_back(scene.getComponent<Name>(entity).value);
+    }
+    return names;
 }
 
 TEST_CASE("a new CameraPath is active, does not loop, keeps the horizon level and moves the main camera", "[core][camera][path]") {
@@ -274,8 +294,10 @@ TEST_CASE("every field of a path and a key explains itself, and the key's ranges
         CHECK_FALSE(labels.tooltip.empty());
     }
     CHECK(keyRecorder.recordedLabels[0].min == 0.0f);
-    CHECK(keyRecorder.recordedLabels[1].max == static_cast<float>(CameraPathInterpolation::Step));
-    CHECK(keyRecorder.recordedLabels[2].max == static_cast<float>(CameraPathEasing::EaseInOut));
+    CHECK(keyRecorder.recordedLabels[1].options.data() == TechEngine::CAMERA_PATH_INTERPOLATION_NAMES.data());
+    CHECK(keyRecorder.recordedLabels[1].options.size() == static_cast<std::size_t>(CameraPathInterpolation::Step) + 1);
+    CHECK(keyRecorder.recordedLabels[2].options.data() == TechEngine::CAMERA_PATH_EASING_NAMES.data());
+    CHECK(keyRecorder.recordedLabels[2].options.size() == static_cast<std::size_t>(CameraPathEasing::EaseInOut) + 1);
     CHECK(keyRecorder.recordedLabels[3].min == 1.0f);
     CHECK(keyRecorder.recordedLabels[3].max == 179.0f);
     CHECK(keyRecorder.recordedLabels[4].min == -10.0f);
@@ -349,4 +371,144 @@ TEST_CASE("a path finds no camera when it names none and the scene has no main c
     CHECK(warnedNone);
     CHECK_FALSE(CameraPath::findCamera(scene, path, found, warnedNone));
     CHECK(logs.getMessages().size() == 1);
+}
+
+TEST_CASE("ordering a path puts its keys in time order among its children and names each one by its place", "[core][camera][path][order]") {
+    ComponentRegistry registry;
+    Scene scene(registerCameraPathComponents(registry));
+    const Entity path = addPath(scene, true);
+    const Entity late = addKey(scene, path, 3.0f);
+    const Entity early = addKey(scene, path, 1.0f);
+    const Entity middle = addKey(scene, path, 2.0f);
+
+    CameraPath::orderKeys(scene, path);
+
+    CHECK(scene.getChildren(path) == std::vector<Entity>{early, middle, late});
+    CHECK(namesOf(scene, {early, middle, late}) == std::vector<std::string>{"Key #1", "Key #2", "Key #3"});
+}
+
+TEST_CASE("a name typed on a key gives way to the key's place", "[core][camera][path][order]") {
+    ComponentRegistry registry;
+    Scene scene(registerCameraPathComponents(registry));
+    const Entity path = addPath(scene, true);
+    const Entity second = addKey(scene, path, 2.0f);
+    const Entity first = addKey(scene, path, 1.0f);
+    scene.getComponent<Name>(second).value = "Orbit start";
+    scene.getComponent<Name>(first).value = "Key #7";
+
+    CameraPath::orderKeys(scene, path);
+
+    CHECK(namesOf(scene, {first, second}) == std::vector<std::string>{"Key #1", "Key #2"});
+}
+
+TEST_CASE("ordering a path leaves a child that is not a key in its slot, with its name", "[core][camera][path][order]") {
+    ComponentRegistry registry;
+    Scene scene(registerCameraPathComponents(registry));
+    const Entity path = addPath(scene, true);
+    const Entity late = addKey(scene, path, 5.0f);
+    const Entity plain = createChild(scene, path);
+    scene.getComponent<Name>(plain).value = "Marker";
+    const Entity early = addKey(scene, path, 1.0f);
+    const Entity middle = addKey(scene, path, 3.0f);
+
+    CameraPath::orderKeys(scene, path);
+
+    CHECK(scene.getChildren(path) == std::vector<Entity>{early, plain, middle, late});
+    CHECK(scene.getComponent<Name>(plain).value == "Marker");
+    CHECK(namesOf(scene, {early, middle, late}) == std::vector<std::string>{"Key #1", "Key #2", "Key #3"});
+}
+
+TEST_CASE("ordering a path keeps every other child in its slot when a late key starts in front of them", "[core][camera][path][order]") {
+    ComponentRegistry registry;
+    Scene scene(registerCameraPathComponents(registry));
+    const Entity path = addPath(scene, true);
+    const Entity late = addKey(scene, path, 3.0f);
+    const Entity first = createChild(scene, path);
+    const Entity early = addKey(scene, path, 1.0f);
+    const Entity middle = addKey(scene, path, 2.0f);
+    const Entity second = createChild(scene, path);
+
+    CameraPath::orderKeys(scene, path);
+
+    CHECK(scene.getChildren(path) == std::vector<Entity>{early, first, middle, late, second});
+}
+
+TEST_CASE("keys at one time keep their sibling order, and a negative or NaN time counts as zero, as the path plays them", "[core][camera][path][order]") {
+    ComponentRegistry registry;
+    Scene scene(registerCameraPathComponents(registry));
+    const Entity path = addPath(scene, true);
+    const Entity later = addKey(scene, path, 1.0f);
+    const Entity zero = addKey(scene, path, 0.0f);
+    const Entity negative = addKey(scene, path, -4.0f);
+    const Entity notANumber = addKey(scene, path, std::nanf(""));
+    const Entity alsoLater = addKey(scene, path, 1.0f);
+
+    CameraPath::orderKeys(scene, path);
+
+    CHECK(scene.getChildren(path) == std::vector<Entity>{zero, negative, notANumber, later, alsoLater});
+    CHECK(namesOf(scene, {zero, negative, notANumber, later, alsoLater}) == std::vector<std::string>{"Key #1", "Key #2", "Key #3", "Key #4", "Key #5"});
+}
+
+TEST_CASE("ordering a path a second time changes nothing", "[core][camera][path][order]") {
+    ComponentRegistry registry;
+    Scene scene(registerCameraPathComponents(registry));
+    const Entity path = addPath(scene, true);
+    const Entity late = addKey(scene, path, 2.0f);
+    const Entity early = addKey(scene, path, 1.0f);
+    CameraPath::orderKeys(scene, path);
+    const std::vector<Entity> children = scene.getChildren(path);
+
+    CameraPath::orderKeys(scene, path);
+
+    CHECK(scene.getChildren(path) == children);
+    CHECK(namesOf(scene, {early, late}) == std::vector<std::string>{"Key #1", "Key #2"});
+}
+
+TEST_CASE("ordering an entity that is not a live camera path changes nothing", "[core][camera][path][order]") {
+    ComponentRegistry registry;
+    Scene scene(registerCameraPathComponents(registry));
+    const Entity notPath = scene.createEntity();
+    const Entity late = addKey(scene, notPath, 2.0f);
+    const Entity early = addKey(scene, notPath, 1.0f);
+    const Entity dead = addPath(scene, true);
+    REQUIRE(scene.destroyEntity(dead));
+
+    CameraPath::orderKeys(scene, notPath);
+    CameraPath::orderKeys(scene, dead);
+    CameraPath::orderKeys(scene, Entity{});
+
+    CHECK(scene.getChildren(notPath) == std::vector<Entity>{late, early});
+    CHECK(namesOf(scene, {late, early}) == std::vector<std::string>{"Entity", "Entity"});
+}
+
+TEST_CASE("CameraPathKey is registered as ordered by its parent, and CameraPath is not", "[core][camera][path][order]") {
+    ComponentRegistry registry;
+    registerCameraPathComponents(registry);
+    const TechEngine::ComponentTypeRecord* key = registry.find(TechEngine::componentTypeId<CameraPathKey>());
+    const TechEngine::ComponentTypeRecord* path = registry.find(TechEngine::componentTypeId<CameraPath>());
+    REQUIRE(key != nullptr);
+    REQUIRE(path != nullptr);
+    CHECK(key->orderUnderParent == &CameraPath::orderKeys);
+    CHECK(path->orderUnderParent == nullptr);
+}
+
+TEST_CASE("the registry finds the ordered record of a key, and none for a path, a plain entity, a dead key or the empty entity", "[core][camera][path][order]") {
+    ComponentRegistry registry;
+    Scene scene(registerCameraPathComponents(registry));
+    const Entity path = addPath(scene, true);
+    const Entity key = addKey(scene, path, 1.0f);
+    const Entity lone = scene.createEntity();
+    scene.addComponent<CameraPathKey>(lone);
+    const Entity plain = createChild(scene, path);
+    const Entity dead = addKey(scene, path, 2.0f);
+    REQUIRE(scene.destroyEntity(dead));
+
+    const TechEngine::ComponentTypeRecord* found = registry.findOrderedByParent(scene, key);
+    REQUIRE(found != nullptr);
+    CHECK(found->id == TechEngine::componentTypeId<CameraPathKey>());
+    CHECK(registry.findOrderedByParent(scene, lone) == found);
+    CHECK(registry.findOrderedByParent(scene, path) == nullptr);
+    CHECK(registry.findOrderedByParent(scene, plain) == nullptr);
+    CHECK(registry.findOrderedByParent(scene, dead) == nullptr);
+    CHECK(registry.findOrderedByParent(scene, Entity{}) == nullptr);
 }

@@ -27,5 +27,9 @@ namespace TechEngine {
 
         // path must be a live entity with a CameraPath.
         static bool findCamera(const Scene& scene, Entity path, Entity& camera, bool& warnedNone);
+
+        // Puts path's keys in time order among its children and names each one Key #n by its place. Changes nothing when
+        // path is not a live entity with a CameraPath, so a key outside any path keeps its place and its name.
+        static void orderKeys(Scene& scene, Entity path);
     };
 }

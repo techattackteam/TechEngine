@@ -403,6 +403,24 @@ TEST_CASE("a component registered without a flag has no flag functions", "[core]
     CHECK(record->flagField == 0);
 }
 
+static void orderNothing(TechEngine::Scene&, TechEngine::Entity) {
+}
+
+TEST_CASE("a registration with an order function keeps it on its record, and one without has none", "[core][scene][order]") {
+    TechEngine::ComponentRegistry registry;
+    const TechEngine::ComponentTypeId orderedId = registry.registerComponent<RegistryVisited>("TechEngine.Visited", &orderNothing);
+    const TechEngine::ComponentTypeId plainId = registry.registerComponent<RegistryLinked>("TechEngine.Linked");
+    const TechEngine::ComponentTypeRecord* ordered = registry.find(orderedId);
+    const TechEngine::ComponentTypeRecord* plain = registry.find(plainId);
+    REQUIRE(ordered != nullptr);
+    REQUIRE(plain != nullptr);
+
+    CHECK(ordered->orderUnderParent == &orderNothing);
+    CHECK(ordered->setFlagOnly == nullptr);
+    CHECK(ordered->writePayload != nullptr);
+    CHECK(plain->orderUnderParent == nullptr);
+}
+
 TEST_CASE("a flag that its component's visit never reaches is refused at registration", "[core][scene][flag]") {
     const TechEngineTests::FatalAssertGuard guard;
     TechEngine::ComponentRegistry registry;

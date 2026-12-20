@@ -81,6 +81,8 @@ namespace TechEngine {
 
         void drawVec3Field(const EditorSnapshot& snapshot, ComponentTypeId component, const FieldRow& field);
 
+        static bool drawOptionCombo(const FieldRow& field, std::int64_t current, std::size_t& chosen);
+
         static void drawReadOnlyField(const FieldRow& field);
 
         void drawAssetPicker(const EditorSnapshot& snapshot, ComponentTypeId component, const FieldRow& field);
