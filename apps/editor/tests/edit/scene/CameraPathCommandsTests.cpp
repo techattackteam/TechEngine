@@ -9,6 +9,7 @@
 #include <TechEngine/core/scene/ComponentTypeId.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
+#include <TechEngine/testing/LogCapture.hpp>
 
 #include <edit/fields/FieldValue.hpp>
 #include <edit/scene/CameraPathCommands.hpp>
@@ -24,10 +25,12 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/trigonometric.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <vector>
 
 using Catch::Approx;
@@ -226,6 +229,7 @@ TEST_CASE("the snapshot lists every camera path in hierarchy order, each with it
 
     std::size_t pathIndex = 0;
     CHECK_FALSE(snapshot.findCameraPath(plain, pathIndex));
+    CHECK_FALSE(snapshot.findCameraPath(Entity{}, pathIndex));
     REQUIRE(snapshot.findCameraPath(second, pathIndex));
     CHECK(pathIndex == 1);
 }
@@ -297,6 +301,26 @@ TEST_CASE("add key refuses a dead path and an entity without a CameraPath, and c
     CHECK(after.hierarchy.size() == before.hierarchy.size());
     CHECK(edit.scene.getChildren(notPath).empty());
     CHECK(after.editRevision == before.editRevision);
+}
+
+TEST_CASE("the key commands refuse a scene whose registry has no camera path components, and say so", "[editor][edit][commands][path]") {
+    const TechEngineTests::LogCaptureGuard logs;
+    EditTestScene edit;
+    const Entity entity = edit.createNamed("Not a path");
+    const EditorSnapshot before = edit.snapshot();
+    const CameraPathSample pose = makePose(Vec3(1.0f), Quat(1.0f, 0.0f, 0.0f, 0.0f), 30.0f, 2.0f);
+
+    AddCameraPathKeyCommand{edit.session, entity, 1.0f, pose}.apply(edit.scene);
+    UpdateCameraPathKeyCommand{edit.session, entity, pose}.apply(edit.scene);
+    DistributeCameraPathTimesCommand{edit.session, entity, CameraPathTiming::Speed, 1.0f}.apply(edit.scene);
+
+    const EditorSnapshot after = edit.snapshot();
+    CHECK(after.hierarchy.size() == before.hierarchy.size());
+    CHECK(after.editRevision == before.editRevision);
+    const auto unregistered = std::ranges::count_if(logs.getMessages(), [](const std::string& message) {
+        return message.find("unregistered") != std::string::npos;
+    });
+    CHECK(unregistered == 3);
 }
 
 TEST_CASE("update key from the scene camera moves the key to the pose and copies the lens, keeping its time, mode and scale", "[editor][edit][commands][path]") {
@@ -430,21 +454,25 @@ TEST_CASE("distribute records the old time of every key it changes, and only tho
     CHECK(edit.editRevision() > before);
 }
 
-TEST_CASE("distribute refuses a duration or speed that is not above zero, and a dead path", "[editor][edit][commands][path]") {
+TEST_CASE("distribute refuses a duration or speed that is not above zero, a dead path, and changes nothing with one key", "[editor][edit][commands][path]") {
     CameraPathEditScene edit;
     const Entity path = edit.addPath();
     const Entity first = edit.addKey(path, 0.0f, Vec3(0.0f));
     const Entity second = edit.addKey(path, 5.0f, Vec3(1.0f, 0.0f, 0.0f));
     const Entity dead = edit.addPath();
     REQUIRE(edit.scene.destroyEntity(dead));
+    const Entity lone = edit.addPath();
+    const Entity loneKey = edit.addKey(lone, 3.0f, Vec3(2.0f));
     const std::uint64_t before = edit.editRevision();
 
     DistributeCameraPathTimesCommand{edit.session, path, CameraPathTiming::TotalDuration, 0.0f}.apply(edit.scene);
     DistributeCameraPathTimesCommand{edit.session, path, CameraPathTiming::Speed, -2.0f}.apply(edit.scene);
     DistributeCameraPathTimesCommand{edit.session, dead, CameraPathTiming::TotalDuration, 4.0f}.apply(edit.scene);
+    DistributeCameraPathTimesCommand{edit.session, lone, CameraPathTiming::Speed, 1.0f}.apply(edit.scene);
 
     CHECK(edit.timeOf(first) == 0.0f);
     CHECK(edit.timeOf(second) == 5.0f);
+    CHECK(edit.timeOf(loneKey) == 3.0f);
     CHECK(edit.session.getRecords().empty());
     CHECK(edit.editRevision() == before);
 }
