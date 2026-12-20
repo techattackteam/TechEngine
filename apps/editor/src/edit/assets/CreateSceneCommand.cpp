@@ -1,9 +1,11 @@
 #include <TechEngine/base/diagnostics/Log.hpp>
 #include <TechEngine/core/components/Camera.hpp>
 #include <TechEngine/core/components/light/DirectionalLight.hpp>
+#include <TechEngine/core/resources/Side.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 #include <TechEngine/core/scene/SceneAsset.hpp>
 #include <TechEngine/platform/files/FileAccess.hpp>
+#include <TechEngine/platform/files/VirtualPath.hpp>
 
 #include "TechEngine/core/components/Name.hpp"
 #include "TechEngine/core/components/Transform.hpp"
@@ -44,6 +46,9 @@ namespace TechEngine {
         Entity sunEntity = scene.createEntity();
         scene.addComponent<DirectionalLight>(sunEntity, sun);
         scene.getComponent<DirectionalLight>(sunEntity).sun = true;
+        TransformValues sunValues;
+        sunValues.rotation = Transform::fromEulerDegrees(Vec3(-50.0f, 30.0f, 0.0f));
+        scene.getComponent<Transform>(sunEntity).setWorld(sunValues);
         scene.getComponent<Name>(sunEntity).value = "Sun";
 
         // Write the scene to the output bytes
@@ -56,8 +61,14 @@ namespace TechEngine {
             return;
         }
 
-        if (AssetPaths::isAtOrUnder(m_request.folder, "assets/server")) {
-            TE_LOGGER_WARN("Scenes cannot be created under assets/server");
+        // sideOf needs a path below the side folder, so it is asked about the output, not the folder.
+        const std::string firstOutput = outputPath(m_request.folder, m_request.name, 0);
+        VirtualPathParts parts;
+        const std::error_code splitError = splitVirtualPath(firstOutput, parts);
+        Side side = Side::Common;
+        const bool sided = !splitError && AssetPaths::sideOf(parts.relative, side);
+        if (sided && side == Side::Server) {
+            TE_LOGGER_WARN("A scene cannot be created on the server side, so none is created in {0}", m_request.folder);
             return;
         }
 
