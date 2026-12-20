@@ -18,6 +18,7 @@
 #include <ui/panels/InspectorPanel.hpp>
 #include <ui/widgets/AssetDragDrop.hpp>
 #include <ui/widgets/DragControls.hpp>
+#include <ui/widgets/EntityDragDrop.hpp>
 #include <ui/widgets/PropertyTable.hpp>
 
 #include <imgui.h>
@@ -376,8 +377,10 @@ namespace TechEngine {
             case FieldKind::Asset:
                 drawAssetPicker(snapshot, component, field);
                 break;
-            case FieldKind::StringId:
             case FieldKind::Entity:
+                drawEntityPicker(snapshot, component, field);
+                break;
+            case FieldKind::StringId:
             case FieldKind::Bulk:
                 drawReadOnlyField(field);
                 break;
@@ -459,6 +462,66 @@ namespace TechEngine {
         ImGui::EndDragDropTarget();
     }
 
+    void InspectorPanel::drawEntityPicker(const EditorSnapshot& snapshot, const ComponentTypeId component, const FieldRow& field) {
+        const Entity* shown = std::get_if<Entity>(&field.value);
+        const Entity current = shown != nullptr ? *shown : Entity{};
+
+        std::string preview;
+        if (field.mixed) {
+            preview = "-";
+        } else if (!current.valid()) {
+            preview = "None";
+        } else {
+            preview = field.entityName.empty() ? std::format("Entity {0}", current) : field.entityName;
+        }
+
+        // Open, the combo's popup is the last item, so only a closed one is a drop target.
+        if (!ImGui::BeginCombo("##entity", preview.c_str(), ImGuiComboFlags_HeightLarge)) {
+            acceptEntityDrop(snapshot, component, field);
+            return;
+        }
+        const bool noneSelected = !field.mixed && !current.valid();
+        if (ImGui::Selectable("None", noneSelected) && !noneSelected) {
+            m_commands->setField(snapshot.selection, component, field.index, FieldValue{Entity{}});
+        }
+        ImGuiListClipper clipper;
+        clipper.Begin(static_cast<int>(snapshot.hierarchy.size()));
+        while (clipper.Step()) {
+            for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
+                const HierarchyRow& row = snapshot.hierarchy[static_cast<std::size_t>(i)];
+                const bool selected = !field.mixed && row.entity == current;
+                const std::string label = std::string(static_cast<std::size_t>(row.depth) * 2, ' ') + (row.name.empty() ? std::format("Entity {0}", row.entity) : row.name);
+                ImGui::PushID(i);
+                if (ImGui::Selectable(label.c_str(), selected) && !selected) {
+                    m_commands->setField(snapshot.selection, component, field.index, FieldValue{row.entity});
+                }
+                if (selected) {
+                    ImGui::SetItemDefaultFocus();
+                }
+                ImGui::PopID();
+            }
+        }
+        ImGui::EndCombo();
+    }
+
+    void InspectorPanel::acceptEntityDrop(const EditorSnapshot& snapshot, const ComponentTypeId component, const FieldRow& field) {
+        if (!ImGui::BeginDragDropTarget()) {
+            return;
+        }
+        std::vector<Entity> dragged;
+        const bool dragging = peekEntityDrag(dragged);
+        if (dragging && dragged.size() == 1) {
+            const ImGuiPayload* accepted = ImGui::AcceptDragDropPayload(ENTITY_DRAG_PAYLOAD);
+            const Entity* shown = std::get_if<Entity>(&field.value);
+            // As in the picker: choosing the entity every selected entity already has sends nothing.
+            const bool unchanged = !field.mixed && shown != nullptr && *shown == dragged[0];
+            if (accepted != nullptr && !unchanged) {
+                m_commands->setField(snapshot.selection, component, field.index, FieldValue{dragged[0]});
+            }
+        }
+        ImGui::EndDragDropTarget();
+    }
+
     void InspectorPanel::drawReadOnlyField(const FieldRow& field) {
         if (field.mixed) {
             ImGui::TextDisabled("-");
@@ -469,11 +532,6 @@ namespace TechEngine {
             case FieldKind::StringId: {
                 const std::uint64_t* value = std::get_if<std::uint64_t>(&field.value);
                 ImGui::TextDisabled("%016llx", static_cast<unsigned long long>(value != nullptr ? *value : 0));
-                break;
-            }
-            case FieldKind::Entity: {
-                const std::string* target = std::get_if<std::string>(&field.value);
-                ImGui::TextDisabled("%s", target != nullptr && !target->empty() ? target->c_str() : "None");
                 break;
             }
             case FieldKind::Bulk: {

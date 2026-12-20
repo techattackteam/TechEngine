@@ -1,5 +1,6 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/core/components/Camera.hpp>
+#include <TechEngine/core/components/CameraPath.hpp>
 #include <TechEngine/core/components/Hierarchy.hpp>
 #include <TechEngine/core/components/Name.hpp>
 #include <TechEngine/core/components/Transform.hpp>
@@ -142,6 +143,7 @@ namespace TechEngine {
         out.active = m_active;
         out.selectionSequence = m_selectionSequence;
         collectComponents(scene, registry, out);
+        collectCameraPaths(scene, out);
 
         Entity mainCamera;
         bool warnedNone = true;
@@ -245,6 +247,22 @@ namespace TechEngine {
             }
         }
         markMixedRotationAxes(scene, true, out.world.rotationAxesMixed);
+    }
+
+    void EditSession::collectCameraPaths(const Scene& scene, EditorSnapshot& out) const {
+        out.cameraPaths.clear();
+        if (!scene.isRegistered(componentTypeId<CameraPath>())) {
+            return;
+        }
+        for (const HierarchyRow& hierarchyRow: out.hierarchy) {
+            if (!scene.hasComponent<CameraPath>(hierarchyRow.entity)) {
+                continue;
+            }
+            CameraPathRow& row = out.cameraPaths.emplace_back();
+            row.entity = hierarchyRow.entity;
+            row.name = hierarchyRow.name;
+            row.evaluator.build(scene, hierarchyRow.entity);
+        }
     }
 
     void EditSession::markMixedRotationAxes(const Scene& scene, const bool world, std::array<bool, 3>& out) const {

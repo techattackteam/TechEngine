@@ -7,6 +7,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <glm/trigonometric.hpp>
 
 #include <cmath>
@@ -15,6 +16,7 @@ using Catch::Approx;
 using TechEngine::FlyCamera;
 using TechEngine::FlyCameraInput;
 using TechEngine::Mat4;
+using TechEngine::Quat;
 using TechEngine::Vec2;
 using TechEngine::Vec3;
 
@@ -491,4 +493,70 @@ TEST_CASE("the camera asks for frames only while something is still easing", "[e
     CHECK(camera.isMoving());
     run(camera, FlyCameraInput{}, 1.0f);
     CHECK_FALSE(camera.isMoving());
+}
+
+static Quat yawPitch(const float yawDegrees, const float pitchDegrees) {
+    return glm::angleAxis(glm::radians(yawDegrees), Vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(glm::radians(pitchDegrees), Vec3(1.0f, 0.0f, 0.0f));
+}
+
+TEST_CASE("setPose places the camera at the pose, looking along its rotation, with its lens", "[editor][edit][path]") {
+    FlyCamera camera;
+    const Quat rotation = yawPitch(30.0f, -20.0f);
+
+    camera.setPose(Vec3(4.0f, 5.0f, 6.0f), rotation, 35.0f, 12.0f);
+
+    checkNear(camera.getPosition(), Vec3(4.0f, 5.0f, 6.0f));
+    checkNear(camera.getForward(), rotation * Vec3(0.0f, 0.0f, -1.0f));
+    CHECK(camera.getYaw() == Approx(glm::radians(30.0f)).margin(TOLERANCE));
+    CHECK(camera.getPitch() == Approx(glm::radians(-20.0f)).margin(TOLERANCE));
+    CHECK(camera.getSettings().verticalFieldOfView == 35.0f);
+    CHECK(camera.getSettings().exposure == 12.0f);
+}
+
+TEST_CASE("after setPose the camera rests where it was put", "[editor][edit][path]") {
+    FlyCamera camera;
+    turnTo(camera, 90.0f);
+
+    camera.setPose(Vec3(1.0f, 2.0f, 3.0f), yawPitch(-45.0f, 10.0f), 60.0f, 0.0f);
+
+    CHECK_FALSE(camera.isMoving());
+    run(camera, FlyCameraInput{}, 1.0f);
+    checkNear(camera.getPosition(), Vec3(1.0f, 2.0f, 3.0f));
+    CHECK(camera.getYaw() == Approx(glm::radians(-45.0f)).margin(TOLERANCE));
+    CHECK(camera.getPitch() == Approx(glm::radians(10.0f)).margin(TOLERANCE));
+}
+
+TEST_CASE("setPose cancels a focus, a zoom and a pan still under way", "[editor][edit][path]") {
+    FlyCamera camera;
+    camera.update(zooming(5.0f), 0.0f);
+    camera.update(panning(Vec2(200.0f, 0.0f)), 0.0f);
+    camera.focus(Vec3(10.0f, 0.0f, 0.0f), 1.0f);
+    REQUIRE(camera.isFocusing());
+
+    camera.setPose(Vec3(-3.0f, 1.0f, 0.0f), yawPitch(0.0f, 0.0f), 60.0f, 0.0f);
+
+    CHECK_FALSE(camera.isFocusing());
+    run(camera, FlyCameraInput{}, FlyCamera::FOCUS_DURATION + 1.0f);
+    checkNear(camera.getPosition(), Vec3(-3.0f, 1.0f, 0.0f));
+}
+
+TEST_CASE("setPose drops a rolled rotation's roll, keeping where it looks", "[editor][edit][path]") {
+    FlyCamera camera;
+    const Quat level = yawPitch(20.0f, -15.0f);
+    const Quat rolled = level * glm::angleAxis(glm::radians(40.0f), Vec3(0.0f, 0.0f, -1.0f));
+
+    camera.setPose(Vec3(0.0f), rolled, 60.0f, 0.0f);
+
+    checkNear(camera.getForward(), level * Vec3(0.0f, 0.0f, -1.0f));
+    checkNear(camera.getUp(), level * Vec3(0.0f, 1.0f, 0.0f));
+}
+
+TEST_CASE("setPose clamps a pitch beyond the limit, and a rotation straight down keeps the yaw it had", "[editor][edit][path]") {
+    FlyCamera camera;
+    camera.setPose(Vec3(0.0f), yawPitch(70.0f, 0.0f), 60.0f, 0.0f);
+
+    camera.setPose(Vec3(0.0f), glm::angleAxis(glm::radians(-90.0f), Vec3(1.0f, 0.0f, 0.0f)), 60.0f, 0.0f);
+
+    CHECK(camera.getPitch() == Approx(-glm::radians(FlyCamera::MAX_PITCH_DEGREES)).margin(TOLERANCE));
+    CHECK(camera.getYaw() == Approx(glm::radians(70.0f)).margin(TOLERANCE));
 }

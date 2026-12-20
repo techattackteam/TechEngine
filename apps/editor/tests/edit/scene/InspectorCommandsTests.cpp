@@ -235,6 +235,53 @@ TEST_CASE("set field writes every editable kind, including the fields after the 
     }
 }
 
+TEST_CASE("set field writes an Entity field on every selected entity and records each old target", "[editor][edit][commands]") {
+    EditTestScene edit;
+    const Entity oldTarget = edit.createNamed("Old");
+    const Entity newTarget = edit.createNamed("New");
+    const Entity first = edit.createNamed("A");
+    const Entity second = edit.createNamed("B");
+    edit.scene.addComponent<InspectedSample>(first);
+    edit.scene.addComponent<InspectedSample>(second);
+    edit.scene.getComponent<InspectedSample>(first).target = oldTarget;
+    edit.select({first, second}, first);
+    const EditorSnapshot before = edit.snapshot();
+
+    SetFieldCommand command{edit.session, edit.getRegistry(), {first, second}, sampleType(), SAMPLE_TARGET_FIELD, FieldValue{newTarget}};
+    command.apply(edit.scene);
+
+    CHECK(edit.scene.getComponent<InspectedSample>(first).target == newTarget);
+    CHECK(edit.scene.getComponent<InspectedSample>(second).target == newTarget);
+    const FieldEditRecord* firstRecord = findRecord<FieldEditRecord>(edit.session.getRecords(), first);
+    const FieldEditRecord* secondRecord = findRecord<FieldEditRecord>(edit.session.getRecords(), second);
+    REQUIRE(firstRecord != nullptr);
+    REQUIRE(secondRecord != nullptr);
+    CHECK(firstRecord->oldValue == FieldValue{oldTarget});
+    CHECK(secondRecord->oldValue == FieldValue{Entity{}});
+    const EditorSnapshot after = edit.snapshot();
+    CHECK(after.editRevision > before.editRevision);
+    const TechEngine::FieldRow& row = componentRowFor(after, sampleType()).fields[SAMPLE_TARGET_FIELD];
+    CHECK(row.value == FieldValue{newTarget});
+    CHECK(row.entityName == "New");
+    CHECK_FALSE(row.mixed);
+}
+
+TEST_CASE("set field refuses an Entity field given a value of another type, such as its target's name", "[editor][edit][commands]") {
+    EditTestScene edit;
+    const Entity target = edit.createNamed("Target");
+    const Entity entity = edit.createNamed("A");
+    edit.scene.addComponent<InspectedSample>(entity);
+    edit.scene.getComponent<InspectedSample>(entity).target = target;
+    const EditorSnapshot before = edit.snapshot();
+
+    applySetField(edit, entity, sampleType(), SAMPLE_TARGET_FIELD, FieldValue{std::string("Other")});
+    applySetField(edit, entity, sampleType(), SAMPLE_TARGET_FIELD, FieldValue{std::uint64_t{0}});
+
+    CHECK(edit.scene.getComponent<InspectedSample>(entity).target == target);
+    CHECK(edit.session.getRecords().empty());
+    CHECK(edit.snapshot().editRevision == before.editRevision);
+}
+
 TEST_CASE("set field refuses Name, which only a rename may change", "[editor][edit][commands]") {
     EditTestScene edit;
     const Entity entity = edit.createNamed("Kept");
@@ -296,22 +343,18 @@ TEST_CASE("set field refuses a value whose type differs from the field's, and ch
 
 TEST_CASE("set field refuses every read-only field, even with a value of the type it is shown as", "[editor][edit][commands]") {
     EditTestScene edit;
-    const Entity target = edit.createNamed("Target");
     const Entity entity = edit.createNamed("A");
     edit.scene.addComponent<InspectedSample>(entity);
-    edit.scene.getComponent<InspectedSample>(entity).target = target;
     const InspectedSample before = edit.scene.getComponent<InspectedSample>(entity);
     const EditorSnapshot beforeSnapshot = edit.snapshot();
 
     applySetField(edit, entity, sampleType(), SAMPLE_GROUP_FIELD, FieldValue{std::uint64_t{1}});
-    applySetField(edit, entity, sampleType(), SAMPLE_TARGET_FIELD, FieldValue{std::string("Other")});
     applySetField(edit, entity, sampleType(), SAMPLE_ASSET_FIELD, FieldValue{std::uint64_t{2}});
     applySetField(edit, entity, sampleType(), SAMPLE_ASSET_FIELD, FieldValue{TechEngine::ResourceId{2}});
     applySetField(edit, entity, sampleType(), SAMPLE_INDICES_FIELD, FieldValue{std::uint64_t{0}});
 
     const InspectedSample& after = edit.scene.getComponent<InspectedSample>(entity);
     CHECK(after.group == before.group);
-    CHECK(after.target == target);
     CHECK(after.asset.id == before.asset.id);
     CHECK(after.indices == before.indices);
     CHECK(edit.session.getRecords().empty());

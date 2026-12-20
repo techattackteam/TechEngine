@@ -67,9 +67,10 @@ namespace TechEngine {
         appendRow(name, FieldKind::StringId, value.value(), labels);
     }
 
-    void FieldCollector::visitEntity(const std::string_view name, const Entity value, const FieldLabels& labels) {
-        const std::string targetName = m_scene->contains(value) ? m_scene->getComponent<Name>(value).value : std::string();
-        appendRow(name, FieldKind::Entity, targetName, labels);
+    void FieldCollector::visitEntity(const std::string_view name, Entity& value, const FieldLabels& labels) {
+        const bool live = m_scene->contains(value);
+        appendRow(name, FieldKind::Entity, live ? value : Entity{}, labels);
+        m_rows->back().entityName = live ? m_scene->getComponent<Name>(value).value : std::string();
     }
 
     void FieldCollector::visitAsset(const std::string_view name, const StringId typeTag, ResourceId& id, ResourceSlotId&, const FieldLabels& labels) {

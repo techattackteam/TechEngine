@@ -4,6 +4,7 @@
 
 #include <edit/EditorCommands.hpp>
 #include <edit/assets/AssetDragPayload.hpp>
+#include <edit/camera/FlyCamera.hpp>
 #include <edit/snapshot/EditorSnapshot.hpp>
 #include <ui/panels/SceneViewPanel.hpp>
 #include <ui/widgets/AssetDragDrop.hpp>
@@ -34,7 +35,8 @@ namespace TechEngine {
     static constexpr ImGuiKeyChord SCALE_CHORD = ImGuiKey_R;
     static constexpr ImGuiKeyChord FOCUS_CHORD = ImGuiKey_F;
 
-    SceneViewPanel::SceneViewPanel(EditorCommands& commands, TransformSpace& transformSpace, const SceneViewOptions& options) : ViewPanel("Scene", SCENE_VIEW_TOKEN), m_commands(&commands), m_transformSpace(&transformSpace), m_options(&options) {
+    SceneViewPanel::SceneViewPanel(EditorCommands& commands, FlyCamera& camera, TransformSpace& transformSpace, const SceneViewOptions& options)
+        : ViewPanel("Scene", SCENE_VIEW_TOKEN), m_commands(&commands), m_camera(&camera), m_transformSpace(&transformSpace), m_options(&options) {
         addShortcut(MOVE_CHORD, ShortcutScope::Global, [this](const EditorSnapshot&) {
             switchGizmoOperation(ImGuizmo::TRANSLATE);
         });
@@ -70,7 +72,7 @@ namespace TechEngine {
         if (imageHovered) {
             input.zoom = io.MouseWheel;
         }
-        m_camera.update(input, io.DeltaTime);
+        m_camera->update(input, io.DeltaTime);
     }
 
     bool SceneViewPanel::wantsCursorLocked() const {
@@ -78,7 +80,7 @@ namespace TechEngine {
     }
 
     bool SceneViewPanel::isCameraMoving() const {
-        return m_looking || m_panning || m_camera.isMoving();
+        return m_looking || m_panning || m_camera->isMoving();
     }
 
     ImGuizmo::OPERATION SceneViewPanel::getGizmoOperation() const {
@@ -87,8 +89,8 @@ namespace TechEngine {
 
     void SceneViewPanel::describeView(const EditorSnapshot& snapshot, ViewRequest& request) const {
         request.cameraSource = ViewCameraSource::Pose;
-        request.pose.world = m_camera.getWorld();
-        request.pose.settings = m_camera.getSettings();
+        request.pose.world = m_camera->getWorld();
+        request.pose.settings = m_camera->getSettings();
         request.pose.settings.exposure = snapshot.hasMainCamera ? snapshot.mainCameraExposure : 0.0f;
         request.drawShapes = true;
         request.drawGrid = true;
@@ -153,7 +155,7 @@ namespace TechEngine {
         float radius = 0.0f;
         const bool found = findSelected(snapshot, pivot, radius);
         if (found) {
-            m_camera.focus(pivot, radius);
+            m_camera->focus(pivot, radius);
         }
     }
 
@@ -210,8 +212,8 @@ namespace TechEngine {
         ImGuizmo::SetDrawlist();
         ImGuizmo::SetRect(imageMin.x, imageMin.y, imageSize.x, imageSize.y);
 
-        const Mat4 view = glm::inverse(m_camera.getWorld());
-        const Mat4 projection = m_camera.getSettings().getProjection(imageSize.x / imageSize.y);
+        const Mat4 view = glm::inverse(m_camera->getWorld());
+        const Mat4 projection = m_camera->getSettings().getProjection(imageSize.x / imageSize.y);
         prepareGizmoMatrix(snapshot);
         const ImGuizmo::MODE mode = *m_transformSpace == TransformSpace::World ? ImGuizmo::WORLD : ImGuizmo::LOCAL;
         const float step = getSnapStep();

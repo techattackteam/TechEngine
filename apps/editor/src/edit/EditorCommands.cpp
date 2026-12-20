@@ -108,6 +108,18 @@ namespace TechEngine {
         return submit(std::make_unique<SetCameraPathPreviewCommand>(*m_session, preview));
     }
 
+    std::error_code EditorCommands::addCameraPathKey(const Entity path, const float time, const CameraPathSample& pose) {
+        return submit(std::make_unique<AddCameraPathKeyCommand>(*m_session, path, time, pose));
+    }
+
+    std::error_code EditorCommands::updateCameraPathKey(const Entity key, const CameraPathSample& pose) {
+        return submit(std::make_unique<UpdateCameraPathKeyCommand>(*m_session, key, pose));
+    }
+
+    std::error_code EditorCommands::distributeCameraPathTimes(const Entity path, const CameraPathTiming timing, const float value) {
+        return submit(std::make_unique<DistributeCameraPathTimesCommand>(*m_session, path, timing, value));
+    }
+
     std::error_code EditorCommands::previewDelete(std::vector<std::string> paths, const std::uint64_t sequence) {
         return submit(std::make_unique<PreviewDeleteCommand>(*m_session, *m_registry, *m_files, *m_resources, *m_assets, *m_project, *m_tasks, std::move(paths), sequence));
     }

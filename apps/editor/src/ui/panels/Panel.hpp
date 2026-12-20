@@ -54,5 +54,8 @@ namespace TechEngine {
         void makeClosable();
 
         virtual void onDraw(const EditorSnapshot& snapshot) = 0;
+
+        // Runs once, at the end of the frame its close button is clicked.
+        virtual void onClose();
     };
 }

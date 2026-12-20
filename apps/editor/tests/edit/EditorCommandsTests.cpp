@@ -23,6 +23,7 @@
 #include <edit/assets/CreateFolderCommand.hpp>
 #include <edit/assets/CreateMaterialCommand.hpp>
 #include <edit/fields/FieldValue.hpp>
+#include <edit/scene/CameraPathCommands.hpp>
 #include <edit/scene/InspectorCommands.hpp>
 #include <edit/session/EditSession.hpp>
 #include <edit/session/EditTestScene.hpp>
@@ -296,6 +297,9 @@ TEST_CASE("a sender on an app that is not running applies nothing and logs the r
     folder.name = "Walls";
     commands.createFolder(folder);
     commands.setCameraPathPreview(TechEngine::CameraPathPreview{.active = true, .path = Entity{0, 0}, .time = 1.0f});
+    commands.addCameraPathKey(Entity{0, 0}, 1.0f, TechEngine::CameraPathSample{});
+    commands.updateCameraPathKey(Entity{0, 0}, TechEngine::CameraPathSample{});
+    commands.distributeCameraPathTimes(Entity{0, 0}, TechEngine::CameraPathTiming::Speed, 1.0f);
     commands.save();
     commands.saveAndClose();
 
@@ -306,7 +310,7 @@ TEST_CASE("a sender on an app that is not running applies nothing and logs the r
     const auto refusals = std::ranges::count_if(logs.getMessages(), [](const std::string& message) {
         return message.find("refused an edit") != std::string::npos;
     });
-    CHECK(refusals == 19);
+    CHECK(refusals == 22);
     CHECK_FALSE(app.session.getCameraPathPreview().active);
 }
 
@@ -346,6 +350,9 @@ TEST_CASE("every sender method returns the queue's refusal to its caller", "[edi
         commands.createMaterial(material),
         commands.createFolder(folder),
         commands.setCameraPathPreview(TechEngine::CameraPathPreview{.active = true, .path = Entity{0, 0}, .time = 1.0f}),
+        commands.addCameraPathKey(Entity{0, 0}, 1.0f, TechEngine::CameraPathSample{}),
+        commands.updateCameraPathKey(Entity{0, 0}, TechEngine::CameraPathSample{}),
+        commands.distributeCameraPathTimes(Entity{0, 0}, TechEngine::CameraPathTiming::Speed, 1.0f),
         commands.previewDelete({"project://assets/client/Kart.gltf"}, 1),
         commands.deleteAssets({"project://assets/client/Kart.gltf"}),
         commands.save(),

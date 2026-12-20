@@ -37,41 +37,32 @@ namespace TechEngine {
             std::array<float, ARC_LENGTH_SAMPLE_COUNT + 1> arcLengths{};
         };
 
-        // Copies the keys' and targets' world transforms as they are now, so a path whose keys or targets move must be
-        // built again. False, holding no keys, when path is not an entity with a CameraPath.
         bool build(const Scene& scene, Entity path);
 
         std::size_t getKeyCount() const;
 
-        // In time order. A key's rotation is its entity's own; getKeyRotation gives the one the camera takes there.
         std::span<const Key> getKeys() const;
 
-        // Aimed at the key's look-at target, or levelled when the path keeps the horizon level.
         Quat getKeyRotation(const Key& key) const;
 
         float getStartTime() const;
 
         float getEndTime() const;
 
-        // False, leaving out unchanged, when the path has no keys.
         bool evaluate(float time, CameraPathSample& out) const;
 
-        // True when the camera jumps somewhere between the two times instead of moving: a Step key's cut, two keys at
-        // one time, or a loop starting again.
         bool crossesCut(float fromTime, float toTime) const;
 
-        // True when the camera jumps from this key to the next instead of moving: a Step key, or a next key at the same
-        // time, which crossesCut cannot see because no time lies between the two. key must have a next key.
         bool breaksAfter(std::size_t key) const;
 
         bool isLooping() const;
+
+        float toPathTime(float time) const;
 
     private:
         std::vector<Key> m_keys;
         bool m_loop = false;
         bool m_keepHorizonLevel = true;
-
-        float toPathTime(float time) const;
 
         bool hasNeighborBefore(std::size_t segment) const;
 

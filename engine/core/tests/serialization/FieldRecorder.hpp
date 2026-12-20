@@ -107,7 +107,7 @@ namespace TechEngineTests {
             stringIds.push_back(value);
         }
 
-        void visitEntity(const std::string_view name, const TechEngine::Entity value, const TechEngine::FieldLabels& labels) override {
+        void visitEntity(const std::string_view name, TechEngine::Entity& value, const TechEngine::FieldLabels& labels) override {
             record(name, "entity", labels);
             entities.push_back(value);
         }

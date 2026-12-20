@@ -498,7 +498,8 @@ TEST_CASE("each field row holds its kind and the value the inspector shows", "[e
     checkField(row, SAMPLE_WEIGHT_FIELD, "weight", FieldKind::Double, FieldValue{0.5});
     checkField(row, SAMPLE_LABEL_FIELD, "label", FieldKind::String, FieldValue{std::string("Sample")});
     checkField(row, SAMPLE_GROUP_FIELD, "group", FieldKind::StringId, FieldValue{TechEngine::StringId("Group").value()});
-    checkField(row, SAMPLE_TARGET_FIELD, "target", FieldKind::Entity, FieldValue{std::string("Target")});
+    checkField(row, SAMPLE_TARGET_FIELD, "target", FieldKind::Entity, FieldValue{target});
+    CHECK(row.fields[SAMPLE_TARGET_FIELD].entityName == "Target");
     checkField(row, SAMPLE_ASSET_FIELD, "asset", FieldKind::Asset, FieldValue{TechEngine::ResourceId{0xA55E7}});
     checkField(row, SAMPLE_INDICES_FIELD, "indices", FieldKind::Bulk, FieldValue{std::uint64_t{3}});
     checkField(row, SAMPLE_FLOAT_FIELD, "floatField", FieldKind::Float, FieldValue{1.5f});
@@ -582,7 +583,7 @@ TEST_CASE("a field row carries its field's labels, but never a pointer into the 
     }
 }
 
-TEST_CASE("an Entity field with no live target is published with an empty name", "[editor][edit]") {
+TEST_CASE("an Entity field with no live target is published as the empty entity with an empty name", "[editor][edit]") {
     EditTestScene edit;
     const Entity entity = edit.createNamed("Holder");
     edit.scene.addComponent<InspectedSample>(entity);
@@ -593,7 +594,8 @@ TEST_CASE("an Entity field with no live target is published with an empty name",
 
         const FieldRow& target = componentRowFor(snapshot, TechEngine::componentTypeId<InspectedSample>()).fields[SAMPLE_TARGET_FIELD];
         CHECK(target.kind == FieldKind::Entity);
-        CHECK(target.value == FieldValue{std::string()});
+        CHECK(target.value == FieldValue{Entity{}});
+        CHECK(target.entityName.empty());
     }
 
     SECTION("a target that was destroyed") {
@@ -604,8 +606,28 @@ TEST_CASE("an Entity field with no live target is published with an empty name",
         const EditorSnapshot snapshot = edit.snapshot();
 
         const FieldRow& row = componentRowFor(snapshot, TechEngine::componentTypeId<InspectedSample>()).fields[SAMPLE_TARGET_FIELD];
-        CHECK(row.value == FieldValue{std::string()});
+        CHECK(row.value == FieldValue{Entity{}});
+        CHECK(row.entityName.empty());
     }
+}
+
+TEST_CASE("two selected entities with different targets show a mixed Entity field, even when the targets share a name", "[editor][edit]") {
+    EditTestScene edit;
+    const Entity firstTarget = edit.createNamed("Twin");
+    const Entity secondTarget = edit.createNamed("Twin");
+    const Entity first = edit.createNamed("A");
+    const Entity second = edit.createNamed("B");
+    edit.scene.addComponent<InspectedSample>(first);
+    edit.scene.addComponent<InspectedSample>(second);
+    edit.scene.getComponent<InspectedSample>(first).target = firstTarget;
+    edit.scene.getComponent<InspectedSample>(second).target = secondTarget;
+    edit.select({first, second}, first);
+
+    const EditorSnapshot snapshot = edit.snapshot();
+
+    const FieldRow& row = componentRowFor(snapshot, TechEngine::componentTypeId<InspectedSample>()).fields[SAMPLE_TARGET_FIELD];
+    CHECK(row.mixed);
+    CHECK(row.value == FieldValue{firstTarget});
 }
 
 TEST_CASE("a selection whose entity is gone publishes no components and nothing to add", "[editor][edit]") {

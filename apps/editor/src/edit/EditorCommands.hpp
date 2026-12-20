@@ -26,11 +26,13 @@ namespace TechEngine {
     class Project;
     class ResourceCache;
     struct CameraPathPreview;
+    struct CameraPathSample;
     struct FolderCreateRequest;
     struct MaterialCreateRequest;
     struct ModelImportRequest;
     struct SceneBytes;
     struct SkyImportRequest;
+    enum class CameraPathTiming : std::uint8_t;
     enum class TransformPart : std::uint8_t;
 
     class EditorCommands {
@@ -90,6 +92,12 @@ namespace TechEngine {
         std::error_code createFolder(FolderCreateRequest request);
 
         std::error_code setCameraPathPreview(CameraPathPreview preview);
+
+        std::error_code addCameraPathKey(Entity path, float time, const CameraPathSample& pose);
+
+        std::error_code updateCameraPathKey(Entity key, const CameraPathSample& pose);
+
+        std::error_code distributeCameraPathTimes(Entity path, CameraPathTiming timing, float value);
 
         std::error_code previewDelete(std::vector<std::string> paths, std::uint64_t sequence);
 

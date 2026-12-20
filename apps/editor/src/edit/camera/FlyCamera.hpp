@@ -70,7 +70,13 @@ namespace TechEngine {
         // cancels it.
         void focus(const Vec3& target, float radius);
 
+        // Cancels any easing under way. The camera has no roll, so a rolled rotation arrives level, and its pitch is
+        // clamped to MAX_PITCH_DEGREES.
+        void setPose(const Vec3& position, const Quat& rotation, float verticalFieldOfView, float exposure);
+
         Mat4 getWorld() const;
+
+        Quat getRotation() const;
 
         const Camera& getSettings() const;
 
@@ -114,11 +120,12 @@ namespace TechEngine {
 
         void advanceFocus(float deltaTime);
 
-        Quat getRotation() const;
-
         static bool isSteering(const FlyCameraInput& input);
 
         static Vec3 forwardOf(float yaw, float pitch);
+
+        // A direction straight up or down has no yaw of its own, so it keeps fallbackYaw.
+        static void toYawPitch(const Vec3& direction, float fallbackYaw, float& yaw, float& pitch);
 
         static float wrapAngle(float radians);
     };

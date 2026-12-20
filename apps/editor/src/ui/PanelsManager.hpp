@@ -2,6 +2,7 @@
 
 #include <TechEngine/core/TimingMetrics.hpp>
 
+#include <edit/camera/FlyCamera.hpp>
 #include <ui/SceneViewOptions.hpp>
 #include <ui/ShortcutList.hpp>
 #include <ui/TaskToasts.hpp>
@@ -14,6 +15,7 @@
 #include <ui/panels/InspectorPanel.hpp>
 #include <ui/panels/RendererPanel.hpp>
 #include <ui/panels/SceneViewPanel.hpp>
+#include <ui/panels/TimelinePanel.hpp>
 
 #include <imgui.h>
 
@@ -34,6 +36,7 @@ namespace TechEngine {
         ShortcutList m_shortcuts;
         TransformSpace m_transformSpace = TransformSpace::Local;
         SceneViewOptions m_sceneViewOptions;
+        FlyCamera m_sceneCamera;
         RenderTiming m_renderTiming;
         HierarchyPanel m_hierarchy;
         InspectorPanel m_inspector;
@@ -43,9 +46,11 @@ namespace TechEngine {
         AssetBrowserPanel m_assetBrowser;
         RendererPanel m_renderer;
         BackgroundTasksPanel m_backgroundTasks;
+        TimelinePanel m_timeline;
         TaskToasts m_taskToasts;
         bool m_sceneViewDrawn = false;
         bool m_rendererDrawn = false;
+        bool m_timelineDrawn = false;
 
     public:
         PanelsManager(EditorCommands& commands, ConsoleHistory& consoleHistory, TaskList& taskList, std::function<void()> exportProject, std::function<void()> runProject);
@@ -60,6 +65,9 @@ namespace TechEngine {
         bool wantsCursorLocked() const;
 
         bool isSceneCameraMoving() const;
+
+        // False while the Timeline is hidden, since a hidden panel does not advance its playhead.
+        bool isCameraPathPlaying() const;
 
         // False while the Renderer panel does not show its stats.
         bool getRenderStatsRefresh(double& seconds) const;

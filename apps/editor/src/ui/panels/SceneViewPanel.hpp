@@ -3,7 +3,6 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/client/render/RenderView.hpp>
 
-#include <edit/camera/FlyCamera.hpp>
 #include <ui/SceneViewOptions.hpp>
 #include <ui/TransformSpace.hpp>
 #include <ui/panels/ViewPanel.hpp>
@@ -15,11 +14,12 @@
 
 namespace TechEngine {
     class EditorCommands;
+    class FlyCamera;
 
     class SceneViewPanel final : public ViewPanel {
     private:
         EditorCommands* m_commands = nullptr;
-        FlyCamera m_camera;
+        FlyCamera* m_camera = nullptr;
         bool m_looking = false;
         bool m_panning = false;
         TransformSpace* m_transformSpace = nullptr;
@@ -32,7 +32,7 @@ namespace TechEngine {
         const SceneViewOptions* m_options = nullptr;
 
     public:
-        SceneViewPanel(EditorCommands& commands, TransformSpace& transformSpace, const SceneViewOptions& options);
+        SceneViewPanel(EditorCommands& commands, FlyCamera& camera, TransformSpace& transformSpace, const SceneViewOptions& options);
 
         // While true the window's cursor must be hidden and locked, so a rotation or a pan never stops at the screen's
         // edge. ImGui's TeleportMousePos cannot do it: ImGui drops every mouse position event in the frame after a
