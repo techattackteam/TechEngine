@@ -7,6 +7,7 @@
 #include <edit/EditorCommands.hpp>
 #include <edit/assets/CreateFolderCommand.hpp>
 #include <edit/assets/CreateMaterialCommand.hpp>
+#include <edit/assets/CreateSceneCommand.hpp>
 #include <edit/assets/DeleteAssetsCommand.hpp>
 #include <edit/assets/ImportModelCommand.hpp>
 #include <edit/assets/ImportSkyCommand.hpp>
@@ -103,6 +104,10 @@ namespace TechEngine {
 
     std::error_code EditorCommands::createFolder(FolderCreateRequest request) {
         return submit(std::make_unique<CreateFolderCommand>(*m_files, *m_assets, std::move(request)));
+    }
+
+    std::error_code EditorCommands::createScene(SceneCreateRequest request) {
+        return submit(std::make_unique<CreateSceneCommand>(*m_files, *m_assets, *m_registry, std::move(request)));
     }
 
     std::error_code EditorCommands::setCameraPathPreview(const CameraPathPreview preview) {

@@ -23,7 +23,6 @@
 #include <TechEngine/platform/files/FileAccess.hpp>
 #include <TechEngine/platform/files/MountTable.hpp>
 #include <TechEngine/testing/AppTestAccess.hpp>
-#include <TechEngine/testing/AssertCapture.hpp>
 #include <TechEngine/testing/LogCapture.hpp>
 #include <TechEngine/testing/ScratchDirectory.hpp>
 
@@ -31,6 +30,7 @@
 #include <assets/import/ModelTestFiles.hpp>
 #include <assets/index/AssetIndex.hpp>
 #include <assets/index/AssetTestFiles.hpp>
+#include <edit/assets/CreateSceneCommand.hpp>
 #include <edit/project/SaveSceneCommand.hpp>
 #include <edit/snapshot/EditorSnapshot.hpp>
 #include <project/Project.hpp>
@@ -114,6 +114,10 @@ namespace {
 
         bool registers(const TechEngine::ComponentTypeId type) const {
             return m_registry.find(type) != nullptr;
+        }
+
+        void writeNewScene(const TechEngine::ResourceId id, std::vector<std::byte>& out) {
+            TechEngine::CreateSceneCommand::writeNewScene(m_registry, id, out);
         }
 
         std::error_code startupLoad() {
@@ -236,24 +240,40 @@ namespace {
         return text.find(part) != std::string_view::npos;
     }
 
-    void checkParentWithTwoChildren(const TechEngine::Scene& scene) {
-        const std::vector<TechEngine::Entity> roots = scene.getRoots();
-        REQUIRE(roots.size() == 1);
-        const std::vector<TechEngine::Entity> children = scene.getChildren(roots[0]);
-        REQUIRE(children.size() == 2);
-        CHECK(scene.getChildren(children[0]).empty());
-        CHECK(scene.getChildren(children[1]).empty());
+    bool findRootNamed(const TechEngine::Scene& scene, const std::string_view name, TechEngine::Entity& out) {
+        for (const TechEngine::Entity root: scene.getRoots()) {
+            if (scene.getComponent<TechEngine::Name>(root).value == name) {
+                out = root;
+                return true;
+            }
+        }
+        return false;
     }
 
-    TechEngine::ResourceId meshRendererOnRoot(const TechEngine::Scene& scene) {
+    void checkNewScene(const TechEngine::Scene& scene) {
         const std::vector<TechEngine::Entity> roots = scene.getRoots();
-        REQUIRE(roots.size() == 1);
-        REQUIRE(scene.hasComponent<TechEngine::MeshRenderer>(roots[0]));
-        const TechEngine::MeshRenderer& renderer = scene.getComponent<TechEngine::MeshRenderer>(roots[0]);
-        for (const TechEngine::Entity child: scene.getChildren(roots[0])) {
-            CHECK_FALSE(scene.hasComponent<TechEngine::MeshRenderer>(child));
+        REQUIRE(roots.size() == 2);
+        for (const TechEngine::Entity root: roots) {
+            CHECK(scene.getChildren(root).empty());
+            CHECK_FALSE(scene.hasComponent<TechEngine::MeshRenderer>(root));
         }
-        return renderer.mesh.id;
+        TechEngine::Entity camera;
+        REQUIRE(findRootNamed(scene, "Main Camera", camera));
+        REQUIRE(scene.hasComponent<TechEngine::Camera>(camera));
+        CHECK(scene.getComponent<TechEngine::Camera>(camera).main);
+        TechEngine::Entity sun;
+        REQUIRE(findRootNamed(scene, "Sun", sun));
+        REQUIRE(scene.hasComponent<TechEngine::DirectionalLight>(sun));
+        CHECK(scene.getComponent<TechEngine::DirectionalLight>(sun).sun);
+    }
+
+    void registerNewSceneComponents(TechEngine::ComponentRegistry& registry) {
+        registry.registerComponent<TechEngine::Hierarchy>(TechEngine::Hierarchy::tag);
+        registry.registerComponent<TechEngine::Transform>(TechEngine::Transform::tag);
+        registry.registerComponent<TechEngine::Name>(TechEngine::Name::tag);
+        registry.registerComponent<TechEngine::MeshRenderer>(TechEngine::MeshRenderer::tag);
+        registry.registerComponent<TechEngine::Camera, &TechEngine::Camera::main>(TechEngine::Camera::tag);
+        registry.registerComponent<TechEngine::DirectionalLight, &TechEngine::DirectionalLight::sun>(TechEngine::DirectionalLight::tag);
     }
 
     bool hasRootNamed(const TechEngine::Scene& scene, const std::string_view name) {
@@ -438,7 +458,7 @@ TEST_CASE("the startup load replaces a named startup scene that no asset file ho
     TechEngine::AssetRecord record;
     REQUIRE(editor.getAssetIndex().find(createdId, record));
     CHECK(record.path == STARTUP_SCENE_PATH);
-    checkParentWithTwoChildren(editor.scene());
+    checkNewScene(editor.scene());
     CHECK(editor.sceneHandle().valid());
     CHECK_FALSE(std::filesystem::exists(exportFolder / "Dev"));
     CHECK_FALSE(editor.shouldClose());
@@ -473,52 +493,29 @@ TEST_CASE("the startup load creates a startup scene when the project names none"
         CHECK(id.valid());
     }
 
-    SECTION("it writes a parent with two children to assets/common through the scene writer") {
+    SECTION("it writes Main Camera and Sun to assets/common through the scene writer") {
         const TechEngine::ResourceId id = savedStartupScene(scratch);
         std::vector<std::byte> bytes;
         REQUIRE(editor.files().read(STARTUP_SCENE_PATH, bytes) == std::error_code{});
 
         TechEngine::ComponentRegistry registry;
-        registry.registerComponent<TechEngine::Hierarchy>(TechEngine::Hierarchy::tag);
-        registry.registerComponent<TechEngine::Transform>(TechEngine::Transform::tag);
-        registry.registerComponent<TechEngine::Name>(TechEngine::Name::tag);
-        registry.registerComponent<TechEngine::MeshRenderer>(TechEngine::MeshRenderer::tag);
+        registerNewSceneComponents(registry);
         TechEngine::Scene scene(registry);
         TechEngine::SceneAsset asset;
         REQUIRE(asset.read(bytes, scene) == std::error_code{});
         CHECK(asset.id == id);
 
-        checkParentWithTwoChildren(scene);
+        checkNewScene(scene);
         CHECK(fileCount(scratch.root() / "assets" / "common") == 1);
-
-        TechEngine::AssetRecord mesh;
-        REQUIRE(editor.getAssetIndex().find(meshRendererOnRoot(scene), mesh));
-        CHECK(mesh.path == TRIANGLE_MESH_PATH);
     }
 
-    SECTION("it writes the triangle as a mesh asset to assets/client") {
-        std::vector<std::byte> bytes;
-        REQUIRE(editor.files().read(TRIANGLE_MESH_PATH, bytes) == std::error_code{});
-        TechEngine::Mesh mesh;
-        REQUIRE(mesh.read(bytes) == std::error_code{});
-        CHECK(mesh.id.valid());
-        CHECK(mesh.id != savedStartupScene(scratch));
-        CHECK(mesh.positions == std::vector<TechEngine::Vec3>{TechEngine::Vec3(-0.5f, -0.5f, 0.0f), TechEngine::Vec3(0.5f, -0.5f, 0.0f), TechEngine::Vec3(0.0f, 0.5f, 0.0f)});
-        CHECK(mesh.indices == std::vector<std::uint32_t>{0, 1, 2});
-        CHECK(fileCount(scratch.root() / "assets" / "client") == 2);
-
-        TechEngine::AssetRecord record;
-        REQUIRE(editor.getAssetIndex().find(mesh.id, record));
-        CHECK(record.typeTag == TechEngine::MESH_TYPE_TAG);
-        CHECK(record.side == TechEngine::Side::Client);
-        CHECK(record.path == TRIANGLE_MESH_PATH);
+    SECTION("it writes no mesh") {
+        CHECK_FALSE(std::filesystem::exists(scratch.root() / TRIANGLE_MESH_FILE));
+        CHECK(fileCount(scratch.root() / "assets" / "client") == 1);
     }
 
     SECTION("it leaves the scene in the editor's live scene") {
-        checkParentWithTwoChildren(editor.scene());
-        TechEngine::AssetRecord mesh;
-        REQUIRE(editor.getAssetIndex().find(meshRendererOnRoot(editor.scene()), mesh));
-        CHECK(mesh.path == TRIANGLE_MESH_PATH);
+        checkNewScene(editor.scene());
     }
 
     SECTION("it adds the scene to the id index") {
@@ -528,7 +525,7 @@ TEST_CASE("the startup load creates a startup scene when the project names none"
         CHECK(record.typeTag == TechEngine::SCENE_TYPE_TAG);
         CHECK(record.side == TechEngine::Side::Common);
         CHECK(record.path == STARTUP_SCENE_PATH);
-        CHECK(projectRecordCount(editor.getAssetIndex()) == 3);
+        CHECK(projectRecordCount(editor.getAssetIndex()) == 2);
     }
 
     SECTION("the startup load exports nothing") {
@@ -555,26 +552,29 @@ TEST_CASE("the startup load creates a startup scene when the project names none"
         CHECK(std::filesystem::exists(exportFolder / "Dev" / "assets" / "client.tepack"));
     }
 
-    SECTION("File, Export packs the mesh the scene references into client.tepack") {
-        scratch.writeFile("export/runtime", "runtime");
-        editor.exportProject();
-        const TechEngine::ResourceId meshId = meshRendererOnRoot(editor.scene());
-        TechEngine::MountTable exportMounts;
-        exportMounts.mount("export", exportFolder);
-        const TechEngine::FileAccess exportFiles{exportMounts};
-        TechEngine::PackReader client{exportFiles};
-        REQUIRE(client.open("export://Dev/assets/client.tepack") == std::error_code{});
+    editor.shutdown();
+}
 
-        TechEngine::PackEntry entry;
-        REQUIRE(client.find(meshId, entry));
-        CHECK(entry.typeTag == TechEngine::MESH_TYPE_TAG);
-        std::vector<std::byte> packed;
-        REQUIRE(client.read(entry, packed) == std::error_code{});
-        std::vector<std::byte> onDisk;
-        REQUIRE(editor.files().read(TRIANGLE_MESH_PATH, onDisk) == std::error_code{});
-        CHECK(packed == onDisk);
-    }
+TEST_CASE("a first launch writes the new scene's own bytes as Startup.tescene and opens it", "[editor][window][os]") {
+    ScratchDirectory scratch{"editorStartupSceneIsNewScene"};
+    writeProjectLayout(scratch);
 
+    EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+    editor.bootstrap();
+
+    const TechEngine::ResourceId id = savedStartupScene(scratch);
+    REQUIRE(id.valid());
+    std::vector<std::byte> written;
+    REQUIRE(editor.files().read(STARTUP_SCENE_PATH, written) == std::error_code{});
+    std::vector<std::byte> expected;
+    editor.writeNewScene(id, expected);
+    CHECK(written == expected);
+
+    TechEngine::EditorSnapshot snapshot;
+    REQUIRE(editor.takeSnapshot(snapshot));
+    CHECK(snapshot.openScene.id == id);
+    CHECK(snapshot.openScene.path == STARTUP_SCENE_PATH);
+    checkNewScene(editor.scene());
     editor.shutdown();
 }
 
@@ -745,13 +745,11 @@ TEST_CASE("a later launch finds the saved startup scene and creates nothing", "[
 
     std::vector<std::byte> firstScene;
     std::vector<std::byte> firstManifest;
-    std::vector<std::byte> firstMesh;
     {
         EditorProbe first{scratch.root(), exportFolder};
         first.bootstrap();
         REQUIRE(first.files().read(STARTUP_SCENE_PATH, firstScene) == std::error_code{});
         REQUIRE(first.files().read(MANIFEST_PATH, firstManifest) == std::error_code{});
-        REQUIRE(first.files().read(TRIANGLE_MESH_PATH, firstMesh) == std::error_code{});
         first.shutdown();
     }
     const TechEngine::ResourceId firstId = savedStartupScene(scratch);
@@ -762,17 +760,14 @@ TEST_CASE("a later launch finds the saved startup scene and creates nothing", "[
 
     std::vector<std::byte> secondScene;
     std::vector<std::byte> secondManifest;
-    std::vector<std::byte> secondMesh;
     REQUIRE(second.files().read(STARTUP_SCENE_PATH, secondScene) == std::error_code{});
     REQUIRE(second.files().read(MANIFEST_PATH, secondManifest) == std::error_code{});
-    REQUIRE(second.files().read(TRIANGLE_MESH_PATH, secondMesh) == std::error_code{});
     CHECK(secondScene == firstScene);
     CHECK(secondManifest == firstManifest);
-    CHECK(secondMesh == firstMesh);
     CHECK(savedStartupScene(scratch) == firstId);
-    CHECK(projectRecordCount(second.getAssetIndex()) == 2);
+    CHECK(projectRecordCount(second.getAssetIndex()) == 1);
     CHECK(fileCount(scratch.root() / "assets" / "common") == 1);
-    CHECK(fileCount(scratch.root() / "assets" / "client") == 1);
+    CHECK(fileCount(scratch.root() / "assets" / "client") == 0);
     second.shutdown();
 }
 
@@ -781,48 +776,24 @@ TEST_CASE("a later launch opens on the saved startup scene through the cache", "
     writeProjectLayout(scratch);
     const std::filesystem::path exportFolder = scratch.makeDirectory("export");
 
-    TechEngine::ResourceId meshId;
     {
         EditorProbe first{scratch.root(), exportFolder};
         first.bootstrap();
-        meshId = meshRendererOnRoot(first.scene());
         first.shutdown();
     }
-    REQUIRE(meshId.valid());
 
     EditorProbe second{scratch.root(), exportFolder};
     second.bootstrap();
 
-    checkParentWithTwoChildren(second.scene());
-
-    SECTION("it holds the scene as one Ready cache entry") {
-        const TechEngine::ResourceHandle<TechEngine::SceneBytes> handle = second.sceneHandle();
-        REQUIRE(handle.valid());
-        TechEngine::ResourceState state = TechEngine::ResourceState::Pending;
-        REQUIRE(second.resources().getState(handle, state));
-        CHECK(state == TechEngine::ResourceState::Ready);
-        std::uint32_t acquires = 0;
-        REQUIRE(second.resources().getAcquireCount(handle, acquires));
-        CHECK(acquires == 1);
-    }
-
-    SECTION("it acquires the mesh its root references and fills the handle") {
-        const std::vector<TechEngine::Entity> roots = second.scene().getRoots();
-        REQUIRE(roots.size() == 1);
-        REQUIRE(second.scene().hasComponent<TechEngine::MeshRenderer>(roots[0]));
-        const TechEngine::MeshRenderer& renderer = second.scene().getComponent<TechEngine::MeshRenderer>(roots[0]);
-        CHECK(renderer.mesh.id == meshId);
-        REQUIRE(renderer.mesh.handle.valid());
-
-        TechEngine::ResourceState state = TechEngine::ResourceState::Pending;
-        REQUIRE(second.resources().getState(renderer.mesh.handle, state));
-        CHECK(state == TechEngine::ResourceState::Ready);
-        const TechEngine::Mesh* mesh = second.resources().resolve(renderer.mesh.handle);
-        REQUIRE(mesh != nullptr);
-        CHECK(mesh->id == meshId);
-        CHECK(mesh->positions == std::vector<TechEngine::Vec3>{TechEngine::Vec3(-0.5f, -0.5f, 0.0f), TechEngine::Vec3(0.5f, -0.5f, 0.0f), TechEngine::Vec3(0.0f, 0.5f, 0.0f)});
-        CHECK(mesh->indices == std::vector<std::uint32_t>{0, 1, 2});
-    }
+    checkNewScene(second.scene());
+    const TechEngine::ResourceHandle<TechEngine::SceneBytes> handle = second.sceneHandle();
+    REQUIRE(handle.valid());
+    TechEngine::ResourceState state = TechEngine::ResourceState::Pending;
+    REQUIRE(second.resources().getState(handle, state));
+    CHECK(state == TechEngine::ResourceState::Ready);
+    std::uint32_t acquires = 0;
+    REQUIRE(second.resources().getAcquireCount(handle, acquires));
+    CHECK(acquires == 1);
 
     second.shutdown();
 }
@@ -834,27 +805,15 @@ TEST_CASE("a created startup scene is loaded back through the cache, so an asset
     EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
     editor.bootstrap();
 
-    checkParentWithTwoChildren(editor.scene());
-
-    SECTION("it holds the created scene as one Ready cache entry") {
-        const TechEngine::ResourceHandle<TechEngine::SceneBytes> handle = editor.sceneHandle();
-        REQUIRE(handle.valid());
-        TechEngine::ResourceState state = TechEngine::ResourceState::Pending;
-        REQUIRE(editor.resources().getState(handle, state));
-        CHECK(state == TechEngine::ResourceState::Ready);
-        std::uint32_t acquires = 0;
-        REQUIRE(editor.resources().getAcquireCount(handle, acquires));
-        CHECK(acquires == 1);
-    }
-
-    SECTION("it fills the triangle's handle on the root's MeshRenderer") {
-        const TechEngine::ResourceId meshId = meshRendererOnRoot(editor.scene());
-        const TechEngine::MeshRenderer& renderer = editor.scene().getComponent<TechEngine::MeshRenderer>(editor.scene().getRoots()[0]);
-        REQUIRE(renderer.mesh.handle.valid());
-        const TechEngine::Mesh* mesh = editor.resources().resolve(renderer.mesh.handle);
-        REQUIRE(mesh != nullptr);
-        CHECK(mesh->id == meshId);
-    }
+    checkNewScene(editor.scene());
+    const TechEngine::ResourceHandle<TechEngine::SceneBytes> handle = editor.sceneHandle();
+    REQUIRE(handle.valid());
+    TechEngine::ResourceState state = TechEngine::ResourceState::Pending;
+    REQUIRE(editor.resources().getState(handle, state));
+    CHECK(state == TechEngine::ResourceState::Ready);
+    std::uint32_t acquires = 0;
+    REQUIRE(editor.resources().getAcquireCount(handle, acquires));
+    CHECK(acquires == 1);
 
     editor.shutdown();
 }
@@ -942,7 +901,7 @@ TEST_CASE("the startup load keeps the editor open, with no renderer settings hel
 
     CHECK_FALSE(editor.rendererSettingsHandle().valid());
     CHECK_FALSE(editor.shouldClose());
-    CHECK(editor.scene().getRoots().size() == 1);
+    CHECK(editor.scene().getRoots().size() == 2);
     CHECK(logs.contains("project.toml"));
     editor.shutdown();
 }
@@ -975,7 +934,7 @@ TEST_CASE("a named startup scene that does not parse leaves the editor open on a
     REQUIRE(editor.files().read(STARTUP_SCENE_PATH, after) == std::error_code{});
     CHECK(after == original);
     CHECK(fileCount(scratch.root() / "assets" / "common") == 1);
-    CHECK_FALSE(std::filesystem::exists(scratch.root() / TRIANGLE_MESH_FILE));
+    CHECK(fileCount(scratch.root() / "assets" / "client") == 0);
     editor.shutdown();
 }
 
@@ -1092,7 +1051,7 @@ TEST_CASE("the startup load does not overwrite a Startup.tescene the index skipp
     CHECK(editor.scene().getRoots().empty());
     CHECK_FALSE(editor.sceneHandle().valid());
     CHECK_FALSE(savedStartupScene(scratch).valid());
-    CHECK_FALSE(std::filesystem::exists(scratch.root() / TRIANGLE_MESH_FILE));
+    CHECK(fileCount(scratch.root() / "assets" / "client") == 0);
     CHECK(projectRecordCount(editor.getAssetIndex()) == 0);
 
     editor.saveScene();
@@ -1103,13 +1062,11 @@ TEST_CASE("the startup load does not overwrite a Startup.tescene the index skipp
     editor.shutdown();
 }
 
-TEST_CASE("a new startup scene reuses an indexed Triangle.temesh", "[editor][window][os]") {
-    ScratchDirectory scratch{"editorReusesTriangleMesh"};
+TEST_CASE("a new startup scene leaves an indexed Triangle.temesh on disk and references no mesh", "[editor][window][os]") {
+    ScratchDirectory scratch{"editorLeavesTriangleMesh"};
     writeProjectLayout(scratch);
-    constexpr TechEngine::ResourceId meshId{0x0abcdef012345678};
-    // The created scene is loaded back, so a mesh that does not parse would fail that load.
     TechEngine::Mesh mesh;
-    mesh.id = meshId;
+    mesh.id = TechEngine::ResourceId{0x0abcdef012345678};
     mesh.positions = {TechEngine::Vec3(0.0f), TechEngine::Vec3(1.0f, 0.0f, 0.0f), TechEngine::Vec3(0.0f, 1.0f, 0.0f)};
     mesh.indices = {0, 1, 2};
     mesh.slots = {TechEngine::MeshSlot{"Slot 0", 0, 3, TechEngine::ResourceId{}}};
@@ -1123,33 +1080,30 @@ TEST_CASE("a new startup scene reuses an indexed Triangle.temesh", "[editor][win
     std::vector<std::byte> after;
     REQUIRE(editor.files().read(TRIANGLE_MESH_PATH, after) == std::error_code{});
     CHECK(after == original);
-    CHECK(meshRendererOnRoot(editor.scene()) == meshId);
+    checkNewScene(editor.scene());
     CHECK(savedStartupScene(scratch).valid());
     CHECK(projectRecordCount(editor.getAssetIndex()) == 2);
     CHECK(fileCount(scratch.root() / "assets" / "client") == 1);
     editor.shutdown();
 }
 
-TEST_CASE("the startup load does not overwrite a Triangle.temesh the index skipped", "[editor][window][os]") {
-    ScratchDirectory scratch{"editorKeepsUnindexedTriangleMesh"};
+TEST_CASE("a Triangle.temesh the index skipped no longer stops the first launch", "[editor][window][os]") {
+    ScratchDirectory scratch{"editorIgnoresUnindexedTriangleMesh"};
     writeProjectLayout(scratch);
     const std::vector<std::byte> original = TechEngineTests::assetBytes(TechEngine::MESH_KIND, TechEngine::ResourceId(), "mesh");
     TechEngineTests::writeBytes(scratch, TRIANGLE_MESH_FILE, original);
 
     EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
     editor.prepare();
-    {
-        const TechEngineTests::FatalAssertGuard guard;
-        REQUIRE_THROWS_AS(editor.startupLoad(), TechEngineTests::AssertFired);
-    }
+    REQUIRE(editor.startupLoad() == std::error_code{});
 
     std::vector<std::byte> after;
     REQUIRE(editor.files().read(TRIANGLE_MESH_PATH, after) == std::error_code{});
     CHECK(after == original);
-    CHECK_FALSE(std::filesystem::exists(scratch.root() / STARTUP_SCENE_FILE));
-    CHECK_FALSE(savedStartupScene(scratch).valid());
-    CHECK(projectRecordCount(editor.getAssetIndex()) == 0);
-    CHECK(editor.scene().getRoots().empty());
+    CHECK(std::filesystem::is_regular_file(scratch.root() / STARTUP_SCENE_FILE));
+    CHECK(savedStartupScene(scratch).valid());
+    CHECK(projectRecordCount(editor.getAssetIndex()) == 1);
+    checkNewScene(editor.scene());
     editor.shutdown();
 }
 
@@ -1164,7 +1118,7 @@ TEST_CASE("the startup load creates nothing from a model source in the project",
     editor.waitForImports();
 
     CHECK(fileCount(sourceFolder) == 1);
-    CHECK(projectRecordCount(editor.getAssetIndex()) == 2);
+    CHECK(projectRecordCount(editor.getAssetIndex()) == 1);
     editor.shutdown();
 }
 
@@ -1320,20 +1274,14 @@ TEST_CASE("an editor destroyed without shutdown still saves its panel layout", "
 }
 
 static void checkStartupSnapshot(const TechEngine::EditorSnapshot& snapshot, const TechEngine::Scene& scene) {
+    checkNewScene(scene);
     const std::vector<TechEngine::Entity> roots = scene.getRoots();
-    REQUIRE(roots.size() == 1);
-    const std::vector<TechEngine::Entity> children = scene.getChildren(roots[0]);
-    REQUIRE(children.size() == 2);
-    REQUIRE(snapshot.hierarchy.size() == 3);
-    CHECK(snapshot.hierarchy[0].entity == roots[0]);
-    CHECK(snapshot.hierarchy[0].depth == 0);
-    CHECK(snapshot.hierarchy[0].childCount == 2);
-    CHECK(snapshot.hierarchy[1].entity == children[0]);
-    CHECK(snapshot.hierarchy[1].depth == 1);
-    CHECK(snapshot.hierarchy[2].entity == children[1]);
-    CHECK(snapshot.hierarchy[2].depth == 1);
-    for (const TechEngine::HierarchyRow& row: snapshot.hierarchy) {
-        CHECK(row.name == "Entity");
+    REQUIRE(snapshot.hierarchy.size() == roots.size());
+    for (std::size_t i = 0; i < roots.size(); i++) {
+        CHECK(snapshot.hierarchy[i].entity == roots[i]);
+        CHECK(snapshot.hierarchy[i].depth == 0);
+        CHECK(snapshot.hierarchy[i].childCount == 0);
+        CHECK(snapshot.hierarchy[i].name == scene.getComponent<TechEngine::Name>(roots[i]).value);
     }
     CHECK(snapshot.selection.empty());
     CHECK(snapshot.editRevision == snapshot.savedRevision);
@@ -1404,11 +1352,10 @@ TEST_CASE("the startup snapshot carries the index's listing and revision, with t
     REQUIRE(snapshot.listing.size() == index.getListing().size());
 
     const TechEngine::ResourceId sceneId = savedStartupScene(scratch);
-    for (const std::string_view path: {"project://assets/common/Startup.tescene", "project://assets/client/Triangle.temesh"}) {
-        const auto created = std::ranges::find(snapshot.listing, path, &TechEngine::ListedEntry::path);
-        REQUIRE(created != snapshot.listing.end());
-        CHECK(created->kind == TechEngine::ListedKind::Asset);
-    }
+    const auto created = std::ranges::find(snapshot.listing, STARTUP_SCENE_PATH, &TechEngine::ListedEntry::path);
+    REQUIRE(created != snapshot.listing.end());
+    CHECK(created->kind == TechEngine::ListedKind::Asset);
+    CHECK(std::ranges::find(snapshot.listing, TRIANGLE_MESH_PATH, &TechEngine::ListedEntry::path) == snapshot.listing.end());
     const auto scene = std::ranges::find(snapshot.listing, sceneId, &TechEngine::ListedEntry::id);
     REQUIRE(scene != snapshot.listing.end());
     CHECK(scene->path == "project://assets/common/Startup.tescene");
@@ -1510,7 +1457,7 @@ TEST_CASE("a save writes the live scene over the startup scene the editor create
     EditorProbe second{scratch.root(), exportFolder};
     second.bootstrap();
 
-    CHECK(second.scene().getRoots().size() == 2);
+    CHECK(second.scene().getRoots().size() == 3);
     CHECK(hasRootNamed(second.scene(), "Added"));
     CHECK(savedStartupScene(scratch) == createdId);
     CHECK(fileCount(scratch.root() / "assets" / "common") == 1);
@@ -1530,9 +1477,9 @@ TEST_CASE("a save writes over the startup scene a later launch loaded", "[editor
         EditorProbe second{scratch.root(), exportFolder};
         second.bootstrap();
         TechEngine::Scene& scene = AppTestAccess::scene(second);
-        const std::vector<TechEngine::Entity> roots = scene.getRoots();
-        REQUIRE(roots.size() == 1);
-        scene.getComponent<TechEngine::Name>(roots[0]).value = "Renamed";
+        TechEngine::Entity camera;
+        REQUIRE(findRootNamed(scene, "Main Camera", camera));
+        scene.getComponent<TechEngine::Name>(camera).value = "Renamed";
 
         second.saveScene();
         second.shutdown();
@@ -1541,8 +1488,10 @@ TEST_CASE("a save writes over the startup scene a later launch loaded", "[editor
     EditorProbe third{scratch.root(), exportFolder};
     third.bootstrap();
 
-    checkParentWithTwoChildren(third.scene());
+    CHECK(third.scene().getRoots().size() == 2);
     CHECK(hasRootNamed(third.scene(), "Renamed"));
+    CHECK(hasRootNamed(third.scene(), "Sun"));
+    CHECK_FALSE(hasRootNamed(third.scene(), "Main Camera"));
     CHECK(fileCount(scratch.root() / "assets" / "common") == 1);
     third.shutdown();
 }

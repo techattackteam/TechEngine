@@ -15,7 +15,6 @@
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
 #include <TechEngine/core/renderer/RendererSettings.hpp>
-#include <TechEngine/core/resources/AssetRef.hpp>
 #include <TechEngine/core/resources/Side.hpp>
 #include <TechEngine/core/scene/SceneAsset.hpp>
 #include <TechEngine/core/shader/Shader.hpp>
@@ -26,6 +25,7 @@
 #include <EditorApp.hpp>
 #include <assets/import/ShaderImporter.hpp>
 #include <assets/index/AssetPaths.hpp>
+#include <edit/assets/CreateSceneCommand.hpp>
 #include <edit/project/ExportCommand.hpp>
 #include <edit/project/OpenSceneCommand.hpp>
 #include <ui/EditorTheme.hpp>
@@ -58,7 +58,6 @@ namespace TechEngine {
     static constexpr std::string_view ENGINE_SHADERS_FOLDER = "engine://assets/client/shaders";
     static constexpr std::string_view ENGINE_RENDERER_SETTINGS_PATH = "engine://assets/client/Renderer.terenderer";
     static constexpr std::string_view STARTUP_SCENE_PATH = "project://assets/common/Startup.tescene";
-    static constexpr std::string_view TRIANGLE_MESH_PATH = "project://assets/client/Triangle.temesh";
     static constexpr std::string_view LAYOUT_FOLDER = "project://editorSettings";
     static constexpr std::string_view LAYOUT_PATH = "project://editorSettings/layout.ini";
 
@@ -250,38 +249,8 @@ namespace TechEngine {
         if (rendererSettings != nullptr) {
             snapshot.rendererTonemap = rendererSettings->tonemap;
         }
-        logSelectedTransform(scene, snapshot);
         m_snapshotSlot.publish(std::move(snapshot));
         wakeMainThread();
-    }
-
-    void EditorApp::logSelectedTransform(const Scene& scene, const EditorSnapshot& snapshot) {
-        const Entity selected = snapshot.active;
-        if (snapshot.editRevision == m_loggedEditRevision || !scene.contains(selected)) {
-            return;
-        }
-        m_loggedEditRevision = snapshot.editRevision;
-
-        // Read from the live Scene after the batch, so the world values show the scene's own propagation.
-        const Transform& transform = scene.getComponent<Transform>(selected);
-        const TransformValues& local = transform.getLocal();
-        const Vec3 euler = Transform::toEulerDegrees(local.rotation);
-        const Vec3 world = transform.getWorld().position;
-        TE_LOGGER_DEBUG(
-            "Scene: entity {0} local position ({1:.3f}, {2:.3f}, {3:.3f}) rotation ({4:.3f}, {5:.3f}, {6:.3f}) scale ({7:.3f}, {8:.3f}, {9:.3f}), world position ({10:.3f}, {11:.3f}, {12:.3f})",
-            selected,
-            local.position.x,
-            local.position.y,
-            local.position.z,
-            euler.x,
-            euler.y,
-            euler.z,
-            local.scale.x,
-            local.scale.y,
-            local.scale.z,
-            world.x,
-            world.y,
-            world.z);
     }
 
     void EditorApp::describeFrameExtraction(FrameExtractionOptions& out) const {
@@ -616,14 +585,14 @@ namespace TechEngine {
             TE_LOGGER_WARN("{0} names no startup scene, so the existing {1} becomes it", MANIFEST_PATH, STARTUP_SCENE_PATH);
             id = existing->id;
         } else {
-            // Checked before the mesh is created, so a refused scene leaves no mesh behind.
             const std::error_code pathError = checkNewAssetPath(STARTUP_SCENE_PATH);
             if (pathError) {
                 TE_LOGGER_ERROR("{0} exists but is not an indexed asset, so it is not overwritten and the editor opens on an empty scene: {1}", STARTUP_SCENE_PATH, pathError.message());
                 return;
             }
-            id = writeStartupScene(scene);
-            scene.clear();
+            id = createAsset(STARTUP_SCENE_PATH, SCENE_TYPE_TAG, Side::Common, [this](const ResourceId newId, std::vector<std::byte>& bytes) {
+                CreateSceneCommand::writeNewScene(m_registry, newId, bytes);
+            });
         }
 
         const std::error_code loadError = OpenSceneCommand{m_session, m_resources, m_sceneHandle, m_assets, id}.open(scene);
@@ -634,42 +603,6 @@ namespace TechEngine {
         m_project.setExportStartupScene(Role::Client, id);
         const std::error_code saveError = m_project.save(m_files, MANIFEST_PATH);
         TE_CHECK(!saveError, "Failed to save {0}: {1}", MANIFEST_PATH, saveError.message());
-    }
-
-    ResourceId EditorApp::writeStartupScene(Scene& scene) {
-        const ResourceId meshId = findOrCreateTriangleMesh();
-
-        const Entity parent = scene.createEntity();
-        const Entity firstChild = scene.createEntity();
-        const Entity secondChild = scene.createEntity();
-        const bool firstParented = scene.setParent(firstChild, parent, 0);
-        TE_CHECK(firstParented, "Failed to parent the startup scene's first child");
-        const bool secondParented = scene.setParent(secondChild, parent, 1);
-        TE_CHECK(secondParented, "Failed to parent the startup scene's second child");
-        scene.addComponent<MeshRenderer>(parent, MeshRenderer{AssetRef<Mesh>{meshId, {}}});
-
-        return createAsset(STARTUP_SCENE_PATH, SCENE_TYPE_TAG, Side::Common, [&scene](const ResourceId id, std::vector<std::byte>& bytes) {
-            SceneAsset{id}.write(scene, bytes);
-        });
-    }
-
-    ResourceId EditorApp::findOrCreateTriangleMesh() {
-        const std::vector<AssetRecord>& records = m_assets.getRecords();
-        const auto existing = std::ranges::find_if(records, [](const AssetRecord& record) {
-            return record.path == TRIANGLE_MESH_PATH && record.typeTag == MESH_TYPE_TAG;
-        });
-        if (existing != records.end()) {
-            return existing->id;
-        }
-
-        return createAsset(TRIANGLE_MESH_PATH, MESH_TYPE_TAG, Side::Client, [](const ResourceId id, std::vector<std::byte>& bytes) {
-            Mesh mesh;
-            mesh.id = id;
-            mesh.positions = {Vec3(-0.5f, -0.5f, 0.0f), Vec3(0.5f, -0.5f, 0.0f), Vec3(0.0f, 0.5f, 0.0f)};
-            mesh.indices = {0, 1, 2};
-            mesh.slots = {MeshSlot{"Slot 0", 0, 3, ResourceId{}}};
-            mesh.write(bytes);
-        });
     }
 
     ResourceId EditorApp::createAsset(const std::string_view path, const StringId typeTag, const Side side, const std::function<void(ResourceId, std::vector<std::byte>&)>& write) {

@@ -94,8 +94,6 @@ namespace TechEngine {
 
         bool takeSnapshot(EditorSnapshot& out);
 
-        void logSelectedTransform(const Scene& scene, const EditorSnapshot& snapshot);
-
         // Simulation thread only, or before the simulation starts.
         EditSession& getSession();
 
@@ -155,10 +153,6 @@ namespace TechEngine {
         void importEngineAssets();
 
         void createStartupScene(Scene& scene);
-
-        ResourceId writeStartupScene(Scene& scene);
-
-        ResourceId findOrCreateTriangleMesh();
 
         ResourceId createAsset(std::string_view path, StringId typeTag, Side side, const std::function<void(ResourceId, std::vector<std::byte>&)>& write);
 
