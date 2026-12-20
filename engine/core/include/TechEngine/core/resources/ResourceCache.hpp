@@ -134,6 +134,10 @@ namespace TechEngine {
             return entryError(handle.slot(), out);
         }
 
+        bool getError(const ResourceSlotId slot, std::error_code& out) const {
+            return entryError(slot, out);
+        }
+
         template<typename T>
         std::error_code addDependency(const ResourceHandle<T> holder, const ResourceId dependency, ResourceSlotId& out) {
             return addEntryDependency(holder.slot(), dependency, out);

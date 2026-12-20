@@ -990,6 +990,70 @@ TEST_CASE("a reference that fails to load fails the load, leaves the Scene empty
     }
 }
 
+// A scene whose reference fails is never held, so the held scene takes the reference with
+// addDependency, the way a refused placement leaves one on the live scene's entry.
+static ResourceHandle<SceneAssetLinkedAsset> holdUnderSecondScene(SceneLoadHarness& harness, Scene& heldScene, ResourceHandle<SceneBytes>& held) {
+    harness.source.addAsset(SECOND_SCENE_ASSET_ID, writeSmallHierarchy(SECOND_SCENE_ASSET_ID));
+    REQUIRE(SceneAsset{SECOND_SCENE_ASSET_ID}.load(harness.cache, heldScene, held) == std::error_code{});
+    TechEngine::ResourceSlotId slot;
+    REQUIRE(harness.cache.addDependency(held, LINKED_ASSET_ID, slot) == std::error_code{});
+    harness.cache.runLoadingPhase();
+    return ResourceHandle<SceneAssetLinkedAsset>{slot.index, slot.generation};
+}
+
+TEST_CASE("a reference that already Failed under a held scene fails the load with that entry's error and leaves the Scene empty", "[core][scene][resources]") {
+    SceneLoadHarness harness;
+    registerLinkedAssetLoader(harness.cache);
+    harness.source.addAsset(SCENE_ASSET_ID, writeLinkedScene());
+    harness.source.addAsset(LINKED_ASSET_ID, {});
+    harness.source.addAsset(SECOND_LINKED_ASSET_ID, writeLinkedAsset());
+    ComponentRegistry registry;
+    registerLinkComponents(registry);
+    Scene heldScene(registry);
+    Scene scene(registry);
+    ResourceHandle<SceneBytes> held;
+    const ResourceHandle<SceneAssetLinkedAsset> failed = holdUnderSecondScene(harness, heldScene, held);
+    REQUIRE(linkedState(harness.cache, failed) == ResourceState::Failed);
+    ResourceHandle<SceneBytes> handle;
+
+    REQUIRE(SceneAsset{SCENE_ASSET_ID}.load(harness.cache, scene, handle) == ReadError::BadMagic);
+
+    REQUIRE_FALSE(handle.valid());
+    REQUIRE(scene.getRoots().empty());
+
+    harness.cache.drainFrees();
+
+    REQUIRE(harness.countAfterRequestingAgain(SCENE_ASSET_ID) == 1);
+    CHECK(linkedAcquireCount(harness.cache, failed) == 1);
+    CHECK(linkedState(harness.cache, failed) == ResourceState::Failed);
+    CHECK(harness.acquireCount(held) == 1);
+    checkSmallHierarchyShape(heldScene);
+}
+
+TEST_CASE("a reference that is Ready under a held scene still loads, and both scenes hold its one entry", "[core][scene][resources]") {
+    SceneLoadHarness harness;
+    registerLinkedAssetLoader(harness.cache);
+    harness.source.addAsset(SCENE_ASSET_ID, writeLinkedScene());
+    harness.source.addAsset(LINKED_ASSET_ID, writeLinkedAsset());
+    harness.source.addAsset(SECOND_LINKED_ASSET_ID, writeLinkedAsset());
+    ComponentRegistry registry;
+    registerLinkComponents(registry);
+    Scene heldScene(registry);
+    Scene scene(registry);
+    ResourceHandle<SceneBytes> held;
+    const ResourceHandle<SceneAssetLinkedAsset> shared = holdUnderSecondScene(harness, heldScene, held);
+    REQUIRE(linkedState(harness.cache, shared) == ResourceState::Ready);
+    ResourceHandle<SceneBytes> handle;
+
+    REQUIRE(SceneAsset{SCENE_ASSET_ID}.load(harness.cache, scene, handle) == std::error_code{});
+
+    REQUIRE(handle.valid());
+    const SmallHierarchy hierarchy = getLoadedSmallHierarchy(scene);
+    CHECK(scene.getComponent<SceneAssetLink>(hierarchy.root).asset.handle == shared);
+    CHECK(linkedAcquireCount(harness.cache, shared) == 2);
+    CHECK(linkedState(harness.cache, shared) == ResourceState::Ready);
+}
+
 TEST_CASE("a referenced id no file holds does not fail the load, warns, and its handle names a Missing entry", "[core][scene][resources]") {
     const TechEngineTests::LogCaptureGuard logs;
     SceneLoadHarness harness;
