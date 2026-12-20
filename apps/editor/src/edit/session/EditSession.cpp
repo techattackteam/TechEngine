@@ -84,6 +84,20 @@ namespace TechEngine {
         m_sceneFile = std::move(file);
     }
 
+    void EditSession::switchScene(SceneFile file) {
+        m_sceneFile = std::move(file);
+        m_selection.clear();
+        m_active = {};
+        m_records.clear();
+        m_gesture = 0;
+        m_gestureEntities.clear();
+        m_cameraPathPreview = {};
+        m_deletePreview = {};
+        m_editRevision++;
+        m_savedRevision = m_editRevision;
+        m_sceneRevision++;
+    }
+
     bool EditSession::getSceneFile(SceneFile& out) const {
         if (m_sceneFile.path.empty()) {
             return false;
@@ -152,6 +166,8 @@ namespace TechEngine {
         out.mainCameraExposure = out.hasMainCamera ? scene.getComponent<Camera>(mainCamera).exposure : 0.0f;
         out.editRevision = m_editRevision;
         out.savedRevision = m_savedRevision;
+        out.openScene = m_sceneFile;
+        out.sceneRevision = m_sceneRevision;
         out.deletePreview = m_deletePreview;
     }
 

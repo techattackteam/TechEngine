@@ -75,6 +75,10 @@ namespace TechEngine {
         m_camera->update(input, io.DeltaTime);
     }
 
+    void SceneViewPanel::resetForScene() {
+        m_gizmoDragging = false;
+    }
+
     bool SceneViewPanel::wantsCursorLocked() const {
         return m_looking || m_panning;
     }

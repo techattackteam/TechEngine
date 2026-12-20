@@ -97,7 +97,7 @@ public:
         return m_resources;
     }
 
-    const TechEngine::ResourceHandle<TechEngine::SceneBytes>& getSceneHandle() const {
+    TechEngine::ResourceHandle<TechEngine::SceneBytes>& getSceneHandle() {
         return m_sceneHandle;
     }
 
@@ -357,6 +357,8 @@ TEST_CASE("every sender method returns the queue's refusal to its caller", "[edi
         commands.deleteAssets({"project://assets/client/Kart.gltf"}),
         commands.save(),
         commands.saveAndClose(),
+        commands.openScene(TechEngine::ResourceId{0x5C}),
+        commands.saveAndOpen(TechEngine::ResourceId{0x5C}),
     };
 
     CHECK(std::ranges::all_of(results, [](const std::error_code& result) {

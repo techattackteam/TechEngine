@@ -1,11 +1,14 @@
 #pragma once
 
+#include <TechEngine/core/resources/ResourceId.hpp>
+
 #include <ui/creators/AssetCreator.hpp>
 #include <ui/panels/Panel.hpp>
 #include <ui/widgets/TextEditField.hpp>
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -22,6 +25,7 @@ namespace TechEngine {
     class AssetBrowserPanel final : public Panel {
     private:
         EditorCommands* m_commands = nullptr;
+        std::function<void(ResourceId scene, std::string path)> m_openScene;
         std::vector<std::unique_ptr<AssetCreator>> m_creators;
         // Read from the layout before any listing arrives, so it may name a folder that is gone.
         std::string m_openFolder;
@@ -42,7 +46,7 @@ namespace TechEngine {
         std::uint64_t m_deleteSequence = 0;
 
     public:
-        explicit AssetBrowserPanel(EditorCommands& commands);
+        AssetBrowserPanel(EditorCommands& commands, std::function<void(ResourceId scene, std::string path)> openScene);
 
         // Call before the layout loads, or the remembered folder is never read. ImGui keeps this panel's address,
         // so the panel must not move afterwards.

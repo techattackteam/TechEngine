@@ -34,6 +34,7 @@
 #include <edit/project/SaveSceneCommand.hpp>
 #include <edit/snapshot/EditorSnapshot.hpp>
 #include <project/Project.hpp>
+#include <ui/ClosePrompt.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <imgui.h>
@@ -73,13 +74,16 @@ namespace {
 
         using TechEngine::EditorApp::canRun;
         using TechEngine::EditorApp::describeFrameExtraction;
+        using TechEngine::EditorApp::handleCloseChoice;
         using TechEngine::EditorApp::mainThreadUpdate;
         using TechEngine::EditorApp::pollRuntime;
         using TechEngine::EditorApp::publishEdits;
+        using TechEngine::EditorApp::requestOpenScene;
         using TechEngine::EditorApp::runProject;
         using TechEngine::EditorApp::shouldClose;
         using TechEngine::EditorApp::shutdown;
         using TechEngine::EditorApp::simulationTicks;
+        using TechEngine::EditorApp::stopRequested;
         using TechEngine::EditorApp::takeSnapshot;
         using TechEngine::EditorApp::waitForImports;
         using TechEngine::EditorApp::wakeMainThread;
@@ -162,6 +166,13 @@ namespace {
             getSession().setCameraPathPreview(preview);
         }
 
+        void markEdited() {
+            getSession().recordSceneChange();
+            publishEdits(AppTestAccess::scene(*this));
+            wakeMainThread();
+            mainThreadUpdate();
+        }
+
         void saveScene() {
             TechEngine::SaveSceneCommand command{getSession(), m_files, *this, TechEngine::AfterSave::KeepOpen};
             command.apply(AppTestAccess::scene(*this));
@@ -175,6 +186,8 @@ namespace {
     constexpr std::string_view STARTUP_SCENE_FILE = "assets/common/Startup.tescene";
     constexpr std::string_view STARTUP_SCENE_PATH = "project://assets/common/Startup.tescene";
     constexpr std::string_view MANIFEST_PATH = "project://project.toml";
+    constexpr TechEngine::ResourceId OTHER_SCENE_ID{0x0BE5CE7E000000AA};
+    constexpr std::string_view OTHER_SCENE_PATH = "project://assets/common/Other.tescene";
     constexpr std::string_view TRIANGLE_MESH_FILE = "assets/client/Triangle.temesh";
     constexpr std::string_view TRIANGLE_MESH_PATH = "project://assets/client/Triangle.temesh";
     constexpr std::string_view SPONZA_SOURCE_FILE = "assets/client/glTF/Sponza.gltf";
@@ -579,6 +592,81 @@ TEST_CASE("File, Export and File, Run export nothing when the simulation refuses
 
     CHECK(editor.canRun());
     CHECK_FALSE(std::filesystem::exists(exportFolder / "Dev"));
+    editor.shutdown();
+}
+
+TEST_CASE("a double-click on the open scene sends nothing, and on another scene with no unsaved edits sends the open", "[editor][window][open][os]") {
+    ScratchDirectory scratch{"editorOpenScene"};
+    writeProjectLayout(scratch);
+    EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+    editor.bootstrap();
+    editor.wakeMainThread();
+    editor.mainThreadUpdate();
+    const TechEngine::ResourceId startupScene = savedStartupScene(scratch);
+    const TechEngineTests::LogCaptureGuard logs;
+
+    editor.requestOpenScene(startupScene, std::string(STARTUP_SCENE_PATH));
+    CHECK_FALSE(logs.contains("refused an edit"));
+
+    // The simulation thread is not running, so the open the editor sends is refused and logged.
+    editor.requestOpenScene(OTHER_SCENE_ID, std::string(OTHER_SCENE_PATH));
+    CHECK(logs.contains("refused an edit"));
+    editor.shutdown();
+}
+
+TEST_CASE("with unsaved edits a double-click asks first, and the prompt's choices open the scene instead of closing", "[editor][window][open][os]") {
+    ScratchDirectory scratch{"editorOpenSceneAsks"};
+    writeProjectLayout(scratch);
+    EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+    editor.bootstrap();
+    editor.markEdited();
+    const TechEngineTests::LogCaptureGuard logs;
+
+    editor.requestOpenScene(OTHER_SCENE_ID, std::string(OTHER_SCENE_PATH));
+    CHECK_FALSE(logs.contains("refused an edit"));
+
+    SECTION("Save sends the save that opens the scene") {
+        editor.handleCloseChoice(TechEngine::CloseChoice::Save);
+
+        CHECK(logs.contains("refused an edit"));
+    }
+
+    SECTION("Discard sends the open") {
+        editor.handleCloseChoice(TechEngine::CloseChoice::Discard);
+
+        CHECK(logs.contains("refused an edit"));
+    }
+
+    SECTION("Cancel sends nothing") {
+        editor.handleCloseChoice(TechEngine::CloseChoice::Cancel);
+
+        CHECK_FALSE(logs.contains("refused an edit"));
+    }
+
+    CHECK_FALSE(editor.stopRequested());
+    editor.shutdown();
+}
+
+TEST_CASE("a close prompt with no scene to open closes the editor on Discard and saves before closing on Save", "[editor][window][save][os]") {
+    ScratchDirectory scratch{"editorClosePromptChoices"};
+    writeProjectLayout(scratch);
+    EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+    editor.bootstrap();
+    const TechEngineTests::LogCaptureGuard logs;
+
+    SECTION("Discard") {
+        editor.handleCloseChoice(TechEngine::CloseChoice::Discard);
+
+        CHECK(editor.stopRequested());
+        CHECK_FALSE(logs.contains("refused an edit"));
+    }
+
+    SECTION("Save") {
+        editor.handleCloseChoice(TechEngine::CloseChoice::Save);
+
+        CHECK_FALSE(editor.stopRequested());
+        CHECK(logs.contains("refused an edit"));
+    }
     editor.shutdown();
 }
 

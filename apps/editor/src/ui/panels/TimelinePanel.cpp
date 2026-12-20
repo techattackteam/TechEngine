@@ -59,6 +59,16 @@ namespace TechEngine {
         return m_playback == TimelinePlayback::Playing;
     }
 
+    void TimelinePanel::resetForScene() {
+        m_path = {};
+        m_time = 0.0f;
+        m_playback = TimelinePlayback::Stopped;
+        m_parkedOn = {};
+        m_distributeValue = DEFAULT_DISTRIBUTE_SECONDS;
+        m_draggedKey = {};
+        m_sentPreview = {};
+    }
+
     void TimelinePanel::onDraw(const EditorSnapshot& snapshot) {
         parkOnSelectedKey(snapshot);
         drawPathSelector(snapshot);

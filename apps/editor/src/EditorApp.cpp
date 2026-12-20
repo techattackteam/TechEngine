@@ -25,8 +25,9 @@
 
 #include <EditorApp.hpp>
 #include <assets/import/ShaderImporter.hpp>
+#include <assets/index/AssetPaths.hpp>
 #include <edit/project/ExportCommand.hpp>
-#include <edit/scene/MaterialSlotRebuild.hpp>
+#include <edit/project/OpenSceneCommand.hpp>
 #include <ui/EditorTheme.hpp>
 
 #include <ImGuizmo.h>
@@ -77,6 +78,9 @@ namespace TechEngine {
                                                                                                                                                                         },
                                                                                                                                                                         [this] {
                                                                                                                                                                             runProject();
+                                                                                                                                                                        },
+                                                                                                                                                                        [this](const ResourceId scene, std::string path) {
+                                                                                                                                                                            requestOpenScene(scene, std::move(path));
                                                                                                                                                                         }),
           m_console([this] {
               ClientApp::wakeMainThread();
@@ -196,19 +200,11 @@ namespace TechEngine {
         const bool named = startupScene.valid();
         const bool held = named && m_source.find(startupScene) != AssetAvailability::Unknown;
         if (held) {
-            const std::error_code loadError = SceneAsset{startupScene}.load(m_resources, scene, m_sceneHandle);
+            const std::error_code loadError = OpenSceneCommand{m_session, m_resources, m_sceneHandle, m_assets, startupScene}.open(scene);
             if (loadError) {
                 TE_LOGGER_ERROR("The startup scene {0:#018x} does not load, so the editor opens on an empty scene: {1}", startupScene.value(), loadError.message());
             } else {
                 TE_LOGGER_INFO("Opened the startup scene {0:#018x} with {1} root entities", startupScene.value(), scene.getRoots().size());
-                rebuildMaterialSlots(scene, m_resources, m_sceneHandle);
-                AssetRecord record;
-                const bool indexed = m_assets.find(startupScene, record);
-                if (indexed) {
-                    m_session.setSceneFile(SceneFile{startupScene, record.path});
-                } else {
-                    TE_LOGGER_WARN("The startup scene {0:#018x} loaded but is not in the asset index, so it cannot be saved", startupScene.value());
-                }
             }
         } else {
             if (named) {
@@ -327,6 +323,17 @@ namespace TechEngine {
         if (submitError) {
             m_runPending = false;
             TE_LOGGER_WARN("The simulation refused the export Run starts with: {0}", submitError.message());
+        }
+    }
+
+    void EditorApp::requestOpenScene(const ResourceId scene, std::string path) {
+        if (m_snapshot.openScene.id == scene) {
+            return;
+        }
+        if (m_snapshot.hasUnsavedEdits()) {
+            m_closePrompt.openBeforeOpening(scene, std::move(path));
+        } else {
+            m_commands.openScene(scene);
         }
     }
 
@@ -513,6 +520,12 @@ namespace TechEngine {
 
     void EditorApp::updateTitle() {
         std::string title(EDITOR_TITLE);
+        title += " - ";
+        if (m_snapshot.openScene.path.empty()) {
+            title += "Untitled";
+        } else {
+            title += AssetPaths::nameOf(m_snapshot.openScene.path);
+        }
         if (m_snapshot.hasUnsavedEdits()) {
             title += "*";
         }
@@ -520,13 +533,26 @@ namespace TechEngine {
     }
 
     void EditorApp::drawClosePrompt() {
-        const CloseChoice choice = m_closePrompt.draw();
+        handleCloseChoice(m_closePrompt.draw());
+    }
+
+    void EditorApp::handleCloseChoice(const CloseChoice choice) {
+        ResourceId openTarget;
+        const bool opening = m_closePrompt.getOpenTarget(openTarget);
         switch (choice) {
             case CloseChoice::Save:
-                m_commands.saveAndClose();
+                if (opening) {
+                    m_commands.saveAndOpen(openTarget);
+                } else {
+                    m_commands.saveAndClose();
+                }
                 break;
             case CloseChoice::Discard:
-                requestStop();
+                if (opening) {
+                    m_commands.openScene(openTarget);
+                } else {
+                    requestStop();
+                }
                 break;
             case CloseChoice::Cancel:
             case CloseChoice::None:
@@ -600,12 +626,9 @@ namespace TechEngine {
             scene.clear();
         }
 
-        const std::error_code loadError = SceneAsset{id}.load(m_resources, scene, m_sceneHandle);
+        const std::error_code loadError = OpenSceneCommand{m_session, m_resources, m_sceneHandle, m_assets, id}.open(scene);
         if (loadError) {
             TE_LOGGER_ERROR("The startup scene {0:#018x} does not load, so the editor opens on an empty scene: {1}", id.value(), loadError.message());
-        } else {
-            rebuildMaterialSlots(scene, m_resources, m_sceneHandle);
-            m_session.setSceneFile(SceneFile{.id = id, .path = std::string(STARTUP_SCENE_PATH)});
         }
 
         m_project.setExportStartupScene(Role::Client, id);

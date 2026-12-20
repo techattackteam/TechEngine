@@ -45,6 +45,7 @@ namespace TechEngine {
         std::unordered_set<Entity> m_gestureEntities;
         std::uint64_t m_editRevision = 0;
         std::uint64_t m_savedRevision = 0;
+        std::uint64_t m_sceneRevision = 0;
         DeletePreview m_deletePreview;
         // TODO(E11): Play and Stop set this. Until then nothing but a test leaves Stopped.
         PlayState m_playState = PlayState::Stopped;
@@ -78,6 +79,9 @@ namespace TechEngine {
         const CameraPathPreview& getCameraPathPreview() const;
 
         void setSceneFile(SceneFile file);
+
+        // A failed open passes an empty file.
+        void switchScene(SceneFile file);
 
         bool getSceneFile(SceneFile& out) const;
 

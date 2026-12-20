@@ -37,12 +37,16 @@ namespace TechEngine {
 
         EditorCommands* m_commands = nullptr;
         std::vector<ComponentDrawer> m_drawers;
+
         const TransformSpace* m_transformSpace = nullptr;
         float m_labelWidth = 0.0f;
+
         TextEditField m_nameField;
         std::vector<Entity> m_nameEntities;
+
         std::unordered_map<ImGuiID, TextEditField> m_textFields;
         Entity m_textFieldsEntity;
+
         // Euler angles are kept across frames, because decomposing the quaternion each frame can flip
         // them while a drag moves through them.
         Entity m_eulerEntity;
@@ -50,10 +54,13 @@ namespace TechEngine {
         Vec3 m_euler = Vec3(0.0f);
         Quat m_eulerRotation = Quat(1.0f, 0.0f, 0.0f, 0.0f);
         bool m_rotationPending = false;
+
         std::vector<std::size_t> m_assetChoices;
 
     public:
         InspectorPanel(EditorCommands& commands, const TransformSpace& transformSpace);
+
+        void resetForScene();
 
     protected:
         void onDraw(const EditorSnapshot& snapshot) override;

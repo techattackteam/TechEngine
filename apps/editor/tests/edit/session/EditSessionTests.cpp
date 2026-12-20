@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -832,5 +833,44 @@ TEST_CASE("a field row carries its tooltip as its own copy, and a field without 
     for (const FieldRow& field: row.fields) {
         INFO(field.name);
         CHECK(field.tooltip == (field.index == SAMPLE_WEIGHT_FIELD ? "Kilograms." : ""));
+    }
+}
+
+TEST_CASE("a scene switch clears the selection, the records and the previews, and leaves no unsaved edit", "[editor][edit][open]") {
+    EditTestScene edit;
+    const Entity entity = edit.createNamed("Selected");
+    edit.selectOnly(entity);
+    edit.session.record(TechEngine::RenameRecord{entity, "Before"}, 7);
+    edit.session.setCameraPathPreview(TechEngine::CameraPathPreview{.active = true, .path = entity, .time = 2.0f});
+    TechEngine::DeletePreview preview;
+    preview.sequence = 3;
+    preview.paths = {"project://assets/client/Old.temesh"};
+    edit.session.setDeletePreview(std::move(preview));
+    edit.session.recordSceneChange();
+    edit.session.recordSceneChange();
+    const EditorSnapshot before = edit.snapshot();
+    REQUIRE(before.hasUnsavedEdits());
+    const TechEngine::SceneFile file{TechEngine::ResourceId{0x5C}, "project://Next.tescene"};
+
+    edit.session.switchScene(file);
+
+    const EditorSnapshot after = edit.snapshot();
+    CHECK(after.selection.empty());
+    CHECK_FALSE(after.active.valid());
+    CHECK(after.selectionSequence == before.selectionSequence);
+    CHECK(edit.session.getRecords().empty());
+    CHECK_FALSE(edit.session.getCameraPathPreview().active);
+    CHECK(after.deletePreview.paths.empty());
+    CHECK(after.editRevision > before.editRevision);
+    CHECK(after.savedRevision == after.editRevision);
+    CHECK_FALSE(after.hasUnsavedEdits());
+    CHECK(after.sceneRevision == before.sceneRevision + 1);
+    CHECK(after.openScene.id == file.id);
+    CHECK(after.openScene.path == file.path);
+
+    SECTION("a record in the old gesture is kept again for an entity it already held") {
+        edit.session.record(TechEngine::RenameRecord{entity, "After"}, 7);
+
+        CHECK(edit.session.getRecords().size() == 1);
     }
 }

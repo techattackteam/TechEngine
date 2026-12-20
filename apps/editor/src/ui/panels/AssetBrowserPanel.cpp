@@ -72,7 +72,7 @@ namespace TechEngine {
         static_cast<const AssetBrowserPanel*>(handler->UserData)->writeSettings(*out);
     }
 
-    AssetBrowserPanel::AssetBrowserPanel(EditorCommands& commands) : Panel("Asset Browser"), m_commands(&commands) {
+    AssetBrowserPanel::AssetBrowserPanel(EditorCommands& commands, std::function<void(ResourceId scene, std::string path)> openScene) : Panel("Asset Browser"), m_commands(&commands), m_openScene(std::move(openScene)) {
         // A new kind of asset becomes creatable from the browser by adding its creator here, in menu order.
         m_creators.push_back(std::make_unique<ModelCreator>(ImportMode::Model));
         m_creators.push_back(std::make_unique<ModelCreator>(ImportMode::MergedMesh));
@@ -314,6 +314,8 @@ namespace TechEngine {
                 m_pendingFolder = entry.path;
             } else if (EditorSnapshot::isPlaceable(entry)) {
                 m_commands->placeModel(entry.path, Entity{});
+            } else if (entry.kind == ListedKind::Asset && entry.typeTag == SCENE_TYPE_TAG && entry.side != Side::Server) {
+                m_openScene(entry.id, entry.path);
             }
         }
         if (ImGui::BeginDragDropSource()) {

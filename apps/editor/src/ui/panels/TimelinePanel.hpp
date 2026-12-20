@@ -26,21 +26,26 @@ namespace TechEngine {
         EditorCommands* m_commands = nullptr;
         FlyCamera* m_sceneCamera = nullptr;
         HierarchyPanel* m_hierarchy = nullptr;
+
         Entity m_path;
         float m_time = 0.0f;
         TimelinePlayback m_playback = TimelinePlayback::Stopped;
         CameraPathPreview m_sentPreview;
+
         // The active entity the playhead last parked on, so it parks once per selection and scrubbing never fights it.
         Entity m_parkedOn;
         float m_pixelsPerSecond = 0.0f;
         float m_viewStartTime = 0.0f;
+
         // While a marker is dragged only this moves; its time is sent once, on release.
         Entity m_draggedKey;
         float m_dragTime = 0.0f;
+
         // Set from the release until the snapshot shows m_dragTime, so the marker does not jump back while the edit is
         // on its way.
         bool m_dragSent = false;
         Entity m_menuKey;
+
         CameraPathTiming m_distributeTiming = CameraPathTiming::TotalDuration;
         float m_distributeValue = 0.0f;
 
@@ -49,6 +54,9 @@ namespace TechEngine {
 
         // While true main must build a frame every frame, or playback stalls.
         bool isPlaying() const;
+
+        // The session already dropped the preview, so this sends nothing.
+        void resetForScene();
 
     protected:
         void onDraw(const EditorSnapshot& snapshot) override;

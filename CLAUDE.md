@@ -111,6 +111,8 @@ I get them wrong *by habit*, so knowing where the spec lives isn't enough:
   Member-init lists use `()`: `: m_id(id)`, not `: m_id{id}`.
   Braces only for value-init `{}` and multi-field aggregates.
   → *Initialization*.
+- **Data members are grouped by job, with a blank line between groups.** Never one unbroken
+  block of members. → *Members*.
 - **A helper for a class's members is a private member function, not a `static` function.**
   `static` is only for a free function that no class owns. → *Internal linkage*.
 - **Internal linkage is `static`, not `namespace {}`.** Never wrap half a `.cpp` in an

@@ -43,6 +43,15 @@ namespace TechEngine {
         return m_selection;
     }
 
+    void HierarchyPanel::resetForScene() {
+        m_selection.clear();
+        m_active = {};
+        m_collapsed.clear();
+        m_dragSource = {};
+        m_menuTarget = {};
+        m_renaming = {};
+    }
+
     void HierarchyPanel::onDraw(const EditorSnapshot& snapshot) {
         collectVisibleRows(snapshot);
         adoptSnapshotSelection(snapshot);

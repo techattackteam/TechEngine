@@ -430,6 +430,35 @@ genuinely are construction. Nothing enforces this; no check in our set covers in
 question is parens vs braces. Parens: `: m_id(id), m_buffer(buffer)`. Braces stay for
 value-init (`: m_data{}`) and aggregate init. Swept 2026-09-14.
 
+## Members: grouped, with a blank line between groups
+
+> **A class's data members are never one unbroken block.** Group them by the job they serve,
+> and put one blank line between groups. Decided 2026-12-20.
+
+```cpp
+EditorCommands* m_commands = nullptr;
+FlyCamera* m_sceneCamera = nullptr;
+HierarchyPanel* m_hierarchy = nullptr;
+
+Entity m_path;
+float m_time = 0.0f;
+TimelinePlayback m_playback = TimelinePlayback::Stopped;
+
+// While a marker is dragged only this moves; its time is sent once, on release.
+Entity m_draggedKey;
+float m_dragTime = 0.0f;
+```
+
+- **A group is the members that one job reads and writes together**: the injected
+  dependencies, the state of one feature, one interaction such as a drag or a context menu.
+- **The blank line is the only separator.** No banner and no label comment above a group; see
+  *Comments*.
+- A comment that earns its place (a gotcha) sits directly above the member it is about. When
+  that member opens a group, the comment opens the group.
+- A class with only a few members that all serve one job is one group.
+- Nothing enforces it. `.clang-format` keeps one blank line and removes extra ones, so a
+  single blank line is all a group gets.
+
 ## Loops: post-increment in the `for` step
 
 ```cpp
