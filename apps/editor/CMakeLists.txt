@@ -32,6 +32,7 @@ techengine_app(editor
           src/edit/fields/FieldSetter.cpp
           src/edit/fields/FieldValue.cpp
           src/edit/project/ExportCommand.cpp
+          src/edit/project/OpenSceneCommand.cpp
           src/edit/project/SaveSceneCommand.cpp
           src/edit/scene/CameraPathCommands.cpp
           src/edit/scene/GizmoEditCommand.cpp
@@ -172,6 +173,7 @@ techengine_app(editor
           tests/edit/console/ConsoleHistoryTests.cpp
           tests/edit/console/ConsoleLogTests.cpp
           tests/edit/fields/FieldValueTests.cpp
+          tests/edit/project/OpenSceneCommandTests.cpp
           tests/edit/project/SaveSceneCommandTests.cpp
           tests/edit/scene/CameraPathCommandsTests.cpp
           tests/edit/scene/GizmoEditCommandTests.cpp

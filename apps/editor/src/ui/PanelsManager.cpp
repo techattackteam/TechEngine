@@ -1,4 +1,5 @@
 #include <edit/EditorCommands.hpp>
+#include <edit/snapshot/EditorSnapshot.hpp>
 #include <ui/PanelsManager.hpp>
 
 #include <imgui.h>
@@ -14,9 +15,9 @@ namespace TechEngine {
     static constexpr float CONSOLE_HEIGHT_RATIO = 0.3f;
     static constexpr ImGuiKeyChord SAVE_CHORD = ImGuiMod_Ctrl | ImGuiKey_S;
 
-    PanelsManager::PanelsManager(EditorCommands& commands, ConsoleHistory& consoleHistory, TaskList& taskList, std::function<void()> exportProject, std::function<void()> runProject)
+    PanelsManager::PanelsManager(EditorCommands& commands, ConsoleHistory& consoleHistory, TaskList& taskList, std::function<void()> exportProject, std::function<void()> runProject, std::function<void(ResourceId scene, std::string path)> openScene)
         : m_commands(&commands), m_exportProject(std::move(exportProject)), m_runProject(std::move(runProject)), m_hierarchy(commands), m_inspector(commands, m_transformSpace), m_sceneView(commands, m_sceneCamera, m_transformSpace, m_sceneViewOptions), m_console(consoleHistory),
-          m_assetBrowser(commands), m_renderer(m_sceneViewOptions, m_renderTiming), m_backgroundTasks(taskList), m_timeline(commands, m_sceneCamera, m_hierarchy), m_taskToasts(taskList) {
+          m_assetBrowser(commands, std::move(openScene)), m_renderer(m_sceneViewOptions, m_renderTiming), m_backgroundTasks(taskList), m_timeline(commands, m_sceneCamera, m_hierarchy), m_taskToasts(taskList) {
         m_shortcuts.add(SAVE_CHORD, ShortcutScope::Global, [this](const EditorSnapshot&) {
             m_commands->save();
         });
@@ -28,6 +29,13 @@ namespace TechEngine {
 
     void PanelsManager::draw(const EditorSnapshot& snapshot, const RenderTiming& renderTiming, const bool canRun, std::vector<ViewRequest>& views) {
         m_renderTiming = renderTiming;
+        if (snapshot.sceneRevision != m_sceneRevision) {
+            m_sceneRevision = snapshot.sceneRevision;
+            m_hierarchy.resetForScene();
+            m_inspector.resetForScene();
+            m_sceneView.resetForScene();
+            m_timeline.resetForScene();
+        }
         // The menu bar takes its height from the viewport's work area, which the dockspace then fills.
         drawMainMenuBar(canRun);
         m_shortcuts.run(snapshot);

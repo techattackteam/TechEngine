@@ -2,11 +2,29 @@
 
 #include <imgui.h>
 
+#include <utility>
+
 namespace TechEngine {
     static constexpr const char* CLOSE_PROMPT_NAME = "Unsaved changes";
 
     void ClosePrompt::open() {
         m_openRequested = true;
+        m_openTarget = {};
+        m_openTargetPath.clear();
+    }
+
+    void ClosePrompt::openBeforeOpening(const ResourceId scene, std::string path) {
+        m_openRequested = true;
+        m_openTarget = scene;
+        m_openTargetPath = std::move(path);
+    }
+
+    bool ClosePrompt::getOpenTarget(ResourceId& out) const {
+        if (!m_openTarget.valid()) {
+            return false;
+        }
+        out = m_openTarget;
+        return true;
     }
 
     CloseChoice ClosePrompt::draw() {
@@ -21,7 +39,11 @@ namespace TechEngine {
             return CloseChoice::None;
         }
 
-        ImGui::TextUnformatted("The scene has unsaved changes. Save them before closing?");
+        if (m_openTarget.valid()) {
+            ImGui::Text("The scene has unsaved changes. Save them before opening %s?", m_openTargetPath.c_str());
+        } else {
+            ImGui::TextUnformatted("The scene has unsaved changes. Save them before closing?");
+        }
         ImGui::Spacing();
 
         CloseChoice choice = CloseChoice::None;

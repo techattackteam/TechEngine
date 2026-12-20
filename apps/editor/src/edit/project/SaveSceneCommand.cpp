@@ -7,11 +7,16 @@
 #include <edit/session/EditSession.hpp>
 
 #include <cstddef>
+#include <memory>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace TechEngine {
     SaveSceneCommand::SaveSceneCommand(EditSession& session, FileAccess& files, App& app, const AfterSave after) : m_session(&session), m_files(&files), m_app(&app), m_after(after) {
+    }
+
+    SaveSceneCommand::SaveSceneCommand(EditSession& session, FileAccess& files, App& app, std::unique_ptr<OpenSceneCommand> open) : m_session(&session), m_files(&files), m_app(&app), m_after(AfterSave::Open), m_open(std::move(open)) {
     }
 
     void SaveSceneCommand::apply(Scene& scene) {
@@ -34,6 +39,9 @@ namespace TechEngine {
         TE_LOGGER_INFO("Saved the scene to {0}", file.path);
         if (m_after == AfterSave::Close) {
             m_app->requestStop();
+        }
+        if (m_after == AfterSave::Open) {
+            m_open->open(scene);
         }
     }
 }

@@ -39,6 +39,8 @@ namespace TechEngine {
         // For a selection made outside the panel, so every selection main sends shares one sequence.
         void selectOnly(Entity entity);
 
+        void resetForScene();
+
     protected:
         void onDraw(const EditorSnapshot& snapshot) override;
 

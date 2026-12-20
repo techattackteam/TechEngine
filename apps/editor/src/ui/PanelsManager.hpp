@@ -1,6 +1,7 @@
 #pragma once
 
 #include <TechEngine/core/TimingMetrics.hpp>
+#include <TechEngine/core/resources/ResourceId.hpp>
 
 #include <edit/camera/FlyCamera.hpp>
 #include <ui/SceneViewOptions.hpp>
@@ -19,7 +20,9 @@
 
 #include <imgui.h>
 
+#include <cstdint>
 #include <functional>
+#include <string>
 #include <vector>
 
 namespace TechEngine {
@@ -51,9 +54,10 @@ namespace TechEngine {
         bool m_sceneViewDrawn = false;
         bool m_rendererDrawn = false;
         bool m_timelineDrawn = false;
+        std::uint64_t m_sceneRevision = 0;
 
     public:
-        PanelsManager(EditorCommands& commands, ConsoleHistory& consoleHistory, TaskList& taskList, std::function<void()> exportProject, std::function<void()> runProject);
+        PanelsManager(EditorCommands& commands, ConsoleHistory& consoleHistory, TaskList& taskList, std::function<void()> exportProject, std::function<void()> runProject, std::function<void(ResourceId scene, std::string path)> openScene);
 
         // Call right after the ImGui context is created, before the layout loads.
         void registerSettings();

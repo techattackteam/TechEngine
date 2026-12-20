@@ -56,7 +56,8 @@ static EditorSnapshot listedFolders(const std::uint64_t revision, const std::ini
 struct HeadlessBrowser {
     ImGuiTestContext context;
     PanelAppProbe app;
-    AssetBrowserPanel panel{app.commands};
+    AssetBrowserPanel panel{app.commands, [](TechEngine::ResourceId, std::string) {
+                            }};
 
     explicit HeadlessBrowser(const std::string_view layout = {}) {
         panel.registerSettings();

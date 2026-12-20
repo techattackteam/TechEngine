@@ -12,6 +12,7 @@
 #include <assets/index/AssetIndex.hpp>
 #include <edit/assets/DeletePreview.hpp>
 #include <edit/fields/FieldValue.hpp>
+#include <edit/session/EditSession.hpp>
 
 #include <array>
 #include <cstddef>
@@ -115,6 +116,10 @@ namespace TechEngine {
         std::uint64_t listingRevision = 0;
         std::uint64_t editRevision = 0;
         std::uint64_t savedRevision = 0;
+        // Empty when the live scene was not opened from a file, as after a failed open.
+        SceneFile openScene;
+        // Raised by every open, a failed one too.
+        std::uint64_t sceneRevision = 0;
         DeletePreview deletePreview;
 
         bool hasUnsavedEdits() const;

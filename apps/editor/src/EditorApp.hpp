@@ -118,6 +118,9 @@ namespace TechEngine {
         // Main thread only.
         void pollRuntime();
 
+        // Main thread only. With unsaved edits it asks first.
+        void requestOpenScene(ResourceId scene, std::string path);
+
         void shutdown() override;
 
     private:

@@ -59,6 +59,18 @@ namespace TechEngine {
         return m_playback == TimelinePlayback::Playing;
     }
 
+    void TimelinePanel::resetForScene() {
+        // TODO(S14-T19): forget the path, the playhead, the playback, the parked key, a marker drag and the key menu,
+        // and set m_sentPreview to an inactive preview, the one the session now holds.
+        m_path = {};
+        m_time = 0.0f;
+        m_playback = TimelinePlayback::Stopped;
+        m_parkedOn = {};
+        m_distributeValue = DEFAULT_DISTRIBUTE_SECONDS;
+        m_draggedKey = {};
+        m_sentPreview = {};
+    }
+
     void TimelinePanel::onDraw(const EditorSnapshot& snapshot) {
         parkOnSelectedKey(snapshot);
         drawPathSelector(snapshot);

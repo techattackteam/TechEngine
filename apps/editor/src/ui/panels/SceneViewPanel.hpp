@@ -44,6 +44,8 @@ namespace TechEngine {
 
         ImGuizmo::OPERATION getGizmoOperation() const;
 
+        void resetForScene();
+
     protected:
         void updateCamera(const EditorSnapshot& snapshot, const ImVec2& imageSize, bool imageHovered) override;
 

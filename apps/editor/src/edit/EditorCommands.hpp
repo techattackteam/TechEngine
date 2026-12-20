@@ -44,14 +44,14 @@ namespace TechEngine {
         FileAccess* m_files = nullptr;
         // The cache, the scene handle, the index and the project are only handed to commands, like the session.
         ResourceCache* m_resources = nullptr;
-        const ResourceHandle<SceneBytes>* m_sceneHandle = nullptr;
+        ResourceHandle<SceneBytes>* m_sceneHandle = nullptr;
         AssetIndex* m_assets = nullptr;
         const Project* m_project = nullptr;
         // Only handed to commands: a create starts its task on it on the simulation thread, and a delete asks it there.
         BackgroundTasks* m_tasks = nullptr;
 
     public:
-        EditorCommands(App& app, EditSession& session, ComponentRegistry& registry, FileAccess& files, ResourceCache& resources, const ResourceHandle<SceneBytes>& sceneHandle, AssetIndex& assets, const Project& project, BackgroundTasks& tasks);
+        EditorCommands(App& app, EditSession& session, ComponentRegistry& registry, FileAccess& files, ResourceCache& resources, ResourceHandle<SceneBytes>& sceneHandle, AssetIndex& assets, const Project& project, BackgroundTasks& tasks);
 
         std::error_code create(Entity parent);
 
@@ -106,6 +106,10 @@ namespace TechEngine {
         std::error_code save();
 
         std::error_code saveAndClose();
+
+        std::error_code openScene(ResourceId id);
+
+        std::error_code saveAndOpen(ResourceId id);
 
     private:
         std::error_code submit(std::unique_ptr<Command> command);
