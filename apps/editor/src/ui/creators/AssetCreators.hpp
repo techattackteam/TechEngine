@@ -72,4 +72,18 @@ namespace TechEngine {
 
         void submit(EditorCommands& commands, const CreateContext& context, std::string name) override;
     };
+
+    // Not on the server side, because only the client has a startup scene.
+    class SceneCreator final : public AssetCreator {
+    public:
+        const char* getLabel() const override;
+
+        bool accepts(const CreateContext& context) const override;
+
+        std::string getDefaultName(const CreateContext& context) const override;
+
+        std::string getOutputPath(const CreateContext& context, std::string_view name, std::uint32_t suffix) const override;
+
+        void submit(EditorCommands& commands, const CreateContext& context, std::string name) override;
+    };
 }

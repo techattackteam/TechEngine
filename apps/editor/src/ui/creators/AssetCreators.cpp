@@ -3,6 +3,7 @@
 #include <edit/EditorCommands.hpp>
 #include <edit/assets/CreateFolderCommand.hpp>
 #include <edit/assets/CreateMaterialCommand.hpp>
+#include <edit/assets/CreateSceneCommand.hpp>
 #include <ui/creators/AssetCreators.hpp>
 
 #include <imgui.h>
@@ -13,6 +14,7 @@ namespace TechEngine {
     static constexpr float SCALE_INPUT_WIDTH_EMS = 8.0f;
     static constexpr std::string_view DEFAULT_FOLDER_NAME = "New Folder";
     static constexpr std::string_view DEFAULT_MATERIAL_NAME = "Material";
+    static constexpr std::string_view DEFAULT_SCENE_NAME = "New Scene";
 
     ModelCreator::ModelCreator(const ImportMode mode) : m_mode(mode) {
     }
@@ -128,5 +130,28 @@ namespace TechEngine {
         request.folder = context.folder;
         request.name = std::move(name);
         commands.createMaterial(std::move(request));
+    }
+
+    const char* SceneCreator::getLabel() const {
+        return "Create scene...";
+    }
+
+    bool SceneCreator::accepts(const CreateContext& context) const {
+        return context.sourcePath.empty() && context.side != Side::Server;
+    }
+
+    std::string SceneCreator::getDefaultName(const CreateContext&) const {
+        return std::string(DEFAULT_SCENE_NAME);
+    }
+
+    std::string SceneCreator::getOutputPath(const CreateContext& context, const std::string_view name, const std::uint32_t suffix) const {
+        return CreateSceneCommand::outputPath(context.folder, name, suffix);
+    }
+
+    void SceneCreator::submit(EditorCommands& commands, const CreateContext& context, std::string name) {
+        SceneCreateRequest request;
+        request.folder = context.folder;
+        request.name = std::move(name);
+        commands.createScene(std::move(request));
     }
 }

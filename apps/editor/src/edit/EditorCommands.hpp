@@ -31,6 +31,7 @@ namespace TechEngine {
     struct MaterialCreateRequest;
     struct ModelImportRequest;
     struct SceneBytes;
+    struct SceneCreateRequest;
     struct SkyImportRequest;
     enum class CameraPathTiming : std::uint8_t;
     enum class TransformPart : std::uint8_t;
@@ -90,6 +91,8 @@ namespace TechEngine {
         std::error_code createMaterial(MaterialCreateRequest request);
 
         std::error_code createFolder(FolderCreateRequest request);
+
+        std::error_code createScene(SceneCreateRequest request);
 
         std::error_code setCameraPathPreview(CameraPathPreview preview);
 

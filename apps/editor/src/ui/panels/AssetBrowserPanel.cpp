@@ -79,6 +79,7 @@ namespace TechEngine {
         m_creators.push_back(std::make_unique<SkyCreator>());
         m_creators.push_back(std::make_unique<FolderCreator>());
         m_creators.push_back(std::make_unique<MaterialCreator>());
+        m_creators.push_back(std::make_unique<SceneCreator>());
     }
 
     void AssetBrowserPanel::registerSettings() {
