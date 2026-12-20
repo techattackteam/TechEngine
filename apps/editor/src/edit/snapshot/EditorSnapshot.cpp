@@ -74,6 +74,36 @@ namespace TechEngine {
         return false;
     }
 
+    bool EditorSnapshot::findCameraPath(const Entity path, std::size_t& out) const {
+        if (!path.valid()) {
+            return false;
+        }
+        for (std::size_t index = 0; index < cameraPaths.size(); index++) {
+            if (cameraPaths[index].entity == path) {
+                out = index;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool EditorSnapshot::findCameraPathKey(const Entity key, std::size_t& path, std::size_t& index) const {
+        if (!key.valid()) {
+            return false;
+        }
+        for (std::size_t pathIndex = 0; pathIndex < cameraPaths.size(); pathIndex++) {
+            const std::span<const CameraPathEvaluator::Key> keys = cameraPaths[pathIndex].evaluator.getKeys();
+            for (std::size_t keyIndex = 0; keyIndex < keys.size(); keyIndex++) {
+                if (keys[keyIndex].entity == key) {
+                    path = pathIndex;
+                    index = keyIndex;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     Entity EditorSnapshot::getParentOfRow(const std::size_t row) const {
         for (std::size_t previous = row; previous > 0; previous--) {
             if (hierarchy[previous - 1].depth + 1 == hierarchy[row].depth) {

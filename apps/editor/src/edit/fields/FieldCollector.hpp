@@ -51,7 +51,7 @@ namespace TechEngine {
 
         void visitStringId(std::string_view name, StringId value, const FieldLabels& labels) override;
 
-        void visitEntity(std::string_view name, Entity value, const FieldLabels& labels) override;
+        void visitEntity(std::string_view name, Entity& value, const FieldLabels& labels) override;
 
         void visitAsset(std::string_view name, StringId typeTag, ResourceId& id, ResourceSlotId& handle, const FieldLabels& labels) override;
 

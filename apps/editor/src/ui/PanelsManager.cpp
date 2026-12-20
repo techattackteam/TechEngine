@@ -15,8 +15,8 @@ namespace TechEngine {
     static constexpr ImGuiKeyChord SAVE_CHORD = ImGuiMod_Ctrl | ImGuiKey_S;
 
     PanelsManager::PanelsManager(EditorCommands& commands, ConsoleHistory& consoleHistory, TaskList& taskList, std::function<void()> exportProject, std::function<void()> runProject)
-        : m_commands(&commands), m_exportProject(std::move(exportProject)), m_runProject(std::move(runProject)), m_hierarchy(commands), m_inspector(commands, m_transformSpace), m_sceneView(commands, m_transformSpace, m_sceneViewOptions), m_console(consoleHistory),
-          m_assetBrowser(commands), m_renderer(m_sceneViewOptions, m_renderTiming), m_backgroundTasks(taskList), m_taskToasts(taskList) {
+        : m_commands(&commands), m_exportProject(std::move(exportProject)), m_runProject(std::move(runProject)), m_hierarchy(commands), m_inspector(commands, m_transformSpace), m_sceneView(commands, m_sceneCamera, m_transformSpace, m_sceneViewOptions), m_console(consoleHistory),
+          m_assetBrowser(commands), m_renderer(m_sceneViewOptions, m_renderTiming), m_backgroundTasks(taskList), m_timeline(commands, m_sceneCamera, m_hierarchy), m_taskToasts(taskList) {
         m_shortcuts.add(SAVE_CHORD, ShortcutScope::Global, [this](const EditorSnapshot&) {
             m_commands->save();
         });
@@ -41,6 +41,7 @@ namespace TechEngine {
         m_assetBrowser.draw(snapshot);
         m_rendererDrawn = m_renderer.draw(snapshot);
         m_backgroundTasks.draw(snapshot);
+        m_timelineDrawn = m_timeline.draw(snapshot);
         const bool openTaskWindow = m_taskToasts.draw();
         if (openTaskWindow) {
             m_backgroundTasks.open();
@@ -56,6 +57,10 @@ namespace TechEngine {
 
     bool PanelsManager::isSceneCameraMoving() const {
         return m_sceneViewDrawn && m_sceneView.isCameraMoving();
+    }
+
+    bool PanelsManager::isCameraPathPlaying() const {
+        return m_timelineDrawn && m_timeline.isPlaying();
     }
 
     bool PanelsManager::getRenderStatsRefresh(double& seconds) const {
@@ -88,6 +93,9 @@ namespace TechEngine {
             if (ImGui::MenuItem(m_backgroundTasks.getName().c_str())) {
                 m_backgroundTasks.open();
             }
+            if (ImGui::MenuItem(m_timeline.getName().c_str())) {
+                m_timeline.open();
+            }
             ImGui::EndMenu();
         }
         ImGui::EndMainMenuBar();
@@ -115,6 +123,7 @@ namespace TechEngine {
         ImGui::DockBuilderDockWindow(m_renderer.getName().c_str(), right);
         ImGui::DockBuilderDockWindow(m_console.getName().c_str(), bottom);
         ImGui::DockBuilderDockWindow(m_assetBrowser.getName().c_str(), bottom);
+        ImGui::DockBuilderDockWindow(m_timeline.getName().c_str(), bottom);
         ImGui::DockBuilderDockWindow(m_sceneView.getName().c_str(), centre);
         ImGui::DockBuilderDockWindow(m_gameView.getName().c_str(), centre);
         ImGui::DockBuilderFinish(dockSpaceId);

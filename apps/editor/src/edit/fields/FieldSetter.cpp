@@ -90,8 +90,8 @@ namespace TechEngine {
         skipReadOnly();
     }
 
-    void FieldSetter::visitEntity(std::string_view, Entity, const FieldLabels&) {
-        skipReadOnly();
+    void FieldSetter::visitEntity(std::string_view, Entity& value, const FieldLabels&) {
+        assign(value);
     }
 
     void FieldSetter::visitAsset(std::string_view, StringId, ResourceId& id, ResourceSlotId& handle, const FieldLabels&) {

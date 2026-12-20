@@ -72,7 +72,7 @@ namespace TechEngine {
         m_index++;
     }
 
-    void BoolFieldFinder::visitEntity(std::string_view, Entity, const FieldLabels&) {
+    void BoolFieldFinder::visitEntity(std::string_view, Entity&, const FieldLabels&) {
         m_index++;
     }
 

@@ -3,6 +3,7 @@
 #include <edit/snapshot/EditorSnapshot.hpp>
 #include <ui/panels/HierarchyPanel.hpp>
 #include <ui/widgets/AssetDragDrop.hpp>
+#include <ui/widgets/EntityDragDrop.hpp>
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -11,7 +12,6 @@
 #include <cfloat>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <span>
 #include <string>
 #include <system_error>
@@ -19,21 +19,11 @@
 #include <vector>
 
 namespace TechEngine {
-    static constexpr const char* ENTITY_PAYLOAD = "TE_HIERARCHY_ENTITY";
     static constexpr const char* ENTITY_MENU = "HierarchyEntityMenu";
     static constexpr float DROP_EDGE_RATIO = 0.25f;
     static constexpr float INSERTION_LINE_THICKNESS = 2.0f;
     static constexpr ImGuiKeyChord DELETE_CHORD = ImGuiKey_Delete;
     static constexpr ImGuiKeyChord RENAME_CHORD = ImGuiKey_F2;
-
-    static bool readEntitiesPayload(const ImGuiPayload* payload, std::vector<Entity>& out) {
-        if (payload == nullptr || !payload->IsDataType(ENTITY_PAYLOAD) || payload->DataSize <= 0 || payload->DataSize % static_cast<int>(sizeof(Entity)) != 0) {
-            return false;
-        }
-        out.resize(static_cast<std::size_t>(payload->DataSize) / sizeof(Entity));
-        std::memcpy(out.data(), payload->Data, static_cast<std::size_t>(payload->DataSize));
-        return true;
-    }
 
     HierarchyPanel::HierarchyPanel(EditorCommands& commands) : Panel("Hierarchy"), m_commands(&commands) {
         addShortcut(DELETE_CHORD, ShortcutScope::Focused, [this](const EditorSnapshot& snapshot) {
@@ -73,7 +63,7 @@ namespace TechEngine {
         }
         std::vector<Entity> dragged;
         int draggedRow = 0;
-        const bool dragging = readEntitiesPayload(ImGui::GetDragDropPayload(), dragged);
+        const bool dragging = peekEntityDrag(dragged);
         // A drag source that is not submitted shows "..." as its preview, so the dragged row is never clipped.
         if (dragging && findVisibleRow(snapshot, m_dragSource, draggedRow)) {
             clipper.IncludeItemByIndex(draggedRow);
@@ -173,6 +163,12 @@ namespace TechEngine {
         }
     }
 
+    void HierarchyPanel::selectOnly(const Entity entity) {
+        m_selection = {entity};
+        m_active = entity;
+        sendSelection();
+    }
+
     void HierarchyPanel::sendSelection() {
         const std::uint64_t sequence = m_sentSequence + 1;
         const std::error_code submitError = m_commands->select(m_selection, m_active, sequence);
@@ -270,7 +266,7 @@ namespace TechEngine {
             } else {
                 dragged.push_back(row.entity);
             }
-            ImGui::SetDragDropPayload(ENTITY_PAYLOAD, dragged.data(), dragged.size() * sizeof(Entity));
+            setEntityDragPayload(dragged);
             std::size_t draggedRow = 0;
             const bool single = dragged.size() == 1 && snapshot.findRow(dragged[0], draggedRow);
             if (single) {
@@ -306,7 +302,7 @@ namespace TechEngine {
 
     void HierarchyPanel::acceptRowDrop(const EditorSnapshot& snapshot, const std::size_t rowIndex, const float rowStartX) {
         std::vector<Entity> dragged;
-        const bool dragging = readEntitiesPayload(ImGui::GetDragDropPayload(), dragged);
+        const bool dragging = peekEntityDrag(dragged);
         if (!dragging) {
             return;
         }
@@ -368,7 +364,7 @@ namespace TechEngine {
         if (ImGui::BeginDragDropTarget()) {
             std::vector<Entity> dragged;
             std::size_t position = 0;
-            const bool dragging = readEntitiesPayload(ImGui::GetDragDropPayload(), dragged);
+            const bool dragging = peekEntityDrag(dragged);
             const bool allowed = dragging && resolveDraggedDrop(snapshot, dragged, Entity{}, 0, position);
             if (allowed) {
                 drawRootInsertionLine();
@@ -387,7 +383,7 @@ namespace TechEngine {
 
     void HierarchyPanel::acceptDrop(std::vector<Entity> dragged, const Entity parent, const std::size_t position, const bool highlightRow) {
         const ImGuiDragDropFlags flags = highlightRow ? ImGuiDragDropFlags_None : ImGuiDragDropFlags_AcceptNoDrawDefaultRect;
-        const ImGuiPayload* accepted = ImGui::AcceptDragDropPayload(ENTITY_PAYLOAD, flags);
+        const ImGuiPayload* accepted = ImGui::AcceptDragDropPayload(ENTITY_DRAG_PAYLOAD, flags);
         if (accepted == nullptr) {
             return;
         }

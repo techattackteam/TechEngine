@@ -36,6 +36,9 @@ namespace TechEngine {
 
         const std::vector<Entity>& getSelection() const;
 
+        // For a selection made outside the panel, so every selection main sends shares one sequence.
+        void selectOnly(Entity entity);
+
     protected:
         void onDraw(const EditorSnapshot& snapshot) override;
 

@@ -87,6 +87,10 @@ namespace TechEngine {
 
         void acceptAssetDrop(const EditorSnapshot& snapshot, ComponentTypeId component, const FieldRow& field);
 
+        void drawEntityPicker(const EditorSnapshot& snapshot, ComponentTypeId component, const FieldRow& field);
+
+        void acceptEntityDrop(const EditorSnapshot& snapshot, ComponentTypeId component, const FieldRow& field);
+
         void drawAddMenu(const EditorSnapshot& snapshot);
 
         void drawAddMenuItem(const EditorSnapshot& snapshot, const ComponentChoice& choice, std::string_view itemName);

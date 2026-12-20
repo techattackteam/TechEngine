@@ -3,6 +3,7 @@
 #include <TechEngine/core/scene/ComponentTypeId.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 
+#include <edit/camera/FlyCamera.hpp>
 #include <edit/snapshot/EditorSnapshot.hpp>
 #include <ui/ImGuiTestContext.hpp>
 #include <ui/PanelAppProbe.hpp>
@@ -40,7 +41,8 @@ struct HeadlessImGui {
     PanelAppProbe app;
     TechEngine::TransformSpace transformSpace = TechEngine::TransformSpace::Local;
     TechEngine::SceneViewOptions options;
-    SceneViewPanel panel{app.commands, transformSpace, options};
+    TechEngine::FlyCamera camera;
+    SceneViewPanel panel{app.commands, camera, transformSpace, options};
     EditorSnapshot snapshot;
     bool otherWindowFocused = false;
 

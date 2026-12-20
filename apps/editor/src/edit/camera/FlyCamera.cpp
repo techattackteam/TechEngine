@@ -45,10 +45,9 @@ namespace TechEngine {
         const float toTargetLength = glm::length(toTarget);
         const Vec3 direction = toTargetLength > DIRECTION_EPSILON ? toTarget / toTargetLength : getForward();
 
-        const float horizontalLength = std::sqrt(direction.x * direction.x + direction.z * direction.z);
-        const float lookYaw = horizontalLength > DIRECTION_EPSILON ? std::atan2(-direction.x, -direction.z) : m_yaw;
-        const float maxPitch = glm::radians(MAX_PITCH_DEGREES);
-        const float lookPitch = std::clamp(std::asin(std::clamp(direction.y, -1.0f, 1.0f)), -maxPitch, maxPitch);
+        float lookYaw = 0.0f;
+        float lookPitch = 0.0f;
+        toYawPitch(direction, m_yaw, lookYaw, lookPitch);
 
         m_focusStartPosition = m_position;
         m_focusStartYaw = m_yaw;
@@ -59,6 +58,23 @@ namespace TechEngine {
         m_focusEndPosition = target - forwardOf(lookYaw, lookPitch) * distance;
         m_focusElapsed = 0.0f;
         m_focusing = true;
+        m_zoomRemaining = 0.0f;
+        m_panRemaining = Vec3(0.0f);
+    }
+
+    void FlyCamera::setPose(const Vec3& position, const Quat& rotation, const float verticalFieldOfView, const float exposure) {
+        float yaw = 0.0f;
+        float pitch = 0.0f;
+        toYawPitch(rotation * Vec3(0.0f, 0.0f, -1.0f), m_yaw, yaw, pitch);
+
+        m_position = position;
+        m_yaw = yaw;
+        m_pitch = pitch;
+        m_targetYaw = yaw;
+        m_targetPitch = pitch;
+        m_settings.verticalFieldOfView = verticalFieldOfView;
+        m_settings.exposure = exposure;
+        m_focusing = false;
         m_zoomRemaining = 0.0f;
         m_panRemaining = Vec3(0.0f);
     }
@@ -210,6 +226,13 @@ namespace TechEngine {
 
     Vec3 FlyCamera::forwardOf(const float yaw, const float pitch) {
         return Vec3(-std::sin(yaw) * std::cos(pitch), std::sin(pitch), -std::cos(yaw) * std::cos(pitch));
+    }
+
+    void FlyCamera::toYawPitch(const Vec3& direction, const float fallbackYaw, float& yaw, float& pitch) {
+        const float horizontalLength = std::sqrt(direction.x * direction.x + direction.z * direction.z);
+        yaw = horizontalLength > DIRECTION_EPSILON ? std::atan2(-direction.x, -direction.z) : fallbackYaw;
+        const float maxPitch = glm::radians(MAX_PITCH_DEGREES);
+        pitch = std::clamp(std::asin(std::clamp(direction.y, -1.0f, 1.0f)), -maxPitch, maxPitch);
     }
 
     float FlyCamera::wrapAngle(const float radians) {

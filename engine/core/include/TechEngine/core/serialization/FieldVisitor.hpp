@@ -50,7 +50,7 @@ namespace TechEngine {
 
         virtual void visitStringId(std::string_view name, StringId value, const FieldLabels& labels) = 0;
 
-        virtual void visitEntity(std::string_view name, Entity value, const FieldLabels& labels) = 0;
+        virtual void visitEntity(std::string_view name, Entity& value, const FieldLabels& labels) = 0;
 
         // typeTag is empty for an asset type that no cache has registered a loader for.
         virtual void visitAsset(std::string_view name, StringId typeTag, ResourceId& id, ResourceSlotId& handle, const FieldLabels& labels) = 0;

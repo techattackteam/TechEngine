@@ -2,6 +2,7 @@
 
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/base/stringid/StringId.hpp>
+#include <TechEngine/core/cinematics/CameraPathEvaluator.hpp>
 #include <TechEngine/core/renderer/Tonemap.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/ComponentTypeId.hpp>
@@ -42,6 +43,8 @@ namespace TechEngine {
         FieldLabels labels;
         // Set only on an Asset row.
         StringId assetType;
+        // Set only on an Entity row: its target's name, empty when it has none.
+        std::string entityName;
         bool mixed = false;
     };
 
@@ -71,6 +74,13 @@ namespace TechEngine {
         std::string tag;
     };
 
+    struct CameraPathRow {
+        Entity entity;
+        std::string name;
+        // Built when the snapshot was, so main reads the keys and evaluates the path without the scene.
+        CameraPathEvaluator evaluator;
+    };
+
     struct EditorSnapshot {
         // Depth-first: a row's subtree is the run of rows after it with a greater depth. Roots come
         // in storage order, which changes when an entity is destroyed or moves to another archetype.
@@ -86,6 +96,8 @@ namespace TechEngine {
         // The active entity's world values, filled only while components lists Transform.
         TransformRow world;
         std::vector<ComponentChoice> addable;
+        // Every entity with a CameraPath, in hierarchy order.
+        std::vector<CameraPathRow> cameraPaths;
         bool hasMainCamera = false;
         // EV100, read only while hasMainCamera.
         float mainCameraExposure = 0.0f;
@@ -108,6 +120,11 @@ namespace TechEngine {
         bool isInSubtree(Entity entity, Entity root) const;
 
         bool findRow(Entity entity, std::size_t& out) const;
+
+        bool findCameraPath(Entity path, std::size_t& out) const;
+
+        // The index into cameraPaths of the path that holds key, and the key's index among that path's evaluator keys.
+        bool findCameraPathKey(Entity key, std::size_t& path, std::size_t& index) const;
 
         Entity getParentOfRow(std::size_t row) const;
 

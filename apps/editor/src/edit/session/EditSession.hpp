@@ -98,6 +98,9 @@ namespace TechEngine {
 
         void collectWorldTransform(const Scene& scene, EditorSnapshot& out) const;
 
+        // Reads out.hierarchy, so it runs after the hierarchy rows are built.
+        void collectCameraPaths(const Scene& scene, EditorSnapshot& out) const;
+
         void markMixedRotationAxes(const Scene& scene, bool world, std::array<bool, 3>& out) const;
     };
 }

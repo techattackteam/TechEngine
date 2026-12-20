@@ -474,7 +474,7 @@ namespace TechEngine {
 
         const bool inputLeft = !context.InputEventsQueue.empty();
         const bool holdingItem = ImGui::IsAnyItemActive() && ImGui::IsMouseDown(ImGuiMouseButton_Left);
-        if (hadInput || inputLeft || holdingItem || m_panels.isSceneCameraMoving()) {
+        if (hadInput || inputLeft || holdingItem || m_panels.isSceneCameraMoving() || m_panels.isCameraPathPlaying()) {
             requestMainFrame();
         }
 

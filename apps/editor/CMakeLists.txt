@@ -63,9 +63,11 @@ techengine_app(editor
           src/ui/panels/Panel.cpp
           src/ui/panels/RendererPanel.cpp
           src/ui/panels/SceneViewPanel.cpp
+          src/ui/panels/TimelinePanel.cpp
           src/ui/panels/ViewPanel.cpp
           src/ui/widgets/AssetDragDrop.cpp
           src/ui/widgets/DragControls.cpp
+          src/ui/widgets/EntityDragDrop.cpp
           src/ui/widgets/PropertyTable.cpp
           src/ui/widgets/TaskProgress.cpp
           src/ui/widgets/TextEditField.cpp
