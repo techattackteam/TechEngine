@@ -115,7 +115,7 @@ namespace TechEngine {
         m_euler = Vec3(0.0f);
         m_eulerRotation = Quat(1.0f, 0.0f, 0.0f, 0.0f);
         m_rotationPending = false;
-        m_nameField.requestFocus();
+        m_nameEntities.clear();
         m_textFields.clear();
         m_textFieldsEntity = {};
     }

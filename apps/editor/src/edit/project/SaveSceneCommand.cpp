@@ -41,7 +41,7 @@ namespace TechEngine {
             m_app->requestStop();
         }
         if (m_after == AfterSave::Open) {
-            m_open->open(scene);
+            m_open->apply(scene);
         }
     }
 }

@@ -17,6 +17,7 @@
 #include <TechEngine/core/scene/SceneAsset.hpp>
 #include <TechEngine/platform/files/FileAccess.hpp>
 #include <TechEngine/platform/files/MountTable.hpp>
+#include <TechEngine/testing/LogCapture.hpp>
 #include <TechEngine/testing/MemoryAssetSource.hpp>
 #include <TechEngine/testing/ScratchDirectory.hpp>
 
@@ -283,6 +284,18 @@ TEST_CASE("a failed open leaves an empty scene, releases the old one, and a save
     save.apply(fixture.scene);
     CHECK(fixture.snapshot().savedRevision == edited.savedRevision);
     CHECK(fixture.snapshot().hasUnsavedEdits());
+}
+
+TEST_CASE("an open command that fails logs the scene it could not open", "[editor][edit][open]") {
+    const TechEngineTests::LogCaptureGuard logs;
+    OpenFixture fixture;
+    REQUIRE(fixture.open(FIRST_SCENE_ID) == std::error_code{});
+
+    OpenSceneCommand command{fixture.session, fixture.cache, fixture.sceneHandle, fixture.index, BROKEN_SCENE_ID};
+    command.apply(fixture.scene);
+
+    CHECK(fixture.scene.getRoots().empty());
+    CHECK(logs.contains("does not open"));
 }
 
 TEST_CASE("a select or a field edit queued with an entity of the old scene changes nothing after the open", "[editor][edit][open]") {

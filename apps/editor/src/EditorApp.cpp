@@ -25,6 +25,7 @@
 
 #include <EditorApp.hpp>
 #include <assets/import/ShaderImporter.hpp>
+#include <assets/index/AssetPaths.hpp>
 #include <edit/project/ExportCommand.hpp>
 #include <edit/project/OpenSceneCommand.hpp>
 #include <ui/EditorTheme.hpp>
@@ -523,9 +524,7 @@ namespace TechEngine {
         if (m_snapshot.openScene.path.empty()) {
             title += "Untitled";
         } else {
-            std::filesystem::path path;
-            m_files.resolve(m_snapshot.openScene.path, path);
-            title += path.filename().string();
+            title += AssetPaths::nameOf(m_snapshot.openScene.path);
         }
         if (m_snapshot.hasUnsavedEdits()) {
             title += "*";

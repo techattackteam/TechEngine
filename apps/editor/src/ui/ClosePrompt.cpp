@@ -1,7 +1,9 @@
+#include <assets/index/AssetPaths.hpp>
 #include <ui/ClosePrompt.hpp>
 
 #include <imgui.h>
 
+#include <string_view>
 #include <utility>
 
 namespace TechEngine {
@@ -40,7 +42,8 @@ namespace TechEngine {
         }
 
         if (m_openTarget.valid()) {
-            ImGui::Text("The scene has unsaved changes. Save them before opening %s?", m_openTargetPath.c_str());
+            const std::string_view name = AssetPaths::nameOf(m_openTargetPath);
+            ImGui::Text("The scene has unsaved changes. Save them before opening %.*s?", static_cast<int>(name.size()), name.data());
         } else {
             ImGui::TextUnformatted("The scene has unsaved changes. Save them before closing?");
         }

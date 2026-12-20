@@ -1,8 +1,8 @@
 #include <TechEngine/base/diagnostics/Log.hpp>
 #include <TechEngine/core/resources/ResourceCache.hpp>
+#include <TechEngine/core/scene/Scene.hpp>
 #include <TechEngine/core/scene/SceneAsset.hpp>
 
-#include "TechEngine/core/scene/Scene.hpp"
 #include <assets/index/AssetIndex.hpp>
 #include <edit/project/OpenSceneCommand.hpp>
 #include <edit/scene/MaterialSlotRebuild.hpp>
@@ -17,7 +17,10 @@ namespace TechEngine {
     }
 
     void OpenSceneCommand::apply(Scene& scene) {
-        open(scene);
+        const std::error_code openError = open(scene);
+        if (openError) {
+            TE_LOGGER_ERROR("The scene {0:#018x} does not open, so the editor shows an empty scene: {1}", m_id.value(), openError.message());
+        }
     }
 
     std::error_code OpenSceneCommand::open(Scene& scene) {
