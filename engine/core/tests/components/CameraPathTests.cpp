@@ -294,8 +294,10 @@ TEST_CASE("every field of a path and a key explains itself, and the key's ranges
         CHECK_FALSE(labels.tooltip.empty());
     }
     CHECK(keyRecorder.recordedLabels[0].min == 0.0f);
-    CHECK(keyRecorder.recordedLabels[1].max == static_cast<float>(CameraPathInterpolation::Step));
-    CHECK(keyRecorder.recordedLabels[2].max == static_cast<float>(CameraPathEasing::EaseInOut));
+    CHECK(keyRecorder.recordedLabels[1].options.data() == TechEngine::CAMERA_PATH_INTERPOLATION_NAMES.data());
+    CHECK(keyRecorder.recordedLabels[1].options.size() == static_cast<std::size_t>(CameraPathInterpolation::Step) + 1);
+    CHECK(keyRecorder.recordedLabels[2].options.data() == TechEngine::CAMERA_PATH_EASING_NAMES.data());
+    CHECK(keyRecorder.recordedLabels[2].options.size() == static_cast<std::size_t>(CameraPathEasing::EaseInOut) + 1);
     CHECK(keyRecorder.recordedLabels[3].min == 1.0f);
     CHECK(keyRecorder.recordedLabels[3].max == 179.0f);
     CHECK(keyRecorder.recordedLabels[4].min == -10.0f);

@@ -408,8 +408,10 @@ static void orderNothing(TechEngine::Scene&, TechEngine::Entity) {
 
 TEST_CASE("a registration with an order function keeps it on its record, and one without has none", "[core][scene][order]") {
     TechEngine::ComponentRegistry registry;
-    const TechEngine::ComponentTypeRecord* ordered = registry.find(registry.registerComponent<RegistryVisited>("TechEngine.Visited", &orderNothing));
-    const TechEngine::ComponentTypeRecord* plain = registry.find(registry.registerComponent<RegistryLinked>("TechEngine.Linked"));
+    const TechEngine::ComponentTypeId orderedId = registry.registerComponent<RegistryVisited>("TechEngine.Visited", &orderNothing);
+    const TechEngine::ComponentTypeId plainId = registry.registerComponent<RegistryLinked>("TechEngine.Linked");
+    const TechEngine::ComponentTypeRecord* ordered = registry.find(orderedId);
+    const TechEngine::ComponentTypeRecord* plain = registry.find(plainId);
     REQUIRE(ordered != nullptr);
     REQUIRE(plain != nullptr);
 
