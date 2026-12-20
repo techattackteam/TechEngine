@@ -90,9 +90,11 @@ namespace TechEngine {
         row.tooltip = labels.tooltip;
         row.kind = kind;
         row.value = std::move(value);
+        row.options.assign(labels.options.begin(), labels.options.end());
         row.labels = labels;
         row.labels.displayName = {};
         row.labels.tooltip = {};
+        row.labels.options = {};
         m_index++;
     }
 

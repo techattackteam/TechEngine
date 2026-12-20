@@ -329,10 +329,10 @@ namespace TechEngine {
                 continue;
             }
 
-            RotationEditRecord record;
-            record.entity = entity;
-            record.oldRotation = oldRotation;
-            m_session->record(std::move(record));
+            RotationEditRecord rotationEditRecord;
+            rotationEditRecord.entity = entity;
+            rotationEditRecord.oldRotation = oldRotation;
+            m_session->record(std::move(rotationEditRecord));
             changed = true;
         }
 
@@ -463,10 +463,10 @@ namespace TechEngine {
                     }
                 }
 
-                ComponentAddedRecord added;
-                added.entity = entity;
-                added.component = m_component;
-                m_session->record(std::move(added));
+                ComponentAddedRecord componentAddedRecord;
+                componentAddedRecord.entity = entity;
+                componentAddedRecord.component = m_component;
+                m_session->record(std::move(componentAddedRecord));
                 m_session->recordSceneChange();
             }
         }

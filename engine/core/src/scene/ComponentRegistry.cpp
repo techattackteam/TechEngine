@@ -35,7 +35,11 @@ namespace TechEngine {
     }
 
     const ComponentTypeRecord* ComponentRegistry::findOrderedByParent(const Scene& scene, const Entity entity) const {
-        // TODO(S14-T17): the first record with an orderUnderParent whose component entity carries; null for a dead entity.
+        for (const ComponentTypeRecord& record: m_componentRecords) {
+            if (record.orderUnderParent != nullptr && scene.componentRaw(entity, record.id) != nullptr) {
+                return &record;
+            }
+        }
         return nullptr;
     }
 

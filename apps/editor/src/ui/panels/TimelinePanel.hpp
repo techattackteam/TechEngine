@@ -67,6 +67,8 @@ namespace TechEngine {
 
         void drawTrack(const EditorSnapshot& snapshot, const CameraPathRow& path);
 
+        void drawScrollBar(const CameraPathRow& path, const ImVec2& min, const ImVec2& max);
+
         void drawRuler(ImDrawList& drawList, const ImVec2& origin, float width) const;
 
         void drawPlayhead(ImDrawList& drawList, const ImVec2& origin, float height) const;

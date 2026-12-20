@@ -72,6 +72,34 @@ TEST_CASE("a drop that drags a row its parent orders is refused, alone or with o
     CHECK(snapshot.resolveDrop(FIRST, PARENT, 3, position));
 }
 
+TEST_CASE("a selection that holds any row its parent orders is locked, active or not, and one without is not", "[editor][edit][order]") {
+    EditorSnapshot snapshot = threeSiblings();
+    snapshot.hierarchy[2].orderedByParent = true;
+
+    SECTION("the ordered row alone") {
+        snapshot.selection = {SECOND};
+        CHECK(snapshot.selectsOrderedByParent());
+    }
+
+    SECTION("the ordered row beside an active plain row") {
+        snapshot.selection = {FIRST, SECOND};
+        snapshot.active = FIRST;
+        CHECK(snapshot.selectsOrderedByParent());
+    }
+
+    SECTION("plain rows only, or nothing selected") {
+        snapshot.selection = {FIRST, THIRD};
+        CHECK_FALSE(snapshot.selectsOrderedByParent());
+        snapshot.selection.clear();
+        CHECK_FALSE(snapshot.selectsOrderedByParent());
+    }
+
+    SECTION("an entity with no row") {
+        snapshot.selection = {OTHER_ROOT};
+        CHECK_FALSE(snapshot.selectsOrderedByParent());
+    }
+}
+
 TEST_CASE("a drop onto the dragged entity itself is refused", "[editor][edit]") {
     const EditorSnapshot snapshot = twoRoots();
 

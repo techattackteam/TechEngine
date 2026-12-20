@@ -416,6 +416,21 @@ TEST_CASE("ordering a path leaves a child that is not a key in its slot, with it
     CHECK(namesOf(scene, {early, middle, late}) == std::vector<std::string>{"Key #1", "Key #2", "Key #3"});
 }
 
+TEST_CASE("ordering a path keeps every other child in its slot when a late key starts in front of them", "[core][camera][path][order]") {
+    ComponentRegistry registry;
+    Scene scene(registerCameraPathComponents(registry));
+    const Entity path = addPath(scene, true);
+    const Entity late = addKey(scene, path, 3.0f);
+    const Entity first = createChild(scene, path);
+    const Entity early = addKey(scene, path, 1.0f);
+    const Entity middle = addKey(scene, path, 2.0f);
+    const Entity second = createChild(scene, path);
+
+    CameraPath::orderKeys(scene, path);
+
+    CHECK(scene.getChildren(path) == std::vector<Entity>{early, first, middle, late, second});
+}
+
 TEST_CASE("keys at one time keep their sibling order, and a negative or NaN time counts as zero, as the path plays them", "[core][camera][path][order]") {
     ComponentRegistry registry;
     Scene scene(registerCameraPathComponents(registry));

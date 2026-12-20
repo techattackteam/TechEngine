@@ -88,7 +88,10 @@ namespace TechEngine {
                 TE_LOGGER_WARN("ReparentEntityCommand applied with a dead child");
                 return;
             }
-            // TODO(S14-T17): refuse the whole command, with a warning, when m_registry->findOrderedByParent finds child.
+            if (m_registry->findOrderedByParent(scene, child) != nullptr) {
+                TE_LOGGER_WARN("ReparentEntityCommand refused to move entity {0} that is ordered by its parent", child);
+                return;
+            }
         }
 
         bool anyMoved = false;
@@ -194,7 +197,10 @@ namespace TechEngine {
                 TE_LOGGER_WARN("RenameEntityCommand applied with a dead entity");
                 continue;
             }
-            // TODO(S14-T17): skip, with a warning, an entity that m_registry->findOrderedByParent finds.
+            if (m_registry->findOrderedByParent(scene, entity) != nullptr) {
+                TE_LOGGER_WARN("RenameEntityCommand refused to rename entity {0} that is ordered by its parent", entity);
+                continue;
+            }
 
             Name& name = scene.getComponent<Name>(entity);
             if (name.value == m_name) {
