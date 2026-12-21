@@ -2779,3 +2779,249 @@ TEST_CASE("under a grey sky with a sun at the zenith, each rough level of the sk
         CHECK(worstSpread <= SPREAD_TOLERANCE);
     }
 }
+
+// The DFG table's sampling noise and the half floats, on top of a highlight steep enough to magnify both.
+static constexpr double LIT_TOLERANCE = 0.05;
+
+// Texels whose red is first and second in turn along a row.
+static Block alternatingBc5Block(const std::uint8_t first, const std::uint8_t second, const std::uint8_t green) {
+    Block block = solidBc5Block(first, green);
+    block[1] = std::byte{second};
+    std::uint32_t position = 16;
+    for (std::uint32_t texel = 0; texel < 16; texel++) {
+        writeBits(block, position, texel % 2, 3);
+    }
+    return block;
+}
+
+// The mapped normal of a BC5 texel on the face in front of the camera, whose own normal is +Z.
+static glm::dvec3 texelNormal(const std::uint8_t red, const std::uint8_t green) {
+    const double x = red / 255.0 * 2.0 - 1.0;
+    const double y = green / 255.0 * 2.0 - 1.0;
+    return glm::normalize(glm::dvec3{x, y, std::sqrt(std::max(0.0, 1.0 - x * x - y * y))});
+}
+
+static glm::dvec3 pixelToView(const int x, const int y) {
+    const double ndcX = (x + 0.5) / IMAGE_SIZE * 2.0 - 1.0;
+    const double ndcY = (y + 0.5) / IMAGE_SIZE * 2.0 - 1.0;
+    return glm::normalize(glm::dvec3{-ndcX, -ndcY, 1.0});
+}
+
+// Toward a light turned by degrees from the camera's side of the face to +X. Past 90 it is behind the face.
+static glm::dvec3 toLightAt(const double degrees) {
+    return glm::dvec3{std::sin(glm::radians(degrees)), 0.0, std::cos(glm::radians(degrees))};
+}
+
+// What a white metal shows of a light of 1 lux, with alphaSquared the perceptual roughness to the fourth power.
+static double whiteMetalHighlight(const glm::dvec3& normal, const glm::dvec3& toView, const glm::dvec3& toLight, const double alphaSquared) {
+    const double alpha = std::sqrt(alphaSquared);
+    const double NoV = glm::dot(normal, toView);
+    const double NoL = glm::dot(normal, toLight);
+    const double NoH = glm::dot(normal, glm::normalize(toView + toLight));
+    const DfgTexel dfg = integrateDfg(NoV, std::sqrt(alpha));
+    return ggxDistribution(NoH, alpha) * smithVisibility(NoV, NoL, alpha) * NoL / (dfg.scale + dfg.bias);
+}
+
+// A sun of 1 lux with no disk, so its highlight has the direction toLightAt gives.
+static void addPointlikeSun(FramePacket& packet, FrameView& view, const double degrees) {
+    addSun(packet, view, glm::rotate(Mat4(1.0f), glm::radians(static_cast<float>(degrees)), Vec3{0.0f, 1.0f, 0.0f}), 1.0f);
+    packet.directionalLights.back().light.angularDiameter = 0.0f;
+}
+
+static Material whiteNormalMapped(const ResourceId id, const ResourceId map, const float metallic, const float roughness) {
+    Material material = normalMapped(id, map, 1.0f);
+    material.baseColorFactor = Vec4(1.0f);
+    material.metallicFactor = metallic;
+    material.roughnessFactor = roughness;
+    return material;
+}
+
+// Calls body with drawLit(material, addLights), which returns the red of the image's centre pixel at an exposure of 1.
+template<typename Body>
+static ForwardRun runLitMaterials(const char* title, const std::vector<ResourceUploadRecord>& records, Body&& body) {
+    return runForward(title, [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget& target) {
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(records, FIRST_FRAME, finished);
+        std::vector<float> image(static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE * 4);
+        const auto drawLit = [&](const ResourceSlotId material, const auto& addLights) {
+            FramePacket packet;
+            FrameView view;
+            fillFrame(packet, view, Mat4(1.0f), {materialHandle(material)}, true);
+            addLights(packet, view);
+            view.camera.settings.exposure = std::log2(1.0f / 1.2f);
+            renderer.prepare(view, copies);
+            renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Lit});
+            device.readTexture(target.hdrColor, 0, 0, std::as_writable_bytes(std::span{image}));
+            return image[hdrIndex(IMAGE_SIZE / 2, IMAGE_SIZE / 2)];
+        };
+        body(drawLit);
+    });
+}
+
+TEST_CASE("a flat surface keeps the highlight of its own roughness, with a flat normal map and with none", "[client][render][window][gpu][lit][specular-aa]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    constexpr float ROUGHNESS = 0.25f;
+    const Mesh cube = makeInwardCube(ResourceId{});
+    const Texture flatMap = solidTexture(FLAT_MAP_ID, TextureFormat::Bc5Unorm, solidBc5Block(128, 128));
+    const Material mapped = whiteNormalMapped(FLAT_NORMAL_ID, FLAT_MAP_ID, 1.0f, ROUGHNESS);
+    const Material unmapped = whiteNormalMapped(FACTORS_ID, ResourceId{}, 1.0f, ROUGHNESS);
+    const std::vector<ResourceUploadRecord> records{
+        uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
+        uploadOf(FLAT_MAP_SLOT, TechEngine::TEXTURE_TYPE_TAG, FLAT_MAP_ID, &flatMap, 2),
+        uploadOf(FLAT_NORMAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, FLAT_NORMAL_ID, &mapped, 3, {FLAT_MAP_SLOT}),
+        uploadOf(FACTORS_SLOT, TechEngine::MATERIAL_TYPE_TAG, FACTORS_ID, &unmapped, 4),
+    };
+    float withMap = 0.0f;
+    float withoutMap = 0.0f;
+    const ForwardRun run = runLitMaterials("Flat highlight test", records, [&](const auto& drawLit) {
+        const auto addHeadOnSun = [](FramePacket& packet, FrameView& view) {
+            addPointlikeSun(packet, view, 0.0);
+        };
+        withMap = drawLit(FLAT_NORMAL_SLOT, addHeadOnSun);
+        withoutMap = drawLit(FACTORS_SLOT, addHeadOnSun);
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    const double alphaSquared = std::pow(ROUGHNESS, 4.0);
+    const glm::dvec3 toView = pixelToView(IMAGE_SIZE / 2, IMAGE_SIZE / 2);
+    CHECK(withMap == Catch::Approx(whiteMetalHighlight(texelNormal(128, 128), toView, toLightAt(0.0), alphaSquared)).epsilon(LIT_TOLERANCE));
+    CHECK(withoutMap == Catch::Approx(whiteMetalHighlight(glm::dvec3{0.0, 0.0, 1.0}, toView, toLightAt(0.0), alphaSquared)).epsilon(LIT_TOLERANCE));
+}
+
+TEST_CASE("a normal map that changes from pixel to pixel gives a dimmer peak highlight, by a widening that grows with the change up to a limit, and the Roughness view keeps the material's value", "[client][render][window][gpu][lit][specular-aa]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    constexpr float ROUGHNESS = 0.25f;
+    constexpr std::uint8_t GREEN = 128;
+    struct Bumps {
+        std::uint8_t first = 0;
+        std::uint8_t second = 0;
+        bool reachesLimit = false;
+    };
+    constexpr std::array<Bumps, 2> CASES{Bumps{136, 119, false}, Bumps{191, 64, true}};
+    for (const Bumps& bumps: CASES) {
+        INFO("reds " << static_cast<int>(bumps.first) << " and " << static_cast<int>(bumps.second));
+        // The face fills the image, so 16 repeats of a 4x4 map put one texel on each pixel.
+        Mesh cube = makeInwardCube(ResourceId{});
+        for (std::size_t face = 0; face < cube.positions.size() / 4; face++) {
+            cube.uv0.insert(cube.uv0.end(), {TechEngine::Vec2{0.0f, 0.0f}, TechEngine::Vec2{16.0f, 0.0f}, TechEngine::Vec2{16.0f, 16.0f}, TechEngine::Vec2{0.0f, 16.0f}});
+        }
+        const Texture steadyMap = solidTexture(TANGENT_MAP_ID, TextureFormat::Bc5Unorm, solidBc5Block(bumps.first, GREEN));
+        const Texture changingMap = solidTexture(BITANGENT_MAP_ID, TextureFormat::Bc5Unorm, alternatingBc5Block(bumps.first, bumps.second, GREEN));
+        const Material steady = whiteNormalMapped(TANGENT_NORMAL_ID, TANGENT_MAP_ID, 1.0f, ROUGHNESS);
+        const Material changing = whiteNormalMapped(BITANGENT_NORMAL_ID, BITANGENT_MAP_ID, 1.0f, ROUGHNESS);
+        const std::vector<ResourceUploadRecord> textures{
+            uploadOf(TANGENT_MAP_SLOT, TechEngine::TEXTURE_TYPE_TAG, TANGENT_MAP_ID, &steadyMap, 2),
+            uploadOf(BITANGENT_MAP_SLOT, TechEngine::TEXTURE_TYPE_TAG, BITANGENT_MAP_ID, &changingMap, 3),
+        };
+        const std::vector<ResourceUploadRecord> materials{
+            uploadOf(TANGENT_NORMAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, TANGENT_NORMAL_ID, &steady, 4, {TANGENT_MAP_SLOT}),
+            uploadOf(BITANGENT_NORMAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, BITANGENT_NORMAL_ID, &changing, 5, {BITANGENT_MAP_SLOT}),
+        };
+        std::vector<ResourceUploadRecord> records{uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1)};
+        records.insert(records.end(), textures.begin(), textures.end());
+        records.insert(records.end(), materials.begin(), materials.end());
+
+        // The centre pixel's column is even, so it holds the first normal. A sun at twice its lean puts the peak there.
+        const glm::dvec3 normal = texelNormal(bumps.first, GREEN);
+        const double sunDegrees = 2.0 * glm::degrees(std::atan2(normal.x, normal.z));
+        float steadyPeak = 0.0f;
+        float changingPeak = 0.0f;
+        const ForwardRun run = runLitMaterials("Changing normal highlight test", records, [&](const auto& drawLit) {
+            const auto addPeakSun = [sunDegrees](FramePacket& packet, FrameView& view) {
+                addPointlikeSun(packet, view, sunDegrees);
+            };
+            steadyPeak = drawLit(TANGENT_NORMAL_SLOT, addPeakSun);
+            changingPeak = drawLit(BITANGENT_NORMAL_SLOT, addPeakSun);
+        });
+
+        REQUIRE(run.loaded);
+        REQUIRE(run.initialized);
+        CHECK(run.error == GL_NO_ERROR);
+        constexpr double LIMIT = 0.18;
+        const glm::dvec3 change = texelNormal(bumps.second, GREEN) - normal;
+        const double variance = glm::dot(change, change) / std::numbers::pi;
+        REQUIRE((variance > LIMIT) == bumps.reachesLimit);
+        const double alphaSquared = std::pow(ROUGHNESS, 4.0);
+        const glm::dvec3 toView = pixelToView(IMAGE_SIZE / 2, IMAGE_SIZE / 2);
+        CHECK(steadyPeak == Catch::Approx(whiteMetalHighlight(normal, toView, toLightAt(sunDegrees), alphaSquared)).epsilon(LIT_TOLERANCE));
+        CHECK(changingPeak == Catch::Approx(whiteMetalHighlight(normal, toView, toLightAt(sunDegrees), alphaSquared + std::min(variance, LIMIT))).epsilon(LIT_TOLERANCE));
+        CHECK(changingPeak < steadyPeak * 0.6f);
+
+        Image roughness{};
+        const ForwardRun viewRun = runMaterialViews("Changing normal roughness view test", textures, materials, cube, [&](const auto& drawIn) {
+            drawIn(BITANGENT_NORMAL_SLOT, Mat4(1.0f), TechEngine::ViewMode::Roughness, roughness);
+        });
+        REQUIRE(viewRun.loaded);
+        REQUIRE(viewRun.initialized);
+        CHECK(showsData(roughness, {ROUGHNESS, ROUGHNESS, ROUGHNESS}));
+    }
+}
+
+TEST_CASE("a light behind the surface that only the normal map faces gives no highlight, from the sun or a point light, and its diffuse stays", "[client][render][window][gpu][lit][specular-aa]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    constexpr float ROUGHNESS = 0.5f;
+    constexpr double IN_FRONT = 80.0;
+    constexpr double BEHIND = 100.0;
+    const glm::dvec3 normal = texelNormal(217, 128);
+    const glm::dvec3 toView = pixelToView(IMAGE_SIZE / 2, IMAGE_SIZE / 2);
+    REQUIRE(glm::dot(normal, toLightAt(BEHIND)) > 0.5);
+
+    const Mesh cube = makeInwardCube(ResourceId{});
+    const Texture tiltedMap = solidTexture(TANGENT_MAP_ID, TextureFormat::Bc5Unorm, solidBc5Block(217, 128));
+    const Material metal = whiteNormalMapped(TANGENT_NORMAL_ID, TANGENT_MAP_ID, 1.0f, ROUGHNESS);
+    const Material dielectric = whiteNormalMapped(BITANGENT_NORMAL_ID, TANGENT_MAP_ID, 0.0f, ROUGHNESS);
+    const std::vector<ResourceUploadRecord> records{
+        uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
+        uploadOf(TANGENT_MAP_SLOT, TechEngine::TEXTURE_TYPE_TAG, TANGENT_MAP_ID, &tiltedMap, 2),
+        uploadOf(TANGENT_NORMAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, TANGENT_NORMAL_ID, &metal, 3, {TANGENT_MAP_SLOT}),
+        uploadOf(BITANGENT_NORMAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, BITANGENT_NORMAL_ID, &dielectric, 4, {TANGENT_MAP_SLOT}),
+    };
+    float sunInFront = 0.0f;
+    float sunBehind = -1.0f;
+    float pointInFront = 0.0f;
+    float pointBehind = -1.0f;
+    float diffuseBehind = 0.0f;
+    const ForwardRun run = runLitMaterials("Light behind the surface test", records, [&](const auto& drawLit) {
+        const auto sunAt = [](const double degrees) {
+            return [degrees](FramePacket& packet, FrameView& view) {
+                addPointlikeSun(packet, view, degrees);
+            };
+        };
+        const auto pointAt = [&toView](const double degrees) {
+            return [degrees, &toView](FramePacket& packet, FrameView& view) {
+                // The face is 3 in front of the camera, and this is where the centre pixel sees it.
+                const glm::dvec3 surface = toView * (-3.0 / toView.z);
+                const Vec3 position = Vec3(surface + 2.0 * toLightAt(degrees));
+                addPointLight(packet, view, glm::translate(Mat4(1.0f), position), 1000.0f, 10.0f);
+            };
+        };
+        sunInFront = drawLit(TANGENT_NORMAL_SLOT, sunAt(IN_FRONT));
+        sunBehind = drawLit(TANGENT_NORMAL_SLOT, sunAt(BEHIND));
+        pointInFront = drawLit(TANGENT_NORMAL_SLOT, pointAt(IN_FRONT));
+        pointBehind = drawLit(TANGENT_NORMAL_SLOT, pointAt(BEHIND));
+        diffuseBehind = drawLit(BITANGENT_NORMAL_SLOT, sunAt(BEHIND));
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    const double alpha = ROUGHNESS * ROUGHNESS;
+    CHECK(sunInFront == Catch::Approx(whiteMetalHighlight(normal, toView, toLightAt(IN_FRONT), alpha * alpha)).epsilon(LIT_TOLERANCE));
+    CHECK(pointInFront > 0.0f);
+    CHECK(sunBehind == 0.0f);
+    CHECK(pointBehind == 0.0f);
+
+    const glm::dvec3 toLight = toLightAt(BEHIND);
+    const glm::dvec3 halfVector = glm::normalize(toView + toLight);
+    const double NoL = glm::dot(normal, toLight);
+    const double diffuse = chanDiffuse(glm::dot(normal, toView), NoL, glm::dot(normal, halfVector), glm::dot(toLight, halfVector), chanGloss(alpha)) * NoL / std::numbers::pi;
+    CHECK(diffuseBehind == Catch::Approx(diffuse).epsilon(LIT_TOLERANCE));
+}

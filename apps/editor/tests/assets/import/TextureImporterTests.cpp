@@ -143,26 +143,26 @@ TEST_CASE("packing takes red from occlusion and green and blue from metallic-rou
     ByteImage packed;
 
     SECTION("both images") {
-        TextureImporter::packOcclusionRoughnessMetallic(occlusion, metallicRoughness, packed);
+        TextureImporter::packOcclusionRoughnessMetallic(occlusion, metallicRoughness, missing, 1.0f, packed);
         CHECK(packed.width == 2);
         CHECK(packed.height == 2);
         CHECK(packed.pixels == TechEngineTests::solidPixels(2, 2, {200, 100, 50, 255}));
     }
 
     SECTION("no occlusion gives a red of 1") {
-        TextureImporter::packOcclusionRoughnessMetallic(missing, metallicRoughness, packed);
+        TextureImporter::packOcclusionRoughnessMetallic(missing, metallicRoughness, missing, 1.0f, packed);
         CHECK(packed.pixels == TechEngineTests::solidPixels(2, 2, {255, 100, 50, 255}));
     }
 
     SECTION("no metallic-roughness gives a green and a blue of 1") {
-        TextureImporter::packOcclusionRoughnessMetallic(occlusion, missing, packed);
+        TextureImporter::packOcclusionRoughnessMetallic(occlusion, missing, missing, 1.0f, packed);
         CHECK(packed.width == 1);
         CHECK(packed.pixels == std::vector<std::uint8_t>{200, 255, 255, 255});
     }
 
     SECTION("a wider image and a taller one meet at the larger of each side, scaled bilinearly") {
         const ByteImage ramp = makeImage(2, 1, {0, 0, 0, 0, 255, 0, 0, 0});
-        TextureImporter::packOcclusionRoughnessMetallic(ramp, makeImage(1, 3, TechEngineTests::solidPixels(1, 3, {0, 9, 9, 0})), packed);
+        TextureImporter::packOcclusionRoughnessMetallic(ramp, makeImage(1, 3, TechEngineTests::solidPixels(1, 3, {0, 9, 9, 0})), missing, 1.0f, packed);
         CHECK(packed.width == 2);
         CHECK(packed.height == 3);
         CHECK(packed.pixels[0] == 0);
@@ -170,12 +170,31 @@ TEST_CASE("packing takes red from occlusion and green and blue from metallic-rou
         CHECK(packed.pixels[1] == 9);
 
         ByteImage stretched;
-        TextureImporter::packOcclusionRoughnessMetallic(ramp, makeImage(4, 1, TechEngineTests::solidPixels(4, 1, {0, 0, 0, 0})), stretched);
+        TextureImporter::packOcclusionRoughnessMetallic(ramp, makeImage(4, 1, TechEngineTests::solidPixels(4, 1, {0, 0, 0, 0})), missing, 1.0f, stretched);
         REQUIRE(stretched.width == 4);
         CHECK(stretched.pixels[0] == 0);
         CHECK(stretched.pixels[4] > 0);
         CHECK(stretched.pixels[4] < stretched.pixels[8]);
         CHECK(stretched.pixels[12] == 255);
+    }
+
+    SECTION("the roughness factor scales green alone") {
+        TextureImporter::packOcclusionRoughnessMetallic(occlusion, metallicRoughness, missing, 0.5f, packed);
+        CHECK(packed.pixels == TechEngineTests::solidPixels(2, 2, {200, 50, 50, 255}));
+    }
+
+    SECTION("a larger normal map gives its size and none of its colours") {
+        const ByteImage normalMap = makeImage(4, 8, TechEngineTests::solidPixels(4, 8, {1, 2, 3, 4}));
+        TextureImporter::packOcclusionRoughnessMetallic(occlusion, metallicRoughness, normalMap, 1.0f, packed);
+        CHECK(packed.width == 4);
+        CHECK(packed.height == 8);
+        CHECK(packed.pixels == TechEngineTests::solidPixels(4, 8, {200, 100, 50, 255}));
+    }
+
+    SECTION("a normal map alone gives its size, white, and the factor as the roughness") {
+        const ByteImage normalMap = makeImage(2, 2, TechEngineTests::solidPixels(2, 2, {1, 2, 3, 4}));
+        TextureImporter::packOcclusionRoughnessMetallic(missing, missing, normalMap, 0.4f, packed);
+        CHECK(packed.pixels == TechEngineTests::solidPixels(2, 2, {255, 102, 255, 255}));
     }
 }
 
@@ -355,6 +374,166 @@ TEST_CASE("a normal map texel whose xyz averages to zero becomes +Z", "[editor][
 
     REQUIRE(chain.size() == 1);
     CHECK(chain[0].pixels == std::vector<float>{0.0f, 0.0f, 1.0f, 1.0f});
+}
+
+static constexpr float ROUGHNESS_TOLERANCE = 1.0e-3f;
+
+// The mip chain of a packed ORM with one occlusion, roughness and metallic everywhere.
+static std::vector<FloatImage> solidPackedChain(const std::uint32_t side, const float roughness) {
+    FloatImage packed;
+    packed.width = side;
+    packed.height = side;
+    for (std::uint32_t i = 0; i < side * side; i++) {
+        packed.pixels.insert(packed.pixels.end(), {0.25f, roughness, 0.75f, 1.0f});
+    }
+    std::vector<FloatImage> chain;
+    TextureImporter::buildMipChain(packed, chain);
+    return chain;
+}
+
+// Normals that lean by leanX to the left and to the right in turn, so every 2x2 block averages to (0, 0, normalZ).
+static FloatImage alternatingNormals(const std::uint32_t side, const float leanX, const float normalZ) {
+    FloatImage normals;
+    normals.width = side;
+    normals.height = side;
+    for (std::uint32_t i = 0; i < side * side; i++) {
+        normals.pixels.insert(normals.pixels.end(), {i % 2 == 0 ? leanX : -leanX, 0.0f, normalZ, 1.0f});
+    }
+    return normals;
+}
+
+// meanLength is the length of the averaged unit normals. The added alpha^2 is 2 / kappa of the von Mises-Fisher lobe with
+// that mean length.
+static float roughnessAfterLoss(const float roughness, const float meanLength) {
+    const float inverseKappa = (1.0f - meanLength * meanLength) / (3.0f * meanLength - meanLength * meanLength * meanLength);
+    return std::min(std::pow(std::pow(roughness, 4.0f) + 2.0f * inverseKappa, 0.25f), 1.0f);
+}
+
+TEST_CASE("a flat normal map leaves every roughness mip unchanged", "[editor][assets][mips][roughness]") {
+    std::vector<FloatImage> chain = solidPackedChain(8, 0.4f);
+    const std::vector<FloatImage> before = chain;
+
+    SECTION("one that points straight out") {
+        TextureImporter::addLostNormalVariation(alternatingNormals(8, 0.0f, 1.0f), 1.0f, chain);
+    }
+
+    SECTION("one that leans the same way everywhere, and is not of unit length") {
+        FloatImage leaning = alternatingNormals(8, 0.0f, 1.0f);
+        for (std::size_t pixel = 0; pixel < leaning.pixels.size(); pixel += 4) {
+            leaning.pixels[pixel] = 0.9f;
+        }
+        TextureImporter::addLostNormalVariation(leaning, 1.0f, chain);
+    }
+
+    SECTION("a bumpy one with a scale of 0") {
+        TextureImporter::addLostNormalVariation(alternatingNormals(8, 0.6f, 0.8f), 0.0f, chain);
+    }
+
+    REQUIRE(chain.size() == before.size());
+    for (std::size_t level = 0; level < chain.size(); level++) {
+        for (std::size_t i = 0; i < chain[level].pixels.size(); i++) {
+            CHECK(chain[level].pixels[i] == Catch::Approx(before[level].pixels[i]).margin(ROUGHNESS_TOLERANCE));
+        }
+    }
+}
+
+TEST_CASE("a bumpy normal map raises the roughness of the mips that average its bumps away, and nothing else in them", "[editor][assets][mips][roughness]") {
+    SECTION("by twice the inverse concentration of the normals, at every level") {
+        std::vector<FloatImage> chain = solidPackedChain(8, 0.4f);
+        TextureImporter::addLostNormalVariation(alternatingNormals(8, 0.6f, 0.8f), 1.0f, chain);
+
+        // Each level averages the top level's normals, so the last level has lost as much as the first and not nothing.
+        const float expected = roughnessAfterLoss(0.4f, 0.8f);
+        REQUIRE(expected > 0.7f);
+        REQUIRE(chain.size() == 3);
+        for (const FloatImage& level: chain) {
+            for (std::uint32_t x = 0; x < level.width; x++) {
+                CHECK(channel(level, x, 0, 0) == Catch::Approx(0.25f));
+                CHECK(channel(level, x, 0, 1) == Catch::Approx(expected).margin(ROUGHNESS_TOLERANCE));
+                CHECK(channel(level, x, 0, 2) == Catch::Approx(0.75f));
+                CHECK(channel(level, x, 0, 3) == Catch::Approx(1.0f));
+            }
+        }
+    }
+
+    SECTION("only where the bumps are") {
+        // The left half leans left and right in turn, and the right half is flat.
+        FloatImage normals = alternatingNormals(4, 0.6f, 0.8f);
+        for (std::uint32_t y = 0; y < 4; y++) {
+            for (std::uint32_t x = 2; x < 4; x++) {
+                const std::size_t pixel = (static_cast<std::size_t>(y) * 4 + x) * 4;
+                normals.pixels[pixel] = 0.0f;
+                normals.pixels[pixel + 2] = 1.0f;
+            }
+        }
+        std::vector<FloatImage> chain = solidPackedChain(4, 0.4f);
+        TextureImporter::addLostNormalVariation(normals, 1.0f, chain);
+
+        REQUIRE(chain.size() == 2);
+        CHECK(channel(chain[0], 0, 0, 1) == Catch::Approx(roughnessAfterLoss(0.4f, 0.8f)).margin(ROUGHNESS_TOLERANCE));
+        CHECK(channel(chain[0], 1, 0, 1) == Catch::Approx(0.4f).margin(ROUGHNESS_TOLERANCE));
+        CHECK(channel(chain[1], 0, 0, 1) == Catch::Approx(roughnessAfterLoss(0.4f, 0.9f)).margin(ROUGHNESS_TOLERANCE));
+    }
+
+    SECTION("less with a smaller normal scale") {
+        std::vector<FloatImage> chain = solidPackedChain(2, 0.4f);
+        TextureImporter::addLostNormalVariation(alternatingNormals(2, 0.6f, 0.8f), 0.5f, chain);
+
+        const float scaledMeanLength = 0.8f / std::sqrt(0.3f * 0.3f + 0.8f * 0.8f);
+        REQUIRE(chain.size() == 1);
+        CHECK(channel(chain[0], 0, 0, 1) == Catch::Approx(roughnessAfterLoss(0.4f, scaledMeanLength)).margin(ROUGHNESS_TOLERANCE));
+    }
+
+    SECTION("up to 1 where the normals cancel out") {
+        std::vector<FloatImage> chain = solidPackedChain(2, 0.4f);
+        TextureImporter::addLostNormalVariation(alternatingNormals(2, 1.0f, 0.0f), 1.0f, chain);
+
+        REQUIRE(chain.size() == 1);
+        CHECK(channel(chain[0], 0, 0, 1) == 1.0f);
+    }
+}
+
+TEST_CASE("an ORM encoded with a bumpy normal map keeps its top level and has rougher mips below it", "[editor][assets][textures][roughness]") {
+    const ByteImage packed = makeImage(8, 8, TechEngineTests::solidPixels(8, 8, {200, 100, 50, 255}));
+    std::vector<std::uint8_t> bumps;
+    for (std::uint32_t i = 0; i < 32; i++) {
+        bumps.insert(bumps.end(), {204, 128, 230, 255, 51, 128, 230, 255});
+    }
+    Texture plain;
+    TextureImporter::encode(packed, TexturePurpose::OcclusionRoughnessMetallic, plain);
+
+    SECTION("a normal map of the same size") {
+        Texture texture;
+        TextureImporter::encodeWithNormalMap(packed, makeImage(8, 8, bumps), 1.0f, texture);
+        CHECK(texture.format == TextureFormat::Bc7Unorm);
+        CHECK(texture.width == 8);
+        CHECK(texture.height == 8);
+        REQUIRE(texture.mips.size() == plain.mips.size());
+        CHECK(texture.mips[0] == plain.mips[0]);
+        for (std::uint32_t level = 1; level < texture.mips.size(); level++) {
+            const std::vector<std::uint8_t> pixels = TechEngineTests::decodeLevel(texture, level);
+            CHECK(near(pixels[0], 200));
+            CHECK(pixels[1] > 150);
+            CHECK(near(pixels[2], 50));
+        }
+    }
+
+    SECTION("no normal map gives the same bytes as a plain encode") {
+        Texture texture;
+        TextureImporter::encodeWithNormalMap(packed, ByteImage{}, 1.0f, texture);
+        CHECK(texture.mips == plain.mips);
+    }
+
+    SECTION("a smaller normal map raises only the mips below its own size") {
+        const ByteImage wide = makeImage(32, 32, TechEngineTests::solidPixels(32, 32, {200, 100, 50, 255}));
+        Texture texture;
+        TextureImporter::encodeWithNormalMap(wide, makeImage(8, 8, bumps), 1.0f, texture);
+        REQUIRE(texture.mips.size() == 6);
+        // Level 2 is 8x8, the normal map's own size. Scaling it up smooths each bump a little, so level 1 is not checked.
+        CHECK(near(TechEngineTests::decodeLevel(texture, 0)[1], 100));
+        CHECK(TechEngineTests::decodeLevel(texture, 3)[1] > 150);
+        CHECK(TechEngineTests::decodeLevel(texture, 5)[1] > 150);
+    }
 }
 
 TEST_CASE("zero packs to the all-zero word", "[editor][assets][rgb9e5]") {

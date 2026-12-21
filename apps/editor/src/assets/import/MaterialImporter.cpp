@@ -17,6 +17,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <span>
 #include <string>
 #include <string_view>
@@ -80,11 +81,16 @@ namespace TechEngine {
             }
 
             ByteImage image;
-            if (!loadTexture(output, image)) {
+            ByteImage normalMap;
+            if (!loadTexture(output, image, normalMap)) {
                 continue;
             }
             Texture texture = output.texture;
-            TextureImporter::encode(image, output.purpose, texture);
+            if (output.bake.normalImage.name.empty()) {
+                TextureImporter::encode(image, output.purpose, texture);
+            } else {
+                TextureImporter::encodeWithNormalMap(image, normalMap, output.bake.normalScale, texture);
+            }
             image.pixels.clear();
 
             bytes.clear();
@@ -110,6 +116,9 @@ namespace TechEngine {
                 const std::uint32_t texture = output.textures[input];
                 if (texture != NO_PLANNED_OUTPUT && written[texture]) {
                     inputs[input]->id = plan.textures[texture].texture.id;
+                    if (!plan.textures[texture].bake.normalImage.name.empty()) {
+                        material.roughnessFactor = 1.0f;
+                    }
                 }
             }
 
@@ -174,10 +183,11 @@ namespace TechEngine {
 
     void MaterialImporter::planInputs(const aiMaterial& source, MaterialOutput& material, MaterialPlan& out) const {
         const SourceImage none;
+        const RoughnessBake noBake;
         SourceImage image;
         TextureSampler sampler;
         if (readImage(source, aiTextureType_BASE_COLOR, image, sampler) || readImage(source, aiTextureType_DIFFUSE, image, sampler)) {
-            material.textures[BASE_COLOR_INPUT] = addTexture(TexturePurpose::BaseColor, image, none, sampler, m_relativeSourcePath, out);
+            material.textures[BASE_COLOR_INPUT] = addTexture(TexturePurpose::BaseColor, image, none, noBake, sampler, m_relativeSourcePath, out);
         }
 
         // glTF's occlusion arrives as a lightmap. Another format's lightmap is baked lighting, not occlusion.
@@ -188,19 +198,32 @@ namespace TechEngine {
         SourceImage metallicRoughness;
         TextureSampler metallicRoughnessSampler;
         const bool hasMetallicRoughness = readMetallicRoughness(source, metallicRoughness, metallicRoughnessSampler);
-        if (hasOcclusion || hasMetallicRoughness) {
+        SourceImage normal;
+        TextureSampler normalSampler;
+        const bool hasNormal = readImage(source, aiTextureType_NORMALS, normal, normalSampler);
+
+        // A material with no packed image needs one only when its roughness can rise, and a factor of 1 cannot.
+        const bool hasPackedImage = hasOcclusion || hasMetallicRoughness;
+        if (hasPackedImage || (hasNormal && material.material.roughnessFactor < 1.0f)) {
             if (hasOcclusion && hasMetallicRoughness && occlusionSampler != metallicRoughnessSampler) {
                 TE_LOGGER_WARN("Import: material '{0}' samples occlusion and metallic-roughness differently, so the packed texture takes the metallic-roughness sampler", material.name);
             }
-            const TextureSampler packedSampler = hasMetallicRoughness ? metallicRoughnessSampler : occlusionSampler;
-            material.textures[OCCLUSION_ROUGHNESS_METALLIC_INPUT] = addTexture(TexturePurpose::OcclusionRoughnessMetallic, occlusion, metallicRoughness, packedSampler, m_relativeSourcePath, out);
+            TextureSampler packedSampler = normalSampler;
+            if (hasPackedImage) {
+                packedSampler = hasMetallicRoughness ? metallicRoughnessSampler : occlusionSampler;
+            }
+            RoughnessBake bake;
+            if (hasNormal) {
+                bake = RoughnessBake{normal, material.material.roughnessFactor, material.material.normalScale};
+            }
+            material.textures[OCCLUSION_ROUGHNESS_METALLIC_INPUT] = addTexture(TexturePurpose::OcclusionRoughnessMetallic, occlusion, metallicRoughness, bake, packedSampler, m_relativeSourcePath, out);
         }
 
-        if (readImage(source, aiTextureType_NORMALS, image, sampler)) {
-            material.textures[NORMAL_INPUT] = addTexture(TexturePurpose::Normal, image, none, sampler, m_relativeSourcePath, out);
+        if (hasNormal) {
+            material.textures[NORMAL_INPUT] = addTexture(TexturePurpose::Normal, normal, none, noBake, normalSampler, m_relativeSourcePath, out);
         }
         if (readImage(source, aiTextureType_EMISSIVE, image, sampler)) {
-            material.textures[EMISSIVE_INPUT] = addTexture(TexturePurpose::Emissive, image, none, sampler, m_relativeSourcePath, out);
+            material.textures[EMISSIVE_INPUT] = addTexture(TexturePurpose::Emissive, image, none, noBake, sampler, m_relativeSourcePath, out);
         }
     }
 
@@ -265,9 +288,23 @@ namespace TechEngine {
         return true;
     }
 
-    bool MaterialImporter::loadTexture(const TextureOutput& output, ByteImage& out) const {
+    bool MaterialImporter::loadTexture(const TextureOutput& output, ByteImage& out, ByteImage& normalMap) const {
         const std::string& key = output.texture.importBlock.sourceName;
-        const bool packed = output.purpose == TexturePurpose::OcclusionRoughnessMetallic && output.image != output.secondImage;
+        const SourceImage& normalImage = output.bake.normalImage;
+        const bool bakes = !normalImage.name.empty();
+        if (bakes) {
+            const std::error_code normalError = loadImage(normalImage, normalMap);
+            if (normalError && output.image.name.empty() && output.secondImage.name.empty()) {
+                TE_LOGGER_WARN("Import: texture '{0}' is left out, because '{1}' could not be read: {2}", key, normalImage.name, normalError.message());
+                return false;
+            }
+            if (normalError) {
+                TE_LOGGER_WARN("Import: texture '{0}' does not hold the detail its mips lose, because '{1}' could not be read: {2}", key, normalImage.name, normalError.message());
+            }
+        }
+
+        const bool oneImage = output.image == output.secondImage;
+        const bool packed = output.purpose == TexturePurpose::OcclusionRoughnessMetallic && (!oneImage || bakes);
         if (!packed) {
             const SourceImage& image = output.image.name.empty() ? output.secondImage : output.image;
             const std::error_code loadError = loadImage(image, out);
@@ -281,7 +318,8 @@ namespace TechEngine {
         std::array<ByteImage, 2> images;
         const std::array<const SourceImage*, 2> sources{&output.image, &output.secondImage};
         for (std::size_t i = 0; i < sources.size(); i++) {
-            if (sources[i]->name.empty()) {
+            const bool alreadyLoaded = i == 1 && oneImage;
+            if (sources[i]->name.empty() || alreadyLoaded) {
                 continue;
             }
             const std::error_code loadError = loadImage(*sources[i], images[i]);
@@ -290,7 +328,8 @@ namespace TechEngine {
                 return false;
             }
         }
-        TextureImporter::packOcclusionRoughnessMetallic(images[0], images[1], out);
+        const ByteImage& metallicRoughness = oneImage ? images[0] : images[1];
+        TextureImporter::packOcclusionRoughnessMetallic(images[0], metallicRoughness, normalMap, output.bake.roughnessFactor, out);
         return true;
     }
 
@@ -363,9 +402,14 @@ namespace TechEngine {
         return true;
     }
 
-    // A texture is keyed by its images, purpose and sampler, so the materials that share one find it here.
-    std::uint32_t MaterialImporter::addTexture(const TexturePurpose purpose, const SourceImage& image, const SourceImage& secondImage, const TextureSampler& sampler, const std::string_view relativeSourcePath, MaterialPlan& out) {
-        const std::string keyName = TextureImporter::keyName(imageKeyName(image, secondImage, purpose), purpose, sampler);
+    // A texture is keyed by its images, purpose and sampler, and an ORM by its roughness bake too, so the materials that share
+    // one find it here.
+    std::uint32_t MaterialImporter::addTexture(const TexturePurpose purpose, const SourceImage& image, const SourceImage& secondImage, const RoughnessBake& bake, const TextureSampler& sampler, const std::string_view relativeSourcePath, MaterialPlan& out) {
+        const bool bakes = !bake.normalImage.name.empty();
+        std::string keyName = TextureImporter::keyName(imageKeyName(image, secondImage, purpose), purpose, sampler);
+        if (bakes) {
+            keyName += std::format("#{}#{}#{}", bake.normalImage.name, bake.roughnessFactor, bake.normalScale);
+        }
         const auto found = std::ranges::find_if(out.textures, [&keyName](const TextureOutput& texture) {
             return texture.texture.importBlock.sourceName == keyName;
         });
@@ -377,7 +421,10 @@ namespace TechEngine {
         texture.purpose = purpose;
         texture.image = image;
         texture.secondImage = secondImage;
-        texture.name = imageStem(image.name.empty() ? secondImage : image) + "_" + std::string(TextureImporter::purposeName(purpose));
+        texture.bake = bake;
+        const SourceImage& packedImage = image.name.empty() ? secondImage : image;
+        const SourceImage& namingImage = packedImage.name.empty() ? bake.normalImage : packedImage;
+        texture.name = imageStem(namingImage) + "_" + std::string(TextureImporter::purposeName(purpose));
         texture.texture.importBlock.sourcePath = std::string(relativeSourcePath);
         texture.texture.importBlock.sourceName = keyName;
         texture.texture.sampler = sampler;
