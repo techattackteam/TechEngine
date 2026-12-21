@@ -16,6 +16,13 @@ namespace TechEngine {
         return false;
     }
 
+    float EditorSnapshot::getSceneViewExposure() const {
+        if (hasMainCamera) {
+            return mainCameraExposure;
+        }
+        return 0.0f;
+    }
+
     bool EditorSnapshot::hasMixedNames() const {
         const std::string* firstName = nullptr;
         for (const Entity entity: selection) {

@@ -66,6 +66,7 @@ namespace TechEngine {
             }
             ImGui::EndCombo();
         }
+        ImGui::Text("Scene view exposure: EV100 %.1f (%s)", snapshot.getSceneViewExposure(), snapshot.hasMainCamera ? "main camera" : "no main camera, default");
         drawStats();
     }
 
