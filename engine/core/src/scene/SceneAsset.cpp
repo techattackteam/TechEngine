@@ -32,20 +32,17 @@ namespace TechEngine {
 
     void SceneAsset::write(const Scene& scene, std::vector<std::byte>& out) const {
         TE_PROFILER_FUNCTION();
-        std::vector<Entity> entities = scene.getRoots();
-        std::vector<std::uint32_t> parents(entities.size(), NO_PARENT);
+        std::vector<Entity> entities;
+        std::vector<std::uint32_t> parents;
 
         std::unordered_map<Entity, std::uint32_t> rows;
         SceneAssetRowWriter rowWriter{rows, id};
 
-        for (std::size_t index = 0; index < entities.size(); index++) {
-            const std::vector<Entity> children = scene.getChildren(entities[index]);
-            for (const Entity child: children) {
-                entities.push_back(child);
-                parents.push_back(static_cast<std::uint32_t>(index));
-            }
-
-            rows[entities[index]] = static_cast<std::uint32_t>(index);
+        for (Entity entity = scene.getFirstRoot(); entity.valid(); entity = scene.getNextInTreeOrder(entity)) {
+            const Entity parent = scene.getParent(entity);
+            parents.push_back(parent.valid() ? rows.at(parent) : NO_PARENT);
+            rows[entity] = static_cast<std::uint32_t>(entities.size());
+            entities.push_back(entity);
         }
         TE_CHECK(entities.size() < NO_PARENT, "A scene asset holds at most {0} entities, the Scene has {1}", NO_PARENT - 1, entities.size());
 
@@ -310,16 +307,12 @@ namespace TechEngine {
     }
 
     void SceneAsset::visitReferences(Scene& scene, ReferenceVisitor& visitor) const {
-        std::vector<Entity> entities = scene.getRoots();
-        for (std::size_t index = 0; index < entities.size(); index++) {
-            const std::vector<Entity> children = scene.getChildren(entities[index]);
-            entities.insert(entities.end(), children.begin(), children.end());
-
+        for (Entity entity = scene.getFirstRoot(); entity.valid(); entity = scene.getNextInTreeOrder(entity)) {
             for (const ComponentTypeRecord& record: scene.m_registry->records()) {
                 if (record.visitReferences == nullptr) {
                     continue;
                 }
-                void* component = scene.componentRaw(entities[index], record.id);
+                void* component = scene.componentRaw(entity, record.id);
                 if (component == nullptr) {
                     continue;
                 }

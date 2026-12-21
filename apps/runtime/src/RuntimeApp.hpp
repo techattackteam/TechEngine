@@ -2,10 +2,8 @@
 
 #include <TechEngine/clientapp/ClientApp.hpp>
 #include <TechEngine/core/assets/PackSource.hpp>
-#include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 
-#include <cstddef>
 #include <filesystem>
 #include <system_error>
 
@@ -30,6 +28,6 @@ namespace TechEngine {
         std::error_code simulationStartupLoad(Scene& scene) override;
 
     private:
-        void logSceneTree(const Scene& scene, Entity entity, std::size_t depth) const;
+        void logSceneTree(const Scene& scene) const;
     };
 }
