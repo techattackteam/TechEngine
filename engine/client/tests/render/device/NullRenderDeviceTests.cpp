@@ -8,6 +8,7 @@
 #include <render/device/NullRenderDevice.hpp>
 #include <render/device/RenderExtent.hpp>
 #include <render/device/RenderHandle.hpp>
+#include <render/device/RenderObjects.hpp>
 #include <render/device/buffer/Buffer.hpp>
 #include <render/device/pass/RenderPass.hpp>
 #include <render/device/pipeline/Pipeline.hpp>
@@ -34,6 +35,16 @@ static constexpr std::array<TechEngine::VertexAttribute, 1> POSITION_ATTRIBUTES{
 static constexpr std::array<TechEngine::VertexBinding, 1> POSITION_BINDINGS{TechEngine::VertexBinding{0, static_cast<std::uint32_t>(3 * sizeof(float))}};
 static constexpr std::array<std::byte, 36> VERTEX_BYTES{};
 static constexpr std::array<std::byte, 12> INDEX_BYTES{};
+
+static constexpr std::array<int, 4> SAMPLE_COUNTS{1, 2, 4, 8};
+static constexpr std::array<TechEngine::GpuTextureFormat, 3> TARGET_FORMATS{TechEngine::GpuTextureFormat::Rgba8, TechEngine::GpuTextureFormat::Rgba16F, TechEngine::GpuTextureFormat::Depth32F};
+static constexpr std::array<TechEngine::GpuTextureFormat, 4> ASSET_FORMATS{TechEngine::GpuTextureFormat::Bc7Srgb, TechEngine::GpuTextureFormat::Bc7Unorm, TechEngine::GpuTextureFormat::Bc5Unorm, TechEngine::GpuTextureFormat::Rgb9E5};
+
+static TechEngine::TextureDescription sampledDescription(const TechEngine::GpuTextureFormat format, const int samples) {
+    TechEngine::TextureDescription description{TARGET_SIZE, TARGET_SIZE, 1, format};
+    description.samples = samples;
+    return description;
+}
 
 struct NullDeviceFixture {
     TechEngineTests::WindowTerminateGuard scope;
@@ -499,4 +510,120 @@ TEST_CASE("The null device presents at most 60 frames a second, with vsync on or
     // Five 1/60 s frames are 83.3 ms; the margin only absorbs the clock's own granularity.
     CHECK(elapsed[0] >= std::chrono::milliseconds{80});
     CHECK(elapsed[1] >= std::chrono::milliseconds{80});
+}
+
+TEST_CASE("The null device supports 1, 2, 4 and 8 samples and no other count, and creates a texture at each in every target format", "[client][render][window]") {
+    NullDeviceFixture fixture;
+    TechEngine::NullRenderDevice& device = fixture.device;
+
+    for (const TechEngine::GpuTextureFormat format: TARGET_FORMATS) {
+        for (const int samples: SAMPLE_COUNTS) {
+            CAPTURE(static_cast<int>(format), samples);
+            TechEngine::TextureHandle texture;
+            const std::error_code createError = device.createTexture(sampledDescription(format, samples), texture);
+            CHECK(device.supportsSampleCount(format, samples));
+            CHECK(createError == std::error_code{});
+            CHECK(texture.valid());
+        }
+        for (const int samples: {-4, 0, 3, 5, 6, 16}) {
+            CAPTURE(static_cast<int>(format), samples);
+            CHECK_FALSE(device.supportsSampleCount(format, samples));
+        }
+    }
+    CHECK(device.getLiveObjectCount() == TARGET_FORMATS.size() * SAMPLE_COUNTS.size());
+}
+
+TEST_CASE("A count other than 1, 2, 4 or 8, and more than one sample on a cube, with mips or in an asset format, are refused with InvalidRenderDescription and create nothing", "[client][render][window]") {
+    NullDeviceFixture fixture;
+    TechEngine::NullRenderDevice& device = fixture.device;
+
+    std::vector<TechEngine::TextureDescription> refused;
+    for (const int samples: {-4, 0, 3, 5, 16}) {
+        refused.push_back(sampledDescription(TechEngine::GpuTextureFormat::Rgba16F, samples));
+    }
+    for (const int samples: {2, 4, 8}) {
+        TechEngine::TextureDescription cube = sampledDescription(TechEngine::GpuTextureFormat::Rgba16F, samples);
+        cube.type = TechEngine::GpuTextureType::Cube;
+        refused.push_back(cube);
+        TechEngine::TextureDescription mipped = sampledDescription(TechEngine::GpuTextureFormat::Rgba16F, samples);
+        mipped.mipLevels = 2;
+        refused.push_back(mipped);
+        for (const TechEngine::GpuTextureFormat format: ASSET_FORMATS) {
+            refused.push_back(sampledDescription(format, samples));
+        }
+    }
+
+    REQUIRE(refused.size() == 23);
+    for (std::size_t i = 0; i < refused.size(); i++) {
+        CAPTURE(i, refused[i].samples);
+        TechEngine::TextureHandle texture;
+        const std::error_code createError = device.createTexture(refused[i], texture);
+        CHECK(createError == TechEngine::ClientError::InvalidRenderDescription);
+        CHECK_FALSE(texture.valid());
+    }
+    CHECK(device.getLiveObjectCount() == 0);
+}
+
+TEST_CASE("A sample count the device does not support for the format is refused, and a device's support does not widen the counts allowed", "[client][render]") {
+    const TechEngine::RenderObjects objects{};
+    for (const int samples: {2, 4, 8}) {
+        CAPTURE(samples);
+        const TechEngine::TextureDescription description = sampledDescription(TechEngine::GpuTextureFormat::Rgba16F, samples);
+        CHECK(objects.checkTexture(description, false) == TechEngine::ClientError::InvalidRenderDescription);
+        CHECK(objects.checkTexture(description, true) == std::error_code{});
+    }
+    CHECK(objects.checkTexture(sampledDescription(TechEngine::GpuTextureFormat::Rgba16F, 16), true) == TechEngine::ClientError::InvalidRenderDescription);
+}
+
+TEST_CASE("A render target whose colour and depth sample counts differ is refused with InvalidRenderDescription, and matching counts are accepted", "[client][render][window]") {
+    NullDeviceFixture fixture;
+    TechEngine::NullRenderDevice& device = fixture.device;
+    std::array<TechEngine::TextureHandle, SAMPLE_COUNTS.size()> colors;
+    std::array<TechEngine::TextureHandle, SAMPLE_COUNTS.size()> depths;
+    for (std::size_t i = 0; i < SAMPLE_COUNTS.size(); i++) {
+        REQUIRE(device.createTexture(sampledDescription(TechEngine::GpuTextureFormat::Rgba16F, SAMPLE_COUNTS[i]), colors[i]) == std::error_code{});
+        REQUIRE(device.createTexture(sampledDescription(TechEngine::GpuTextureFormat::Depth32F, SAMPLE_COUNTS[i]), depths[i]) == std::error_code{});
+    }
+    const std::size_t before = device.getLiveObjectCount();
+
+    for (std::size_t color = 0; color < SAMPLE_COUNTS.size(); color++) {
+        for (std::size_t depth = 0; depth < SAMPLE_COUNTS.size(); depth++) {
+            CAPTURE(SAMPLE_COUNTS[color], SAMPLE_COUNTS[depth]);
+            TechEngine::RenderTargetHandle target;
+            const std::error_code targetError = device.createRenderTarget({colors[color], depths[depth]}, target);
+            const std::error_code expected = color == depth ? std::error_code{} : TechEngine::ClientError::InvalidRenderDescription;
+            CHECK(targetError == expected);
+            CHECK(target.valid() == (color == depth));
+        }
+        TechEngine::RenderTargetHandle colorOnly;
+        CHECK(device.createRenderTarget({colors[color]}, colorOnly) == std::error_code{});
+    }
+    CHECK(device.getLiveObjectCount() == before + 2 * SAMPLE_COUNTS.size());
+}
+
+TEST_CASE("Updating, reading or building mips on a multisampled texture fires one check each and writes nothing, and making it resident fires none", "[client][render][window]") {
+    NullDeviceFixture fixture;
+    TechEngine::NullRenderDevice& device = fixture.device;
+    TechEngine::TextureHandle texture;
+    REQUIRE(device.createTexture(sampledDescription(TechEngine::GpuTextureFormat::Rgba8, 4), texture) == std::error_code{});
+    std::vector<std::byte> pixels(IMAGE_BYTES, std::byte{0xFF});
+
+    const TechEngineTests::AssertHandlerGuard asserts;
+    device.updateTexture(texture, 0, pixels);
+    const std::size_t afterUpdate = TechEngineTests::g_fired.size();
+    device.readTexture(texture, 0, 0, pixels);
+    const std::size_t afterRead = TechEngineTests::g_fired.size();
+    device.generateMipmaps(texture);
+    const std::size_t afterMipmaps = TechEngineTests::g_fired.size();
+    device.makeTextureResident(texture);
+    const std::size_t afterResident = TechEngineTests::g_fired.size();
+
+    CHECK(afterUpdate == 1);
+    CHECK(afterRead == 2);
+    CHECK(afterMipmaps == 3);
+    CHECK(afterResident == 3);
+    CHECK(device.getBindlessHandle(texture) != 0);
+    CHECK(std::ranges::all_of(pixels, [](const std::byte value) {
+        return value == std::byte{0xFF};
+    }));
 }

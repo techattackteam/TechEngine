@@ -41,13 +41,17 @@ namespace TechEngine {
 #pragma endregion
 
 #pragma region Textures
+    bool NullRenderDevice::supportsSampleCount(const GpuTextureFormat, const int samples) const {
+        return samples == 1 || samples == 2 || samples == 4 || samples == 8;
+    }
+
     std::error_code NullRenderDevice::createTexture(const TextureDescription& description, TextureHandle& out) {
-        const std::error_code descriptionError = m_objects.checkTexture(description);
+        const std::error_code descriptionError = m_objects.checkTexture(description, supportsSampleCount(description.format, description.samples));
         if (descriptionError) {
             return descriptionError;
         }
         const unsigned int nativeName = m_nextNativeTexture++;
-        out = m_objects.addTexture(GpuTexture{nativeName, {description.width, description.height}, description.format, description.type, description.mipLevels});
+        out = m_objects.addTexture(GpuTexture{nativeName, {description.width, description.height}, description.format, description.type, description.mipLevels, description.samples});
         return {};
     }
 
@@ -56,7 +60,7 @@ namespace TechEngine {
     }
 
     void NullRenderDevice::generateMipmaps(const TextureHandle texture) {
-        m_objects.findTexture(texture, "generateMipmaps");
+        m_objects.findTextureToGenerateMipmaps(texture);
     }
 
     void NullRenderDevice::makeTextureResident(const TextureHandle texture) {
@@ -126,7 +130,7 @@ namespace TechEngine {
         if (descriptionError) {
             return descriptionError;
         }
-        out = m_objects.addPipeline(GpuPipeline{0, description.program, strides, description.topology, description.cull, description.frontFace, description.depth, description.blend, description.fill});
+        out = m_objects.addPipeline(GpuPipeline{0, description.program, strides, description.topology, description.cull, description.frontFace, description.depth, description.blend, description.fill, description.alphaToCoverage});
         return {};
     }
 

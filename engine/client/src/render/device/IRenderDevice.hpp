@@ -29,6 +29,8 @@ namespace TechEngine {
 #pragma endregion
 
 #pragma region Textures
+        virtual bool supportsSampleCount(GpuTextureFormat format, int samples) const = 0;
+
         virtual std::error_code createTexture(const TextureDescription& description, TextureHandle& out) = 0;
 
         // A cube's data holds all six faces of the level, in GL's order: +X, -X, +Y, -Y, +Z, -Z.

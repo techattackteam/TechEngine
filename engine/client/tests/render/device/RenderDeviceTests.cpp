@@ -1527,3 +1527,258 @@ TEST_CASE("Start turns on seamless filtering across a cube's faces", "[client][r
     REQUIRE(startError == std::error_code{});
     CHECK(seamless == GL_TRUE);
 }
+
+static constexpr const char* FULLSCREEN_VERTEX_SOURCE = R"(
+    #version 460 core
+    void main() {
+        vec2 corner = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+        gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+    }
+)";
+
+static constexpr const char* SAMPLE_ID_FRAGMENT_SOURCE = R"(
+    #version 460 core
+    out vec4 color;
+    void main() {
+        color = vec4(float(gl_SampleID + 1) * 0.25, 0.0, 0.0, 1.0);
+    }
+)";
+
+static constexpr const char* READ_SAMPLES_FRAGMENT_SOURCE = R"(
+    #version 460 core
+    #extension GL_ARB_bindless_texture : require
+    layout(std430, binding = 0) readonly buffer Source {
+        uvec2 image;
+    };
+    out vec4 color;
+    void main() {
+        sampler2DMS source = sampler2DMS(image);
+        ivec2 texel = ivec2(gl_FragCoord.xy);
+        color = vec4(texelFetch(source, texel, 0).r, texelFetch(source, texel, 1).r, texelFetch(source, texel, 2).r, texelFetch(source, texel, 3).r);
+    }
+)";
+
+static TechEngine::TextureDescription sampledDescription(const TechEngine::GpuTextureFormat format, const int samples) {
+    TechEngine::TextureDescription description{TARGET_SIZE, TARGET_SIZE, 1, format};
+    description.samples = samples;
+    return description;
+}
+
+static int samplesOf(const TechEngine::IRenderDevice& device, const TechEngine::TextureHandle texture) {
+    int samples = 0;
+    glGetTextureLevelParameteriv(static_cast<unsigned int>(device.getNativeTexture(texture)), 0, GL_TEXTURE_SAMPLES, &samples);
+    return samples;
+}
+
+TEST_CASE("A 4x colour and depth target is created and cleared with no GL error, and GL holds four samples in each", "[client][render][window][gpu]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+    TechEngine::Window window;
+    REQUIRE(window.open(320, 240, "Device multisampled target test") == std::error_code{});
+
+    std::error_code colorError;
+    std::error_code depthError;
+    std::error_code targetError;
+    int colorSamples = 0;
+    int depthSamples = 0;
+    unsigned int error = GL_NO_ERROR;
+    const bool loaded = runOnContext(window, [&] {
+        TechEngine::GlRenderDevice device;
+        TechEngine::TextureHandle color;
+        TechEngine::TextureHandle depth;
+        TechEngine::RenderTargetHandle target;
+        colorError = device.createTexture(sampledDescription(TechEngine::GpuTextureFormat::Rgba16F, 4), color);
+        depthError = device.createTexture(sampledDescription(TechEngine::GpuTextureFormat::Depth32F, 4), depth);
+        if (!colorError && !depthError) {
+            colorSamples = samplesOf(device, color);
+            depthSamples = samplesOf(device, depth);
+            targetError = device.createRenderTarget({color, depth}, target);
+            if (!targetError) {
+                clearTarget(device, target, TechEngine::RenderExtent{TARGET_SIZE, TARGET_SIZE}, {0.25F, 0.5F, 2.0F, 1.0F});
+            }
+        }
+        error = glGetError();
+        device.shutdown();
+    });
+
+    REQUIRE(loaded);
+    REQUIRE(colorError == std::error_code{});
+    REQUIRE(depthError == std::error_code{});
+    CHECK(targetError == std::error_code{});
+    CHECK(colorSamples == 4);
+    CHECK(depthSamples == 4);
+    CHECK(error == GL_NO_ERROR);
+}
+
+TEST_CASE("The GL device supports 1 and 4 samples for the view formats, creates 2 and 8 exactly when it says it supports them, and refuses an unknown format with no GL error", "[client][render][window][gpu]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+    TechEngine::Window window;
+    REQUIRE(window.open(320, 240, "Device sample count test") == std::error_code{});
+
+    constexpr std::array<TechEngine::GpuTextureFormat, 2> FORMATS{TechEngine::GpuTextureFormat::Rgba16F, TechEngine::GpuTextureFormat::Depth32F};
+    constexpr std::array<int, 2> OPTIONAL_COUNTS{2, 8};
+    std::array<bool, 2> supportsOne{};
+    std::array<bool, 2> supportsFour{};
+    std::array<std::array<bool, 2>, 2> supported{};
+    std::array<std::array<std::error_code, 2>, 2> createErrors;
+    std::error_code unknownError;
+    unsigned int error = GL_NO_ERROR;
+    const bool loaded = runOnContext(window, [&] {
+        TechEngine::GlRenderDevice device;
+        for (std::size_t format = 0; format < FORMATS.size(); format++) {
+            supportsOne[format] = device.supportsSampleCount(FORMATS[format], 1);
+            supportsFour[format] = device.supportsSampleCount(FORMATS[format], 4);
+            for (std::size_t count = 0; count < OPTIONAL_COUNTS.size(); count++) {
+                TechEngine::TextureHandle texture;
+                supported[format][count] = device.supportsSampleCount(FORMATS[format], OPTIONAL_COUNTS[count]);
+                createErrors[format][count] = device.createTexture(sampledDescription(FORMATS[format], OPTIONAL_COUNTS[count]), texture);
+            }
+        }
+        TechEngine::TextureHandle unknown;
+        unknownError = device.createTexture(sampledDescription(static_cast<TechEngine::GpuTextureFormat>(200), 4), unknown);
+        error = glGetError();
+        device.shutdown();
+    });
+
+    REQUIRE(loaded);
+    for (std::size_t format = 0; format < FORMATS.size(); format++) {
+        CHECK(supportsOne[format]);
+        CHECK(supportsFour[format]);
+        for (std::size_t count = 0; count < OPTIONAL_COUNTS.size(); count++) {
+            CAPTURE(format, OPTIONAL_COUNTS[count]);
+            const std::error_code expected = supported[format][count] ? std::error_code{} : TechEngine::ClientError::InvalidRenderDescription;
+            CHECK(createErrors[format][count] == expected);
+        }
+    }
+    CHECK(unknownError == TechEngine::ClientError::InvalidRenderDescription);
+    CHECK(error == GL_NO_ERROR);
+}
+
+TEST_CASE("A fragment pass reads every sample of a 4x texture through a bindless sampler2DMS", "[client][render][window][gpu]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+    TechEngine::Window window;
+    REQUIRE(window.open(320, 240, "Device multisampled read test") == std::error_code{});
+
+    std::error_code setupError;
+    std::uint64_t handle = 0;
+    std::vector<float> samples(static_cast<std::size_t>(TARGET_SIZE) * TARGET_SIZE * 4);
+    unsigned int error = GL_NO_ERROR;
+    const bool loaded = runOnContext(window, [&] {
+        TechEngine::GlRenderDevice device;
+        TechEngine::TextureHandle multisampled;
+        TechEngine::TextureHandle output;
+        TechEngine::RenderTargetHandle multisampledTarget;
+        TechEngine::RenderTargetHandle outputTarget;
+        TechEngine::ProgramHandle writeProgram;
+        TechEngine::ProgramHandle readProgram;
+        TechEngine::PipelineHandle writePipeline;
+        TechEngine::PipelineHandle readPipeline;
+        const auto step = [&](const std::error_code& stepError) {
+            if (stepError && !setupError) {
+                setupError = stepError;
+            }
+        };
+        step(device.createTexture(sampledDescription(TechEngine::GpuTextureFormat::Rgba16F, 4), multisampled));
+        step(device.createTexture(sampledDescription(TechEngine::GpuTextureFormat::Rgba16F, 1), output));
+        step(device.createRenderTarget({multisampled}, multisampledTarget));
+        step(device.createRenderTarget({output}, outputTarget));
+        step(device.createProgram({FULLSCREEN_VERTEX_SOURCE, SAMPLE_ID_FRAGMENT_SOURCE}, writeProgram));
+        step(device.createProgram({FULLSCREEN_VERTEX_SOURCE, READ_SAMPLES_FRAGMENT_SOURCE}, readProgram));
+        TechEngine::PipelineDescription writeDescription;
+        writeDescription.program = writeProgram;
+        step(device.createPipeline(writeDescription, writePipeline));
+        TechEngine::PipelineDescription readDescription;
+        readDescription.program = readProgram;
+        step(device.createPipeline(readDescription, readPipeline));
+        if (setupError) {
+            device.shutdown();
+            return;
+        }
+
+        device.makeTextureResident(multisampled);
+        handle = device.getBindlessHandle(multisampled);
+        const std::array<std::uint64_t, 1> handles{handle};
+        TechEngine::BufferHandle source;
+        step(device.createBuffer({sizeof(handles), TechEngine::BufferUsage::Static, std::as_bytes(std::span{handles})}, source));
+        if (setupError || handle == 0) {
+            device.shutdown();
+            return;
+        }
+
+        TechEngine::RenderPassDescription pass;
+        pass.target = multisampledTarget;
+        pass.extent = TechEngine::RenderExtent{TARGET_SIZE, TARGET_SIZE};
+        device.beginRenderPass(pass);
+        device.bindPipeline(writePipeline);
+        device.draw(3, 0);
+        device.endRenderPass();
+
+        pass.target = outputTarget;
+        device.beginRenderPass(pass);
+        device.bindPipeline(readPipeline);
+        device.bindStorageBuffer(0, source, 0, sizeof(handles));
+        device.draw(3, 0);
+        device.endRenderPass();
+
+        device.readTexture(output, 0, 0, std::as_writable_bytes(std::span{samples}));
+        error = glGetError();
+        device.shutdown();
+    });
+
+    REQUIRE(loaded);
+    REQUIRE(setupError == std::error_code{});
+    REQUIRE(handle != 0);
+    CHECK(allTexelsAre(samples, {0.25F, 0.5F, 0.75F, 1.0F}));
+    CHECK(error == GL_NO_ERROR);
+}
+
+TEST_CASE("Every pipeline bind turns alpha-to-coverage on or off, so it never leaks into the next pipeline", "[client][render][window][gpu]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+    TechEngine::Window window;
+    REQUIRE(window.open(320, 240, "Device alpha-to-coverage test") == std::error_code{});
+
+    std::error_code setupError;
+    std::error_code coverageError;
+    std::error_code plainError;
+    std::array<unsigned char, 3> enabled{GL_FALSE, GL_TRUE, GL_FALSE};
+    unsigned int error = GL_NO_ERROR;
+    const bool loaded = runOnContext(window, [&] {
+        TechEngine::GlRenderDevice device;
+        DeviceTriangleScene scene;
+        scene.create(device, WHITE_FRAGMENT_SOURCE);
+        setupError = scene.error;
+        TechEngine::PipelineDescription coverageDescription = scene.pipeline();
+        coverageDescription.alphaToCoverage = true;
+        TechEngine::PipelineHandle coverage;
+        TechEngine::PipelineHandle plain;
+        coverageError = device.createPipeline(coverageDescription, coverage);
+        plainError = device.createPipeline(scene.pipeline(), plain);
+        if (!setupError && !coverageError && !plainError) {
+            TechEngine::RenderPassDescription pass;
+            pass.target = scene.target;
+            pass.extent = TechEngine::RenderExtent{TARGET_SIZE, TARGET_SIZE};
+            device.beginRenderPass(pass);
+            device.bindPipeline(coverage);
+            enabled[0] = glIsEnabled(GL_SAMPLE_ALPHA_TO_COVERAGE);
+            device.bindPipeline(plain);
+            enabled[1] = glIsEnabled(GL_SAMPLE_ALPHA_TO_COVERAGE);
+            device.bindPipeline(coverage);
+            enabled[2] = glIsEnabled(GL_SAMPLE_ALPHA_TO_COVERAGE);
+            device.endRenderPass();
+        }
+        error = glGetError();
+        device.shutdown();
+    });
+
+    REQUIRE(loaded);
+    REQUIRE(setupError == std::error_code{});
+    REQUIRE(coverageError == std::error_code{});
+    REQUIRE(plainError == std::error_code{});
+    CHECK(enabled[0] == GL_TRUE);
+    CHECK(enabled[1] == GL_FALSE);
+    CHECK(enabled[2] == GL_TRUE);
+    CHECK(error == GL_NO_ERROR);
+}
