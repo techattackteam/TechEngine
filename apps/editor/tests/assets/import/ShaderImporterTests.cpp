@@ -1,3 +1,4 @@
+#include <TechEngine/core/renderer/AntiAliasing.hpp>
 #include <TechEngine/core/renderer/RendererSettings.hpp>
 #include <TechEngine/core/renderer/Tonemap.hpp>
 #include <TechEngine/core/resources/AssetRef.hpp>
@@ -962,14 +963,16 @@ TEST_CASE("refreshRendererSettings rewrites an older settings version at the cur
     CHECK(refreshed.skyPrefilterShader.id == ENGINE_SKY_PREFILTER_ID);
     CHECK(refreshed.skyShShader.id == ENGINE_SKY_SH_ID);
     CHECK(refreshed.tonemap == TechEngine::Tonemap::PbrNeutral);
+    CHECK(refreshed.antiAliasing == TechEngine::AntiAliasing::Msaa4x);
     CHECK(out.id == ENGINE_SETTINGS_ID);
 }
 
-TEST_CASE("refreshRendererSettings keeps the tonemap a current settings file names", "[editor][assets][shader][engine][os]") {
+TEST_CASE("refreshRendererSettings keeps the tonemap and the anti-aliasing a current settings file names", "[editor][assets][shader][engine][os]") {
     ShaderImportFixture fixture{"shaderRefreshTonemap"};
     TechEngine::RendererSettings chosen;
     chosen.id = ENGINE_SETTINGS_ID;
     chosen.tonemap = TechEngine::Tonemap::AcesFitted;
+    chosen.antiAliasing = TechEngine::AntiAliasing::Off;
     writeEngineSettings(fixture, chosen);
     const std::vector<TechEngine::AssetRecord> records{engineShaderRecord(ENGINE_FORWARD_ID, "forward/Forward"), engineShaderRecord(ENGINE_FINAL_ID, "image/Final")};
     TechEngine::AssetRecord out;
@@ -978,6 +981,7 @@ TEST_CASE("refreshRendererSettings keeps the tonemap a current settings file nam
 
     const TechEngine::RendererSettings refreshed = readEngineSettings(fixture);
     CHECK(refreshed.tonemap == TechEngine::Tonemap::AcesFitted);
+    CHECK(refreshed.antiAliasing == TechEngine::AntiAliasing::Off);
     CHECK(refreshed.forwardShader.id == ENGINE_FORWARD_ID);
     CHECK(refreshed.finalShader.id == ENGINE_FINAL_ID);
 }
@@ -996,6 +1000,7 @@ TEST_CASE("refreshRendererSettings does not write a file that already names each
     current.skyPrefilterShader = TechEngine::AssetRef<Shader>{ENGINE_SKY_PREFILTER_ID, {}};
     current.skyShShader = TechEngine::AssetRef<Shader>{ENGINE_SKY_SH_ID, {}};
     current.tonemap = TechEngine::Tonemap::Reinhard;
+    current.antiAliasing = TechEngine::AntiAliasing::Msaa2x;
     writeEngineSettings(fixture, current);
     const std::filesystem::path file = fixture.scratch.root() / ENGINE_SETTINGS_FILE;
     const std::filesystem::file_time_type past = std::filesystem::last_write_time(file) - std::chrono::hours(24);

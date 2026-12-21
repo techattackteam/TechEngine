@@ -1,6 +1,7 @@
 #include <TechEngine/client/render/FramePacket.hpp>
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
+#include <TechEngine/core/renderer/AntiAliasing.hpp>
 #include <TechEngine/core/renderer/RendererSettings.hpp>
 #include <TechEngine/core/renderer/Tonemap.hpp>
 #include <TechEngine/core/resources/AssetRef.hpp>
@@ -408,7 +409,7 @@ TEST_CASE("a shader reload replaces both stage sources its copy keeps", "[client
     CHECK(copy->fragmentShaderSource == "// second fragment");
 }
 
-TEST_CASE("a renderer settings copy finds its forward, shape, grid, final, DFG, sky, sky cube, sky prefilter and sky SH shaders through the upload's slots, in that order, and keeps its tonemap", "[client][render][upload][shader]") {
+TEST_CASE("a renderer settings copy finds its forward, shape, grid, final, DFG, sky, sky cube, sky prefilter and sky SH shaders through the upload's slots, in that order, and keeps its tonemap and anti-aliasing", "[client][render][upload][shader]") {
     GpuCopies copies;
     RendererSettings settings;
     settings.id = SETTINGS_ID;
@@ -422,6 +423,7 @@ TEST_CASE("a renderer settings copy finds its forward, shape, grid, final, DFG, 
     settings.skyPrefilterShader = TechEngine::AssetRef<Shader>{SKY_PREFILTER_SHADER_ID, {}};
     settings.skyShShader = TechEngine::AssetRef<Shader>{SKY_SH_SHADER_ID, {}};
     settings.tonemap = TechEngine::Tonemap::AcesFitted;
+    settings.antiAliasing = TechEngine::AntiAliasing::Msaa8x;
     const std::vector<ResourceUploadRecord> records{uploadOf(
         SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &settings, 9, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT, DFG_SHADER_SLOT, SKY_SHADER_SLOT, SKY_CUBE_SHADER_SLOT, SKY_PREFILTER_SHADER_SLOT, SKY_SH_SHADER_SLOT})};
     std::vector<FinishedUpload> finished;
@@ -442,6 +444,7 @@ TEST_CASE("a renderer settings copy finds its forward, shape, grid, final, DFG, 
     CHECK(copy->skyPrefilterShader == SKY_PREFILTER_SHADER_SLOT);
     CHECK(copy->skyShShader == SKY_SH_SHADER_SLOT);
     CHECK(copy->tonemap == TechEngine::Tonemap::AcesFitted);
+    CHECK(copy->antiAliasing == TechEngine::AntiAliasing::Msaa8x);
 }
 
 TEST_CASE("renderer settings with no forward shader find the shaders they name in the upload's first slots", "[client][render][upload][shader]") {
@@ -481,6 +484,7 @@ TEST_CASE("renderer settings naming no shader upload with null slots", "[client]
     CHECK(copy->skyPrefilterShader == ResourceSlotId{});
     CHECK(copy->skyShShader == ResourceSlotId{});
     CHECK(copy->tonemap == TechEngine::Tonemap::PbrNeutral);
+    CHECK(copy->antiAliasing == TechEngine::AntiAliasing::Msaa4x);
 }
 
 TEST_CASE("every shader or renderer settings upload raises the shader generation, and a release does not", "[client][render][upload][shader]") {

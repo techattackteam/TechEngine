@@ -7,6 +7,7 @@
 #include <TechEngine/core/components/light/SpotLight.hpp>
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
+#include <TechEngine/core/renderer/AntiAliasing.hpp>
 #include <TechEngine/core/renderer/RendererSettings.hpp>
 #include <TechEngine/core/renderer/Tonemap.hpp>
 #include <TechEngine/core/resources/AssetRef.hpp>
@@ -25,6 +26,7 @@
 #include <render/ViewTargets.hpp>
 #include <render/device/GlRenderDevice.hpp>
 #include <render/device/IRenderDevice.hpp>
+#include <render/device/NullRenderDevice.hpp>
 #include <render/device/RenderExtent.hpp>
 #include <render/device/RenderHandle.hpp>
 
@@ -351,8 +353,9 @@ struct ForwardRun {
 
 static constexpr std::uint64_t FIRST_SHADER_TOKEN = 101;
 
+// A multisampled image cannot be read back, so a case that reads the view's hdrColor needs Off.
 template<typename Body>
-static ForwardRun runForward(const char* title, Body&& body, const bool uploadShaders = true) {
+static ForwardRun runForward(const char* title, Body&& body, const bool uploadShaders = true, const TechEngine::AntiAliasing antiAliasing = TechEngine::AntiAliasing::Off) {
     TechEngine::Window window;
     ForwardRun run;
     RendererShaders shaders;
@@ -369,7 +372,7 @@ static ForwardRun runForward(const char* title, Body&& body, const bool uploadSh
         TechEngine::ViewTargets targets;
         run.copiesError = copies.initialize(device);
         targets.initialize(device);
-        const std::error_code targetsError = targets.update(std::vector<TechEngine::ViewRequest>{requestOf(VIEW_TOKEN, IMAGE_SIZE, IMAGE_SIZE)});
+        const std::error_code targetsError = targets.update(std::vector<TechEngine::ViewRequest>{requestOf(VIEW_TOKEN, IMAGE_SIZE, IMAGE_SIZE)}, antiAliasing);
         const TechEngine::ViewTarget* target = targets.findTarget(VIEW_TOKEN);
         run.initialized = !run.copiesError && !targetsError && target != nullptr && run.shadersRead;
         if (run.initialized) {
@@ -743,16 +746,25 @@ TEST_CASE("a mirrored instance of a single-sided mesh is drawn, not culled", "[c
     CHECK(countPixels(mirrored, 0, 255, 0) == static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE);
 }
 
-TEST_CASE("a cut-out material discards a texel whose alpha is under its cutoff and keeps one over it", "[client][render][window][gpu]") {
+TEST_CASE("a cut-out material drops a texel whose alpha is under its cutoff and keeps one over it, in a data view too, in a single-sample view and at MSAA 4x", "[client][render][window][gpu]") {
+    TechEngine::AntiAliasing antiAliasing = TechEngine::AntiAliasing::Off;
+    SECTION("Off") {
+        antiAliasing = TechEngine::AntiAliasing::Off;
+    }
+    SECTION("MSAA 4x") {
+        antiAliasing = TechEngine::AntiAliasing::Msaa4x;
+    }
+
     const TechEngineTests::WindowTerminateGuard scope;
     REQUIRE(TechEngine::Window::initialize() == std::error_code{});
 
     Image discarded{};
     Image kept{};
+    Image discardedNormals{};
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material under = makeMaterial(DISCARDED_CUTOUT_ID, Vec4{0.0f, 1.0f, 0.0f, 0.2f}, MaterialAlphaMode::Cutout, 0.5f);
     const Material over = makeMaterial(KEPT_CUTOUT_ID, Vec4{0.0f, 1.0f, 0.0f, 0.75f}, MaterialAlphaMode::Cutout, 0.5f);
-    const ForwardRun run = runForward("Cut-out test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+    const auto body = [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         const std::vector<ResourceUploadRecord> records{
             uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
             uploadOf(DISCARDED_CUTOUT_SLOT, TechEngine::MATERIAL_TYPE_TAG, DISCARDED_CUTOUT_ID, &under, 2),
@@ -767,16 +779,20 @@ TEST_CASE("a cut-out material discards a texel whose alpha is under its cutoff a
         fillFrame(packet, view, Mat4(1.0f), {materialHandle(DISCARDED_CUTOUT_SLOT)}, true);
         drawOnce(renderer, view, copies, target, full);
         device.readTexture(color, 0, 0, discarded);
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = full, .camera = &view.camera, .viewMode = TechEngine::ViewMode::Normals});
+        device.readTexture(color, 0, 0, discardedNormals);
         fillFrame(packet, view, Mat4(1.0f), {materialHandle(KEPT_CUTOUT_SLOT)}, true);
         drawOnce(renderer, view, copies, target, full);
         device.readTexture(color, 0, 0, kept);
-    });
+    };
+    const ForwardRun run = runForward("Cut-out test", body, true, antiAliasing);
 
     REQUIRE(run.loaded);
     REQUIRE(run.initialized);
     CHECK(run.error == GL_NO_ERROR);
     const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
     CHECK(countPixels(discarded, 255, 0, 0) == total);
+    CHECK(countPixels(discardedNormals, 255, 0, 0) == total);
     CHECK(countPixels(kept, 0, 255, 0) == total);
 }
 
@@ -839,7 +855,7 @@ TEST_CASE("one prepared frame draws each view through its own camera and size, a
 
         TechEngine::ViewTargets secondTargets;
         secondTargets.initialize(device);
-        const std::error_code secondError = secondTargets.update(std::vector<TechEngine::ViewRequest>{requestOf(SECOND_VIEW_TOKEN, IMAGE_SIZE, IMAGE_SIZE)});
+        const std::error_code secondError = secondTargets.update(std::vector<TechEngine::ViewRequest>{requestOf(SECOND_VIEW_TOKEN, IMAGE_SIZE, IMAGE_SIZE)}, TechEngine::AntiAliasing::Off);
         const TechEngine::ViewTarget* secondTarget = secondTargets.findTarget(SECOND_VIEW_TOKEN);
         secondTargetCreated = !secondError && secondTarget != nullptr;
         if (!secondTargetCreated) {
@@ -1768,6 +1784,144 @@ TEST_CASE("the final pass writes a Lit view through the settings' tonemap or the
     CHECK(changedSettingsTonemapIsAces);
 }
 
+TEST_CASE("the renderer hands on its settings' anti-aliasing from the prepare that sees their upload, and starts and ends at MSAA 4x", "[client][render]") {
+    TechEngine::NullRenderDevice device;
+    TechEngine::GpuCopies copies;
+    TechEngine::FrameRenderer renderer;
+    REQUIRE(copies.initialize(device) == std::error_code{});
+    renderer.initialize(device);
+    CHECK(renderer.getAntiAliasing() == TechEngine::AntiAliasing::Msaa4x);
+
+    RendererSettings settings;
+    settings.id = SETTINGS_ID;
+    std::uint64_t token = 1;
+    for (const TechEngine::AntiAliasing antiAliasing: {TechEngine::AntiAliasing::Off, TechEngine::AntiAliasing::Msaa8x, TechEngine::AntiAliasing::Msaa2x}) {
+        settings.antiAliasing = antiAliasing;
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &settings, token)}, token, finished);
+        renderer.prepare(FrameView{}, copies);
+        CHECK(renderer.getAntiAliasing() == antiAliasing);
+        token++;
+    }
+
+    renderer.shutdown();
+    CHECK(renderer.getAntiAliasing() == TechEngine::AntiAliasing::Msaa4x);
+    copies.shutdown();
+    device.shutdown();
+}
+
+// Each face keeps one of its two triangles, so whichever face the camera looks at has a diagonal edge from corner to corner.
+static Mesh makeInwardTriangles() {
+    Mesh mesh = makeInwardCube(ResourceId{});
+    std::vector<std::uint32_t> kept;
+    for (std::size_t i = 0; i < mesh.indices.size(); i += 6) {
+        kept.insert(kept.end(), {mesh.indices[i], mesh.indices[i + 1], mesh.indices[i + 2]});
+    }
+    mesh.indices = std::move(kept);
+    mesh.slots[0].indexCount = static_cast<std::uint32_t>(mesh.indices.size());
+    return mesh;
+}
+
+// The pixels whose bytes are the sRGB encode of a linear mix, with `covered` of the pixel's four samples on the surface.
+static std::size_t countMixedPixels(const Image& image, const LinearColor& surface, const LinearColor& background, const int covered) {
+    const float weight = static_cast<float>(covered) / 4.0f;
+    std::size_t count = 0;
+    for (int y = 0; y < IMAGE_SIZE; y++) {
+        for (int x = 0; x < IMAGE_SIZE; x++) {
+            const std::array<unsigned char, 4> pixel = pixelAt(image, x, y);
+            bool matches = pixel[3] == 255;
+            for (std::size_t channel = 0; channel < surface.size(); channel++) {
+                matches = matches && isNear(pixel[channel], srgbByte(surface[channel] * weight + background[channel] * (1.0f - weight)));
+            }
+            if (matches) {
+                count++;
+            }
+        }
+    }
+    return count;
+}
+
+TEST_CASE("a triangle's edge resolves to the average of its samples at MSAA 4x, encoded after the average, where Off gives only the two colours", "[client][render][window][gpu][msaa]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    const Mesh triangles = makeInwardTriangles();
+    const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
+    const auto drawEdge = [&](const TechEngine::AntiAliasing antiAliasing, Image& out) {
+        const auto body = [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+            const std::vector<ResourceUploadRecord> records{
+                uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &triangles, 1),
+                uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
+            };
+            std::vector<TechEngine::FinishedUpload> finished;
+            copies.apply(records, FIRST_FRAME, finished);
+            FramePacket packet;
+            FrameView view;
+            fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
+            drawOnce(renderer, view, copies, target, TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE});
+            device.readTexture(color, 0, 0, out);
+        };
+        const ForwardRun run = runForward("Edge test", body, true, antiAliasing);
+        REQUIRE(run.loaded);
+        REQUIRE(run.initialized);
+        CHECK(run.error == GL_NO_ERROR);
+    };
+    Image off{};
+    Image multisampled{};
+    drawEdge(TechEngine::AntiAliasing::Off, off);
+    drawEdge(TechEngine::AntiAliasing::Msaa4x, multisampled);
+
+    const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
+    CHECK(countPixels(off, 0, 255, 0) > 0);
+    CHECK(countPixels(off, 255, 0, 0) > 0);
+    CHECK(countPixels(off, 0, 255, 0) + countPixels(off, 255, 0, 0) == total);
+
+    constexpr LinearColor GREEN{0.0f, 1.0f, 0.0f};
+    constexpr LinearColor RED{1.0f, 0.0f, 0.0f};
+    const std::size_t flat = countMixedPixels(multisampled, GREEN, RED, 0) + countMixedPixels(multisampled, GREEN, RED, 4);
+    const std::size_t edge = countMixedPixels(multisampled, GREEN, RED, 1) + countMixedPixels(multisampled, GREEN, RED, 2) + countMixedPixels(multisampled, GREEN, RED, 3);
+    CHECK(edge > 0);
+    CHECK(flat + edge == total);
+}
+
+TEST_CASE("a Lit view at MSAA 4x applies the curve to each sample before it averages them, so a bright background keeps a smooth edge", "[client][render][window][gpu][msaa][tonemap]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    // Reinhard takes 4 to 0.8. Averaging first would give an edge of 0.5, 0.67 or 0.75, none of them a quarter step of 0.8.
+    static constexpr std::array<float, 4> BRIGHT_CLEAR{4.0f, 4.0f, 4.0f, 1.0f};
+    Image image{};
+    const Mesh triangles = makeInwardTriangles();
+    Material black = makeMaterial(UNLIT_GREEN_ID, Vec4{0.0f, 0.0f, 0.0f, 1.0f});
+    black.shadingModel = TechEngine::MaterialShadingModel::Unlit;
+    const auto body = [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+        const std::vector<ResourceUploadRecord> records{
+            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &triangles, 1),
+            uploadOf(UNLIT_GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, UNLIT_GREEN_ID, &black, 2),
+        };
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(records, FIRST_FRAME, finished);
+        FramePacket packet;
+        FrameView view;
+        fillFrame(packet, view, Mat4(1.0f), {materialHandle(UNLIT_GREEN_SLOT)}, true);
+        view.clearColor = BRIGHT_CLEAR;
+        renderer.prepare(view, copies);
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, .camera = &view.camera, .overridesTonemap = true, .tonemap = TechEngine::Tonemap::Reinhard});
+        device.readTexture(color, 0, 0, image);
+    };
+    const ForwardRun run = runForward("Tonemapped edge test", body, true, TechEngine::AntiAliasing::Msaa4x);
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    constexpr LinearColor SURFACE{0.0f, 0.0f, 0.0f};
+    const LinearColor background = reinhardOnLuminance({BRIGHT_CLEAR[0], BRIGHT_CLEAR[1], BRIGHT_CLEAR[2]});
+    const std::size_t flat = countMixedPixels(image, SURFACE, background, 0) + countMixedPixels(image, SURFACE, background, 4);
+    const std::size_t edge = countMixedPixels(image, SURFACE, background, 1) + countMixedPixels(image, SURFACE, background, 2) + countMixedPixels(image, SURFACE, background, 3);
+    CHECK(edge > 0);
+    CHECK(flat + edge == static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE);
+}
+
 static constexpr ResourceSlotId SKY_IMAGE_SLOT{60, 0};
 static constexpr ResourceId SKY_IMAGE_ID{0x6201};
 
@@ -1919,8 +2073,8 @@ static constexpr ResourceId PACKED_NO_STRENGTH_ID{0x6203};
 static constexpr ResourceId PACKED_TEXTURE_ID{0x6204};
 
 template<typename Body>
-static ForwardRun runMaterialViews(const char* title, const std::vector<ResourceUploadRecord>& textures, const std::vector<ResourceUploadRecord>& materials, const Mesh& cube, Body&& body) {
-    return runForward(title, [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+static ForwardRun runMaterialViews(const char* title, const std::vector<ResourceUploadRecord>& textures, const std::vector<ResourceUploadRecord>& materials, const Mesh& cube, Body&& body, const TechEngine::AntiAliasing antiAliasing = TechEngine::AntiAliasing::Off) {
+    const auto drawViews = [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         std::vector<TechEngine::FinishedUpload> finished;
         copies.apply(std::vector<ResourceUploadRecord>{uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1)}, FIRST_FRAME, finished);
         copies.apply(textures, FIRST_FRAME, finished);
@@ -1934,7 +2088,8 @@ static ForwardRun runMaterialViews(const char* title, const std::vector<Resource
             device.readTexture(color, 0, 0, out);
         };
         body(drawIn);
-    });
+    };
+    return runForward(title, drawViews, true, antiAliasing);
 }
 
 TEST_CASE("the Roughness, Metallic and Occlusion views show the material's factor as a grey whose byte is the value, and Occlusion shows white with no packed map whatever its strength", "[client][render][window][gpu][viewmodes]") {
@@ -2006,6 +2161,86 @@ TEST_CASE("the packed map's green and blue scale roughness and metallic by their
     CHECK(showsData(metallic, {expectedMetallic, expectedMetallic, expectedMetallic}));
     CHECK(showsData(occlusion, {expectedOcclusion, expectedOcclusion, expectedOcclusion}));
     CHECK(showsData(noStrength, {1.0f, 1.0f, 1.0f}));
+}
+
+static constexpr ResourceSlotId GRADIENT_CUTOUT_SLOT{45, 0};
+static constexpr ResourceSlotId GRADIENT_MAP_SLOT{46, 0};
+static constexpr ResourceId GRADIENT_CUTOUT_ID{0x6205};
+static constexpr ResourceId GRADIENT_MAP_ID{0x6206};
+
+// Mode 6, white, whose alpha climbs from 0 to 1 across the block's four columns.
+static Block alphaGradientBc7Block() {
+    Block block{};
+    std::uint32_t position = 0;
+    writeBits(block, position, 1U << 6, 7);
+    for (int endpoint = 0; endpoint < 6; endpoint++) {
+        writeBits(block, position, 127, 7);
+    }
+    writeBits(block, position, 0, 7);
+    writeBits(block, position, 127, 7);
+    writeBits(block, position, 0, 1);
+    writeBits(block, position, 1, 1);
+    // The first texel's index has no top bit, because it is always 0.
+    for (std::uint32_t texel = 0; texel < 16; texel++) {
+        writeBits(block, position, (texel % 4) * 5, texel == 0 ? 3 : 4);
+    }
+    return block;
+}
+
+TEST_CASE("a cut-out whose alpha crosses its cutoff smoothly has a hard edge at Off and one blended pixel a row at MSAA 4x", "[client][render][window][gpu][msaa]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    // Texel 1 to texel 2 climbs from 21/64 to 43/64 over 16 pixels, so this cutoff is the alpha at the centre of column 32.
+    constexpr float CUTOFF = 0.5f + 0.5f / 16.0f * (22.0f / 64.0f);
+    Mesh cube = makeInwardCube(ResourceId{});
+    for (std::size_t face = 0; face < cube.positions.size() / 4; face++) {
+        cube.uv0.insert(cube.uv0.end(), {TechEngine::Vec2{0.0f, 0.0f}, TechEngine::Vec2{1.0f, 0.0f}, TechEngine::Vec2{1.0f, 1.0f}, TechEngine::Vec2{0.0f, 1.0f}});
+    }
+    Texture gradient = solidTexture(GRADIENT_MAP_ID, TextureFormat::Bc7Unorm, alphaGradientBc7Block());
+    gradient.sampler.wrapU = TechEngine::TextureWrap::Clamp;
+    Material cutout = makeMaterial(GRADIENT_CUTOUT_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f}, MaterialAlphaMode::Cutout, CUTOFF);
+    cutout.baseColorTexture.id = GRADIENT_MAP_ID;
+    const std::vector<ResourceUploadRecord> textures{uploadOf(GRADIENT_MAP_SLOT, TechEngine::TEXTURE_TYPE_TAG, GRADIENT_MAP_ID, &gradient, 2)};
+    const std::vector<ResourceUploadRecord> materials{uploadOf(GRADIENT_CUTOUT_SLOT, TechEngine::MATERIAL_TYPE_TAG, GRADIENT_CUTOUT_ID, &cutout, 3, {GRADIENT_MAP_SLOT})};
+
+    // Blended means both colours show; the surface alone has no red and the background alone no green.
+    const auto countBlended = [&](const TechEngine::AntiAliasing antiAliasing, Image& out) {
+        const ForwardRun run = runMaterialViews(
+            "Cut-out edge test",
+            textures,
+            materials,
+            cube,
+            [&](const auto& drawIn) {
+                drawIn(GRADIENT_CUTOUT_SLOT, Mat4(1.0f), TechEngine::ViewMode::Unlit, out);
+            },
+            antiAliasing);
+        REQUIRE(run.loaded);
+        REQUIRE(run.initialized);
+        CHECK(run.error == GL_NO_ERROR);
+        std::size_t blended = 0;
+        for (int y = 0; y < IMAGE_SIZE; y++) {
+            for (int x = 0; x < IMAGE_SIZE; x++) {
+                const std::array<unsigned char, 4> pixel = pixelAt(out, x, y);
+                if (pixel[0] > 0 && pixel[1] > 0) {
+                    blended++;
+                }
+            }
+        }
+        return blended;
+    };
+    Image off{};
+    Image multisampled{};
+    const std::size_t blendedOff = countBlended(TechEngine::AntiAliasing::Off, off);
+    const std::size_t blendedMultisampled = countBlended(TechEngine::AntiAliasing::Msaa4x, multisampled);
+
+    CHECK(blendedOff == 0);
+    CHECK(blendedMultisampled >= static_cast<std::size_t>(IMAGE_SIZE) / 2);
+    CHECK(blendedMultisampled <= static_cast<std::size_t>(IMAGE_SIZE) * 2);
+    for (const Image* image: {&off, &multisampled}) {
+        CHECK(pixelAt(*image, 16, IMAGE_SIZE / 2)[1] == 0);
+        CHECK(pixelAt(*image, 48, IMAGE_SIZE / 2)[0] == 0);
+    }
 }
 
 static constexpr ResourceSlotId FLAT_NORMAL_SLOT{50, 0};

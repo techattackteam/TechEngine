@@ -51,6 +51,8 @@ layout(std140, binding = 0) uniform FrameUniforms {
     float sunAngularRadius;
     // Lights is not bound when this is 0, so it must not be read.
     uint lightCount;
+    // 1 when the view's image has more than one sample.
+    uint multisampled;
     // Both zero until a sky is baked, and a zero handle must not be sampled.
     uvec2 skyCube;
     uvec2 skyIrradiance;

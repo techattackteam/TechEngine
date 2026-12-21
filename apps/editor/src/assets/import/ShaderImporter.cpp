@@ -283,6 +283,7 @@ namespace TechEngine {
         const std::error_code currentError = current.read(bytes);
         if (!currentError) {
             settings.tonemap = current.tonemap;
+            settings.antiAliasing = current.antiAliasing;
         }
         settings.id = ResourceId(id);
         for (const RendererShaderField& row: RENDERER_SHADER_FIELDS) {

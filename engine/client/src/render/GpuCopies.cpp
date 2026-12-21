@@ -291,6 +291,7 @@ namespace TechEngine {
         copy.skyPrefilterShader = {};
         copy.skyShShader = {};
         copy.tonemap = settings.tonemap;
+        copy.antiAliasing = settings.antiAliasing;
         std::size_t dependency = 0;
         const auto takeSlot = [&](const AssetRef<Shader>& shader, ResourceSlotId& out) {
             if (shader.id == ResourceId{}) {

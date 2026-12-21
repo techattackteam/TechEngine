@@ -1,3 +1,5 @@
+#include <TechEngine/base/diagnostics/Log.hpp>
+
 #include <render/ViewTargets.hpp>
 #include <render/device/IRenderDevice.hpp>
 
@@ -6,9 +8,17 @@
 namespace TechEngine {
     void ViewTargets::initialize(IRenderDevice& device) {
         m_device = &device;
+        for (const int count: {1, 2, 4, 8}) {
+            const bool supportsColor = device.supportsSampleCount(GpuTextureFormat::Rgba16F, count);
+            const bool supportsDepth = device.supportsSampleCount(GpuTextureFormat::Depth32F, count);
+            if (supportsColor && supportsDepth) {
+                m_supportedSamples.push_back(count);
+            }
+        }
     }
 
-    std::error_code ViewTargets::update(const std::span<const ViewRequest> requests) {
+    std::error_code ViewTargets::update(const std::span<const ViewRequest> requests, const AntiAliasing antiAliasing) {
+        const int samples = chooseSamples(antiAliasing);
         for (std::size_t index = 0; index < m_targets.size();) {
             const ViewTarget& existing = m_targets[index];
             bool keep = false;
@@ -43,7 +53,7 @@ namespace TechEngine {
 
             if (targetIndex == m_targets.size()) {
                 ViewTarget target;
-                const std::error_code createError = createTarget(request.token, extent, true, target);
+                const std::error_code createError = createTarget(request.token, extent, samples, true, target);
                 if (createError) {
                     if (!firstError) {
                         firstError = createError;
@@ -53,28 +63,29 @@ namespace TechEngine {
                 m_targets.push_back(target);
             } else {
                 ViewTarget& target = m_targets[targetIndex];
-                if (target.extent.height == extent.height && target.extent.width == extent.width) {
+                if (target.extent.height == extent.height && target.extent.width == extent.width && target.samples == samples) {
                     continue;
                 }
                 destroyTarget(target);
-                ViewTarget resized;
-                const std::error_code resizeError = createTarget(request.token, extent, true, resized);
-                if (resizeError) {
+                ViewTarget rebuilt;
+                const std::error_code rebuildError = createTarget(request.token, extent, samples, true, rebuilt);
+                if (rebuildError) {
                     m_targets.erase(m_targets.begin() + static_cast<std::ptrdiff_t>(targetIndex));
                     if (!firstError) {
-                        firstError = resizeError;
+                        firstError = rebuildError;
                     }
                     continue;
                 }
-                target = resized;
+                target = rebuilt;
             }
         }
 
         return firstError;
     }
 
-    std::error_code ViewTargets::resizeWindowTarget(const RenderExtent& extent) {
-        const bool unchanged = m_window.hdrTarget.valid() && m_window.extent.width == extent.width && m_window.extent.height == extent.height;
+    std::error_code ViewTargets::updateWindowTarget(const RenderExtent& extent, const AntiAliasing antiAliasing) {
+        const int samples = chooseSamples(antiAliasing);
+        const bool unchanged = m_window.hdrTarget.valid() && m_window.extent.width == extent.width && m_window.extent.height == extent.height && m_window.samples == samples;
         if (unchanged) {
             return {};
         }
@@ -82,7 +93,7 @@ namespace TechEngine {
         if (extent.width <= 0 || extent.height <= 0) {
             return {};
         }
-        return createTarget(0, extent, false, m_window);
+        return createTarget(0, extent, samples, false, m_window);
     }
 
     const ViewTarget* ViewTargets::findTarget(const std::uint64_t token) const {
@@ -120,18 +131,57 @@ namespace TechEngine {
         }
         m_targets.clear();
         destroyTarget(m_window);
+        m_supportedSamples.clear();
+        m_warnedSettings = {};
         m_device = nullptr;
     }
 
-    std::error_code ViewTargets::createTarget(const std::uint64_t token, const RenderExtent& extent, const bool display, ViewTarget& out) const {
+    static int getRequestedSamples(const AntiAliasing antiAliasing) {
+        if (antiAliasing == AntiAliasing::Off) {
+            return 1;
+        }
+        if (antiAliasing == AntiAliasing::Msaa2x) {
+            return 2;
+        }
+        if (antiAliasing == AntiAliasing::Msaa4x) {
+            return 4;
+        }
+        if (antiAliasing == AntiAliasing::Msaa8x) {
+            return 8;
+        }
+        return 1;
+    }
+
+    int ViewTargets::selectSamples(const AntiAliasing antiAliasing, const std::span<const int> supportedSamples) {
+        const int requested = getRequestedSamples(antiAliasing);
+        for (const int count: supportedSamples) {
+            if (count >= requested) {
+                return count;
+            }
+        }
+        return supportedSamples.empty() ? 1 : supportedSamples.back();
+    }
+
+    int ViewTargets::chooseSamples(const AntiAliasing antiAliasing) {
+        const int requested = getRequestedSamples(antiAliasing);
+        const int samples = selectSamples(antiAliasing, m_supportedSamples);
+        bool& warned = m_warnedSettings[static_cast<std::size_t>(antiAliasing)];
+        if (samples != requested && !warned) {
+            warned = true;
+            TE_LOGGER_WARN("The GPU does not support {0}x MSAA for the view's formats, so {1}x is used", requested, samples);
+        }
+        return samples;
+    }
+
+    std::error_code ViewTargets::createTarget(const std::uint64_t token, const RenderExtent& extent, const int samples, const bool display, ViewTarget& out) const {
         out = ViewTarget{};
-        const std::error_code hdrColorError = m_device->createTexture(TextureDescription{extent.width, extent.height, 1, GpuTextureFormat::Rgba16F}, out.hdrColor);
+        const std::error_code hdrColorError = m_device->createTexture(TextureDescription{.width = extent.width, .height = extent.height, .format = GpuTextureFormat::Rgba16F, .samples = samples}, out.hdrColor);
         if (hdrColorError) {
             return hdrColorError;
         }
         m_device->makeTextureResident(out.hdrColor);
 
-        const std::error_code depthError = m_device->createTexture(TextureDescription{extent.width, extent.height, 1, GpuTextureFormat::Depth32F}, out.depth);
+        const std::error_code depthError = m_device->createTexture(TextureDescription{.width = extent.width, .height = extent.height, .format = GpuTextureFormat::Depth32F, .samples = samples}, out.depth);
         if (depthError) {
             destroyTarget(out);
             return depthError;
@@ -155,6 +205,7 @@ namespace TechEngine {
         }
         out.token = token;
         out.extent = extent;
+        out.samples = samples;
         return {};
     }
 

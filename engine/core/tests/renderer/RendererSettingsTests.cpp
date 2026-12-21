@@ -1,4 +1,5 @@
 #include <TechEngine/core/jobs/JobSystem.hpp>
+#include <TechEngine/core/renderer/AntiAliasing.hpp>
 #include <TechEngine/core/renderer/RendererSettings.hpp>
 #include <TechEngine/core/renderer/Tonemap.hpp>
 #include <TechEngine/core/resources/AssetRef.hpp>
@@ -43,7 +44,7 @@ static constexpr ResourceId SKY_CUBE_SHADER_ID{0x7265736500000008};
 static constexpr ResourceId SKY_PREFILTER_SHADER_ID{0x7265736500000009};
 static constexpr ResourceId SKY_SH_SHADER_ID{0x726573650000000a};
 
-// Not the default tonemap, so a round trip that drops it fails.
+// Not the default tonemap or anti-aliasing, so a round trip that drops either fails.
 static RendererSettings makeSettings() {
     RendererSettings settings;
     settings.id = SETTINGS_ID;
@@ -57,6 +58,7 @@ static RendererSettings makeSettings() {
     settings.skyPrefilterShader = AssetRef<Shader>{SKY_PREFILTER_SHADER_ID, {}};
     settings.skyShShader = AssetRef<Shader>{SKY_SH_SHADER_ID, {}};
     settings.tonemap = TechEngine::Tonemap::Reinhard;
+    settings.antiAliasing = TechEngine::AntiAliasing::Msaa8x;
     return settings;
 }
 
@@ -89,7 +91,7 @@ public:
     }
 };
 
-TEST_CASE("renderer settings naming a forward, a shape, a grid, a final, a DFG, a sky, a sky cube, a sky prefilter and a sky SH shader and a tonemap write and read back equal", "[core][renderer]") {
+TEST_CASE("renderer settings naming a forward, a shape, a grid, a final, a DFG, a sky, a sky cube, a sky prefilter and a sky SH shader, a tonemap and an anti-aliasing write and read back equal", "[core][renderer]") {
     const RendererSettings written = makeSettings();
     RendererSettings loaded;
 
@@ -110,6 +112,19 @@ TEST_CASE("each tonemap writes and reads back as itself", "[core][renderer]") {
     }
 }
 
+TEST_CASE("each anti-aliasing value writes and reads back as itself, and new settings start at MSAA 4x", "[core][renderer]") {
+    CHECK(RendererSettings{}.antiAliasing == TechEngine::AntiAliasing::Msaa4x);
+    for (const TechEngine::AntiAliasing antiAliasing: {TechEngine::AntiAliasing::Off, TechEngine::AntiAliasing::Msaa2x, TechEngine::AntiAliasing::Msaa4x, TechEngine::AntiAliasing::Msaa8x}) {
+        RendererSettings written = makeSettings();
+        written.antiAliasing = antiAliasing;
+        RendererSettings loaded;
+
+        REQUIRE(loaded.read(writeSettings(written)) == std::error_code{});
+
+        CHECK(loaded.antiAliasing == antiAliasing);
+    }
+}
+
 TEST_CASE("renderer settings naming no shader write and read back equal", "[core][renderer]") {
     RendererSettings written;
     written.id = SETTINGS_ID;
@@ -124,28 +139,59 @@ TEST_CASE("read rejects renderer settings bytes that break the container and lea
     std::vector<std::byte> bytes;
     std::error_code expected;
 
-    SECTION("bytes after the tonemap") {
+    SECTION("bytes after the anti-aliasing") {
         bytes = writeSettings(makeSettings());
         bytes.push_back(std::byte{0});
         expected = ReadError::Malformed;
     }
 
-    SECTION("bytes cut before the tonemap") {
+    SECTION("bytes cut before the anti-aliasing") {
         bytes = writeSettings(makeSettings());
         bytes.resize(bytes.size() - 1);
         expected = ReadError::Truncated;
     }
 
-    SECTION("bytes cut inside the sky SH shader") {
+    SECTION("bytes cut before the tonemap") {
         bytes = writeSettings(makeSettings());
         bytes.resize(bytes.size() - 2);
         expected = ReadError::Truncated;
     }
 
+    SECTION("bytes cut inside the sky SH shader") {
+        bytes = writeSettings(makeSettings());
+        bytes.resize(bytes.size() - 3);
+        expected = ReadError::Truncated;
+    }
+
     SECTION("a tonemap past the last curve") {
         bytes = writeSettings(makeSettings());
-        bytes.back() = std::byte{TechEngine::TONEMAP_COUNT};
+        bytes[bytes.size() - 2] = std::byte{TechEngine::TONEMAP_COUNT};
         expected = ReadError::Malformed;
+    }
+
+    SECTION("an anti-aliasing past the last value") {
+        bytes = writeSettings(makeSettings());
+        bytes.back() = std::byte{TechEngine::ANTI_ALIASING_COUNT};
+        expected = ReadError::Malformed;
+    }
+
+    SECTION("a version 7 settings asset, which held no anti-aliasing") {
+        std::vector<std::byte> older;
+        Writer writer{older};
+        writer.writeHeader(TechEngine::BlobKind{TechEngine::RENDERER_SETTINGS_KIND.magic, 7});
+        writer.write(SETTINGS_ID.value());
+        writer.write(FORWARD_SHADER_ID.value());
+        writer.write(SHAPE_SHADER_ID.value());
+        writer.write(GRID_SHADER_ID.value());
+        writer.write(FINAL_SHADER_ID.value());
+        writer.write(DFG_SHADER_ID.value());
+        writer.write(SKY_SHADER_ID.value());
+        writer.write(SKY_CUBE_SHADER_ID.value());
+        writer.write(SKY_PREFILTER_SHADER_ID.value());
+        writer.write(SKY_SH_SHADER_ID.value());
+        writer.write(static_cast<std::uint8_t>(TechEngine::Tonemap::PbrNeutral));
+        bytes = std::move(older);
+        expected = ReadError::BadVersion;
     }
 
     SECTION("a version 6 settings asset, which named no sky cube, sky prefilter or sky SH shader") {
@@ -353,6 +399,7 @@ TEST_CASE("a cache loads renderer settings together with the shaders they name",
     CHECK(settings->skyPrefilterShader.id == SKY_PREFILTER_SHADER_ID);
     CHECK(settings->skyShShader.id == SKY_SH_SHADER_ID);
     CHECK(settings->tonemap == TechEngine::Tonemap::Reinhard);
+    CHECK(settings->antiAliasing == TechEngine::AntiAliasing::Msaa8x);
 
     harness.cache.release(handle);
 }
