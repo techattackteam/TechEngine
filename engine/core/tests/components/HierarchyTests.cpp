@@ -1,6 +1,7 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/core/components/Hierarchy.hpp>
 #include <TechEngine/core/components/Transform.hpp>
+#include <TechEngine/core/scene/ComponentFlag.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
 #include <TechEngine/core/scene/ComponentTypeId.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
@@ -590,4 +591,197 @@ TEST_CASE("many roots keep their order through component changes, destruction an
     roots.insert(roots.begin(), holder);
     REQUIRE(scene.getRoots() == roots);
     REQUIRE(scene.getChildren(holder) == children);
+}
+
+struct TreeStep {
+    TechEngine::Entity entity;
+    std::size_t depth = 0;
+
+    bool operator==(const TreeStep&) const = default;
+};
+
+static std::vector<TreeStep> walkTree(const TechEngine::Scene& scene) {
+    std::vector<TreeStep> steps;
+    std::size_t depth = 0;
+    for (TechEngine::Entity entity = scene.getFirstRoot(); entity.valid(); entity = scene.getNextInTreeOrder(entity, depth)) {
+        steps.push_back({entity, depth});
+    }
+    return steps;
+}
+
+TEST_CASE("an empty scene has no first root and its walk visits nothing", "[core][scene][tree]") {
+    TechEngine::ComponentRegistry registry;
+    TechEngineTests::registerBuiltInSceneComponents(registry);
+    TechEngine::Scene scene(registry);
+
+    CHECK_FALSE(scene.getFirstRoot().valid());
+    CHECK(walkTree(scene).empty());
+    CHECK_FALSE(scene.getNextInTreeOrder(TechEngine::Entity()).valid());
+
+    const TechEngine::Entity entity = scene.createEntity();
+    scene.clear();
+    CHECK_FALSE(scene.getFirstRoot().valid());
+    CHECK(walkTree(scene).empty());
+    CHECK_FALSE(scene.getNextInTreeOrder(entity).valid());
+}
+
+TEST_CASE("tree order walks each root's subtree depth-first, children in sibling order, before the next root", "[core][scene][tree]") {
+    TechEngine::ComponentRegistry registry;
+    TechEngineTests::registerBuiltInSceneComponents(registry);
+    TechEngine::Scene scene(registry);
+    const TechEngine::Entity third = scene.createEntity();
+    const TechEngine::Entity deepest = scene.createEntity();
+    const TechEngine::Entity first = scene.createEntity();
+    const TechEngine::Entity laterChild = scene.createEntity();
+    const TechEngine::Entity second = scene.createEntity();
+    const TechEngine::Entity grandchild = scene.createEntity();
+    const TechEngine::Entity earlierChild = scene.createEntity();
+    const TechEngine::Entity deep = scene.createEntity();
+
+    REQUIRE(scene.setParent(earlierChild, first, 0));
+    REQUIRE(scene.setParent(laterChild, first, 1));
+    REQUIRE(scene.setParent(grandchild, earlierChild, 0));
+    REQUIRE(scene.setParent(deep, third, 0));
+    REQUIRE(scene.setParent(deepest, deep, 0));
+    REQUIRE(scene.reorderChild(first, 0));
+    REQUIRE(scene.reorderChild(second, 1));
+
+    const std::vector<TreeStep> expected{
+        {first, 0},
+        {earlierChild, 1},
+        {grandchild, 2},
+        {laterChild, 1},
+        {second, 0},
+        {third, 0},
+        {deep, 1},
+        {deepest, 2},
+    };
+    CHECK(scene.getFirstRoot() == first);
+    CHECK(walkTree(scene) == expected);
+
+    SECTION("the walk without a depth visits the same entities") {
+        std::vector<TechEngine::Entity> visited;
+        for (TechEngine::Entity entity = scene.getFirstRoot(); entity.valid(); entity = scene.getNextInTreeOrder(entity)) {
+            visited.push_back(entity);
+        }
+        const std::vector<TechEngine::Entity> expectedEntities{first, earlierChild, grandchild, laterChild, second, third, deep, deepest};
+        CHECK(visited == expectedEntities);
+    }
+
+    SECTION("a walk may start at any entity and continues from there") {
+        std::size_t depth = 2;
+        CHECK(scene.getNextInTreeOrder(grandchild, depth) == laterChild);
+        CHECK(depth == 1);
+        CHECK(scene.getNextInTreeOrder(laterChild, depth) == second);
+        CHECK(depth == 0);
+        CHECK_FALSE(scene.getNextInTreeOrder(deepest).valid());
+    }
+
+    SECTION("a walk stopped early can be resumed from where it stopped") {
+        TechEngine::Entity stoppedAt;
+        for (TechEngine::Entity entity = scene.getFirstRoot(); entity.valid(); entity = scene.getNextInTreeOrder(entity)) {
+            if (entity == laterChild) {
+                stoppedAt = entity;
+                break;
+            }
+        }
+        REQUIRE(stoppedAt == laterChild);
+        CHECK(scene.getNextInTreeOrder(stoppedAt) == second);
+    }
+
+    SECTION("a reparent or a reorder changes the walk") {
+        REQUIRE(scene.setParent(third, grandchild, 0));
+        REQUIRE(scene.reorderChild(laterChild, 0));
+        const std::vector<TreeStep> moved{
+            {first, 0},
+            {laterChild, 1},
+            {earlierChild, 1},
+            {grandchild, 2},
+            {third, 3},
+            {deep, 4},
+            {deepest, 5},
+            {second, 0},
+        };
+        CHECK(walkTree(scene) == moved);
+    }
+
+    SECTION("a destroyed subtree drops out of the walk") {
+        REQUIRE(scene.destroyEntity(earlierChild));
+        const std::vector<TreeStep> remaining{{first, 0}, {laterChild, 1}, {second, 0}, {third, 0}, {deep, 1}, {deepest, 2}};
+        CHECK(walkTree(scene) == remaining);
+        CHECK_FALSE(scene.getNextInTreeOrder(grandchild).valid());
+    }
+}
+
+TEST_CASE("getChildCount counts an entity's children, and is zero for a leaf and for an entity the scene does not hold", "[core][scene][tree]") {
+    TechEngine::ComponentRegistry registry;
+    TechEngineTests::registerBuiltInSceneComponents(registry);
+    TechEngine::Scene scene(registry);
+    const TechEngine::Entity parent = scene.createEntity();
+    const TechEngine::Entity first = scene.createEntity();
+    const TechEngine::Entity second = scene.createEntity();
+    REQUIRE(scene.setParent(first, parent, 0));
+    REQUIRE(scene.setParent(second, parent, 1));
+
+    CHECK(scene.getChildCount(parent) == 2);
+    CHECK(scene.getChildCount(first) == 0);
+    CHECK(scene.getChildCount(TechEngine::Entity()) == 0);
+
+    REQUIRE(scene.unparent(first));
+    CHECK(scene.getChildCount(parent) == 1);
+    REQUIRE(scene.destroyEntity(parent));
+    CHECK(scene.getChildCount(parent) == 0);
+}
+
+TEST_CASE("a deep hierarchy walks in tree order without recursion, then moves to the next root", "[core][scene][tree][stress]") {
+    TechEngine::ComponentRegistry registry;
+    TechEngineTests::registerBuiltInSceneComponents(registry);
+    TechEngine::Scene scene(registry);
+    std::vector<TechEngine::Entity> chain;
+    chain.reserve(4096);
+
+    chain.push_back(scene.createEntity());
+    const TechEngine::Entity nextRoot = scene.createEntity();
+    for (int i = 1; i < 4096; i++) {
+        const TechEngine::Entity child = scene.createEntity();
+        REQUIRE(scene.setParent(child, chain.back(), 0));
+        chain.push_back(child);
+    }
+
+    const std::vector<TreeStep> steps = walkTree(scene);
+    REQUIRE(steps.size() == chain.size() + 1);
+    for (std::size_t i = 0; i < chain.size(); i++) {
+        REQUIRE(steps[i] == TreeStep{chain[i], i});
+    }
+    CHECK(steps.back() == TreeStep{nextRoot, 0});
+}
+
+struct HierarchyTestFlag {
+    bool set = false;
+};
+
+TEST_CASE("findFirst stops at the first flagged entity in tree order, not in storage or breadth-first order", "[core][scene][tree]") {
+    TechEngine::ComponentRegistry registry;
+    TechEngineTests::registerBuiltInSceneComponents(registry);
+    registry.registerComponent<HierarchyTestFlag>("Tests.HierarchyTestFlag");
+    TechEngine::Scene scene(registry);
+    const TechEngine::Entity root = scene.createEntity();
+    const TechEngine::Entity shallow = scene.createEntity();
+    const TechEngine::Entity branch = scene.createEntity();
+    const TechEngine::Entity deep = scene.createEntity();
+    const TechEngine::Entity laterRoot = scene.createEntity();
+    REQUIRE(scene.setParent(branch, root, 0));
+    REQUIRE(scene.setParent(shallow, root, 1));
+    REQUIRE(scene.setParent(deep, branch, 0));
+    scene.addComponent<HierarchyTestFlag>(laterRoot, HierarchyTestFlag{true});
+    scene.addComponent<HierarchyTestFlag>(shallow, HierarchyTestFlag{true});
+    scene.addComponent<HierarchyTestFlag>(deep, HierarchyTestFlag{true});
+
+    TechEngine::Entity found;
+    CHECK(TechEngine::ComponentFlag::findFirst(scene, &HierarchyTestFlag::set, found));
+    CHECK(found == deep);
+
+    scene.getComponent<HierarchyTestFlag>(deep).set = false;
+    CHECK(TechEngine::ComponentFlag::findFirst(scene, &HierarchyTestFlag::set, found));
+    CHECK(found == shallow);
 }

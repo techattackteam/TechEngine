@@ -267,38 +267,19 @@ namespace TechEngine {
 
     void Scene::propagateTransformSubtree(const Entity root) {
         TE_PROFILER_FUNCTION();
-        Entity entity = root;
-        while (entity.valid()) {
+        std::size_t depth = 0;
+        for (Entity entity = root; entity.valid(); entity = nextInSubtree(entity, root, depth)) {
             Transform& transform = getComponent<Transform>(entity);
-            const Hierarchy* hierarchy = getHierarchy(entity);
-            TE_CHECK(hierarchy != nullptr, "Entity has no hierarchy during transform propagation");
+            const Entity parent = getParent(entity);
 
             Mat4 parentWorld(1.0f);
             TransformValues parentValues;
-            if (hierarchy->m_parent.valid()) {
-                const Transform& parentTransform = getComponent<Transform>(hierarchy->m_parent);
+            if (parent.valid()) {
+                const Transform& parentTransform = getComponent<Transform>(parent);
                 parentWorld = parentTransform.getWorldMatrix();
                 parentValues = parentTransform.getWorld();
             }
             transform.updateWorld(parentWorld, parentValues);
-
-            if (hierarchy->m_firstChild.valid()) {
-                entity = hierarchy->m_firstChild;
-                continue;
-            }
-
-            while (entity != root) {
-                const Hierarchy* current = getHierarchy(entity);
-                TE_CHECK(current != nullptr, "Child became invalid during transform propagation");
-                if (current->m_nextSibling.valid()) {
-                    entity = current->m_nextSibling;
-                    break;
-                }
-                entity = current->m_parent;
-            }
-            if (entity == root) {
-                break;
-            }
         }
     }
 
@@ -307,6 +288,25 @@ namespace TechEngine {
 
         return hierarchy != nullptr ? hierarchy->m_parent : Entity{};
     }
+
+    std::size_t Scene::getChildCount(const Entity parent) const {
+        const Hierarchy* parentHierarchy = getHierarchy(parent);
+        return parentHierarchy != nullptr ? parentHierarchy->m_childrenCount : 0;
+    }
+
+    Entity Scene::getFirstRoot() const {
+        return m_roots.m_firstChild;
+    }
+
+    Entity Scene::getNextInTreeOrder(const Entity entity) const {
+        std::size_t depth = 0;
+        return nextInSubtree(entity, Entity(), depth);
+    }
+
+    Entity Scene::getNextInTreeOrder(const Entity entity, std::size_t& depth) const {
+        return nextInSubtree(entity, Entity(), depth);
+    }
+
     std::vector<Entity> Scene::getRoots() const {
         TE_PROFILER_FUNCTION();
         return collectChildren(m_roots);
@@ -428,6 +428,28 @@ namespace TechEngine {
             current = currentHierarchy->m_nextSibling;
         }
         return result;
+    }
+
+    Entity Scene::nextInSubtree(Entity entity, const Entity root, std::size_t& depth) const {
+        const Hierarchy* hierarchy = getHierarchy(entity);
+        if (hierarchy == nullptr) {
+            return {};
+        }
+        if (hierarchy->m_firstChild.valid()) {
+            depth++;
+            return hierarchy->m_firstChild;
+        }
+
+        while (entity != root && !hierarchy->m_nextSibling.valid()) {
+            entity = hierarchy->m_parent;
+            if (entity == root) {
+                return {};
+            }
+            depth--;
+            hierarchy = getHierarchy(entity);
+            TE_CHECK(hierarchy != nullptr, "A parent link names an entity the Scene does not hold");
+        }
+        return entity != root ? hierarchy->m_nextSibling : Entity();
     }
 
     bool Scene::hasConsistentLinks(const Entity child, const Hierarchy& childHierarchy) const {

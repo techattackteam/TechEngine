@@ -33,8 +33,9 @@ namespace TechEngine {
 
             out = firstFound;
             if (setCount > 1) {
-                for (const Entity root: scene.getRoots()) {
-                    if (findFirstBelow(scene, flag, root, out)) {
+                for (Entity entity = scene.getFirstRoot(); entity.valid(); entity = scene.getNextInTreeOrder(entity)) {
+                    if (scene.hasComponent<Component>(entity) && scene.getComponent<Component>(entity).*flag) {
+                        out = entity;
                         break;
                     }
                 }
@@ -76,21 +77,6 @@ namespace TechEngine {
                 }
             });
             return true;
-        }
-
-    private:
-        template<typename Component>
-        static bool findFirstBelow(const Scene& scene, bool Component::* flag, const Entity entity, Entity& out) {
-            if (scene.hasComponent<Component>(entity) && scene.getComponent<Component>(entity).*flag) {
-                out = entity;
-                return true;
-            }
-            for (const Entity child: scene.getChildren(entity)) {
-                if (findFirstBelow(scene, flag, child, out)) {
-                    return true;
-                }
-            }
-            return false;
         }
     };
 }

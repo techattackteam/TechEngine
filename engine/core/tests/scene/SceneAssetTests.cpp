@@ -14,6 +14,7 @@
 #include <TechEngine/core/scene/SceneAsset.hpp>
 #include <TechEngine/core/serialization/BlobHeader.hpp>
 #include <TechEngine/core/serialization/ReadError.hpp>
+#include <TechEngine/core/serialization/Reader.hpp>
 #include <TechEngine/core/serialization/Writer.hpp>
 #include <TechEngine/testing/AssertCapture.hpp>
 #include <TechEngine/testing/LogCapture.hpp>
@@ -318,6 +319,86 @@ static std::vector<std::byte> writeRows(const std::vector<SceneAssetRow>& rows) 
         writer.write(static_cast<std::uint32_t>(0));
     }
     return bytes;
+}
+
+static std::vector<std::uint32_t> readParentRows(const std::vector<std::byte>& bytes) {
+    TechEngine::Reader reader{bytes};
+    TechEngine::BlobHeader header;
+    reader.readHeader(TechEngine::SCENE_KIND, header);
+    std::uint64_t id = 0;
+    reader.read(id);
+    std::uint32_t entityCount = 0;
+    reader.read(entityCount);
+
+    std::vector<std::uint32_t> parents;
+    std::vector<std::byte> payload;
+    for (std::uint32_t row = 0; row < entityCount; row++) {
+        std::uint32_t authoringId = 0;
+        std::uint32_t parentId = 0;
+        std::uint32_t blockCount = 0;
+        reader.read(authoringId);
+        reader.read(parentId);
+        reader.read(blockCount);
+        parents.push_back(parentId);
+        for (std::uint32_t block = 0; block < blockCount; block++) {
+            TechEngine::StringId tag;
+            std::uint32_t length = 0;
+            reader.read(tag);
+            reader.read(length);
+            payload.resize(length);
+            reader.readBytes(payload);
+        }
+    }
+    REQUIRE(reader.ok());
+    return parents;
+}
+
+static std::vector<std::string> getTreeOrderNames(const Scene& scene) {
+    std::vector<std::string> names;
+    for (Entity entity = scene.getFirstRoot(); entity.valid(); entity = scene.getNextInTreeOrder(entity)) {
+        names.push_back(scene.getComponent<Name>(entity).value);
+    }
+    return names;
+}
+
+TEST_CASE("a scene asset lists its rows in tree order, and a read keeps that order", "[core][scene][tree]") {
+    ComponentRegistry registry;
+    TechEngineTests::registerBuiltInSceneComponents(registry);
+    Scene source(registry);
+    const Entity laterRoot = source.createEntity();
+    const Entity deep = source.createEntity();
+    const Entity root = source.createEntity();
+    const Entity sibling = source.createEntity();
+    const Entity branch = source.createEntity();
+    const Entity laterChild = source.createEntity();
+    source.getComponent<Name>(root).value = "Root";
+    source.getComponent<Name>(branch).value = "Branch";
+    source.getComponent<Name>(deep).value = "Deep";
+    source.getComponent<Name>(sibling).value = "Sibling";
+    source.getComponent<Name>(laterRoot).value = "LaterRoot";
+    source.getComponent<Name>(laterChild).value = "LaterChild";
+    REQUIRE(source.setParent(branch, root, 0));
+    REQUIRE(source.setParent(sibling, root, 1));
+    REQUIRE(source.setParent(deep, branch, 0));
+    REQUIRE(source.setParent(laterChild, laterRoot, 0));
+    REQUIRE(source.reorderChild(root, 0));
+    const std::vector<std::string> expectedNames{"Root", "Branch", "Deep", "Sibling", "LaterRoot", "LaterChild"};
+    REQUIRE(getTreeOrderNames(source) == expectedNames);
+
+    std::vector<std::byte> bytes;
+    SceneAsset{SCENE_ASSET_ID}.write(source, bytes);
+    const std::vector<std::uint32_t> expectedParents{SCENE_ASSET_NO_PARENT, 0, 1, 0, SCENE_ASSET_NO_PARENT, 4};
+    CHECK(readParentRows(bytes) == expectedParents);
+
+    Scene loaded(registry);
+    SceneAsset asset;
+    const std::error_code readError = asset.read(bytes, loaded);
+    REQUIRE(!readError);
+    CHECK(getTreeOrderNames(loaded) == expectedNames);
+
+    std::vector<std::byte> rewritten;
+    SceneAsset{SCENE_ASSET_ID}.write(loaded, rewritten);
+    CHECK(rewritten == bytes);
 }
 
 TEST_CASE("a scene asset with a broken entity table is Malformed and leaves the Scene empty", "[core][scene]") {

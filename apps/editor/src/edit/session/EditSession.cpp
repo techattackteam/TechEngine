@@ -14,7 +14,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <functional>
 #include <utility>
 #include <variant>
 
@@ -136,22 +135,14 @@ namespace TechEngine {
     void EditSession::buildSnapshot(const Scene& scene, const ComponentRegistry& registry, EditorSnapshot& out) const {
         out.hierarchy.clear();
 
-        const std::function<void(Entity, std::uint32_t)> appendSubtree = [&](const Entity entity, const std::uint32_t depth) {
+        std::size_t depth = 0;
+        for (Entity entity = scene.getFirstRoot(); entity.valid(); entity = scene.getNextInTreeOrder(entity, depth)) {
             HierarchyRow& row = out.hierarchy.emplace_back();
             row.entity = entity;
-            row.depth = depth;
+            row.depth = static_cast<std::uint32_t>(depth);
             row.name = scene.getComponent<Name>(entity).value;
             row.orderedByParent = registry.findOrderedByParent(scene, entity) != nullptr;
-
-            const std::vector<Entity> children = scene.getChildren(entity);
-            row.childCount = children.size();
-            for (const Entity child: children) {
-                appendSubtree(child, depth + 1);
-            }
-        };
-
-        for (const Entity root: scene.getRoots()) {
-            appendSubtree(root, 0);
+            row.childCount = scene.getChildCount(entity);
         }
 
         out.selection = m_selection;

@@ -187,6 +187,16 @@ namespace TechEngine {
 
         std::vector<Entity> getChildren(Entity parent) const;
 
+        std::size_t getChildCount(Entity parent) const;
+
+        Entity getFirstRoot() const;
+
+        // Tree order is depth-first: a parent, then each child's subtree in sibling order, then the next root.
+        Entity getNextInTreeOrder(Entity entity) const;
+
+        // depth holds entity's depth on entry, 0 for a root, and the returned entity's depth on return.
+        Entity getNextInTreeOrder(Entity entity, std::size_t& depth) const;
+
         bool setParent(Entity child, Entity parent, std::size_t position = 0);
 
         bool setParent(Entity child, Entity parent, std::size_t position, ReparentMode mode);
@@ -213,6 +223,8 @@ namespace TechEngine {
         const Hierarchy* getChildList(Entity parent) const;
 
         std::vector<Entity> collectChildren(const Hierarchy& list) const;
+
+        Entity nextInSubtree(Entity entity, Entity root, std::size_t& depth) const;
 
         bool hasConsistentLinks(Entity child, const Hierarchy& childHierarchy) const;
 

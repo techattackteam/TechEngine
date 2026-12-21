@@ -18,6 +18,7 @@
 #include <TechEngine/core/resources/AssetRef.hpp>
 #include <TechEngine/core/resources/BootRecord.hpp>
 #include <TechEngine/core/resources/PackReader.hpp>
+#include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/core/scene/SceneAsset.hpp>
 #include <TechEngine/core/serialization/ReadError.hpp>
 #include <TechEngine/core/shader/Shader.hpp>
@@ -141,30 +142,28 @@ namespace TechEngine {
             return settingsError;
         }
 
-        const std::vector<Entity> roots = scene.getRoots();
-        TE_LOGGER_INFO("Loaded the startup scene {0:#018x} with {1} root entities", record.startupScene.value(), roots.size());
-        for (const Entity root: roots) {
-            logSceneTree(scene, root, 1);
-        }
+        TE_LOGGER_INFO("Loaded the startup scene {0:#018x} with {1} root entities", record.startupScene.value(), scene.getRoots().size());
+        logSceneTree(scene);
         return {};
     }
 
-    void RuntimeApp::logSceneTree(const Scene& scene, const Entity entity, const std::size_t depth) const {
-        const Vec3& position = scene.getComponent<Transform>(entity).getLocal().position;
-        const Name& nameComponent = scene.getComponent<Name>(entity);
-        std::string name = nameComponent.value;
-        TE_LOGGER_DEBUG("{0}Entity {1} {2}:{3} at ({4}, {5}, {6})", std::string(depth * 2, ' '), name, entity.index, entity.generation, position.x, position.y, position.z);
-        if (scene.hasComponent<MeshRenderer>(entity)) {
-            const AssetRef<Mesh>& reference = scene.getComponent<MeshRenderer>(entity).mesh;
-            const Mesh* mesh = reference.handle.valid() ? m_resources.resolve(reference.handle) : nullptr;
-            if (mesh != nullptr) {
-                TE_LOGGER_DEBUG("{0}Mesh {1:#018x} with {2} positions and {3} indices", std::string(depth * 2 + 2, ' '), reference.id.value(), mesh->positions.size(), mesh->indices.size());
-            } else {
-                TE_LOGGER_DEBUG("{0}Mesh {1:#018x}, not loaded", std::string(depth * 2 + 2, ' '), reference.id.value());
+    void RuntimeApp::logSceneTree(const Scene& scene) const {
+        std::size_t depth = 0;
+        for (Entity entity = scene.getFirstRoot(); entity.valid(); entity = scene.getNextInTreeOrder(entity, depth)) {
+            const std::string indent = std::string((depth + 1) * 2, ' ');
+            const Vec3& position = scene.getComponent<Transform>(entity).getLocal().position;
+            const Name& nameComponent = scene.getComponent<Name>(entity);
+            std::string name = nameComponent.value;
+            TE_LOGGER_DEBUG("{0}Entity {1} {2}:{3} at ({4}, {5}, {6})", indent, name, entity.index, entity.generation, position.x, position.y, position.z);
+            if (scene.hasComponent<MeshRenderer>(entity)) {
+                const AssetRef<Mesh>& reference = scene.getComponent<MeshRenderer>(entity).mesh;
+                const Mesh* mesh = reference.handle.valid() ? m_resources.resolve(reference.handle) : nullptr;
+                if (mesh != nullptr) {
+                    TE_LOGGER_DEBUG("{0}  Mesh {1:#018x} with {2} positions and {3} indices", indent, reference.id.value(), mesh->positions.size(), mesh->indices.size());
+                } else {
+                    TE_LOGGER_DEBUG("{0}  Mesh {1:#018x}, not loaded", indent, reference.id.value());
+                }
             }
-        }
-        for (const Entity child: scene.getChildren(entity)) {
-            logSceneTree(scene, child, depth + 1);
         }
     }
 }
