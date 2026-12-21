@@ -1,5 +1,6 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/core/components/Transform.hpp>
+#include <TechEngine/core/renderer/AntiAliasing.hpp>
 #include <TechEngine/core/scene/ComponentTypeId.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 
@@ -154,6 +155,27 @@ TEST_CASE("the scene view's record carries the editor's tonemap override as it c
     imgui.options.overridesTonemap = false;
     imgui.frame();
     CHECK_FALSE(imgui.describe().overridesTonemap);
+}
+
+TEST_CASE("the scene view's record carries the editor's anti-aliasing preview as it changes, and the game view's never overrides", "[editor][ui]") {
+    HeadlessImGui imgui;
+    const TechEngine::GameViewPanel gameView;
+    CHECK_FALSE(imgui.describe().overridesAntiAliasing);
+
+    for (const TechEngine::AntiAliasing antiAliasing: {TechEngine::AntiAliasing::Off, TechEngine::AntiAliasing::Msaa2x, TechEngine::AntiAliasing::Msaa8x, TechEngine::AntiAliasing::Msaa4x}) {
+        imgui.options.overridesAntiAliasing = true;
+        imgui.options.antiAliasing = antiAliasing;
+        imgui.frame();
+        const ViewRequest scene = imgui.describe();
+        CHECK(scene.overridesAntiAliasing);
+        CHECK(scene.antiAliasing == antiAliasing);
+        CHECK_FALSE(scene.overridesTonemap);
+        CHECK_FALSE(gameView.describe(imgui.snapshot, true).overridesAntiAliasing);
+    }
+
+    imgui.options.overridesAntiAliasing = false;
+    imgui.frame();
+    CHECK_FALSE(imgui.describe().overridesAntiAliasing);
 }
 
 TEST_CASE("the scene view's record takes the main camera's exposure from the snapshot, and 0 when the scene has no main camera", "[editor][ui]") {

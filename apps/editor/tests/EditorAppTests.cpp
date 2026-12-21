@@ -9,6 +9,7 @@
 #include <TechEngine/core/components/light/PointLight.hpp>
 #include <TechEngine/core/components/light/SpotLight.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
+#include <TechEngine/core/renderer/AntiAliasing.hpp>
 #include <TechEngine/core/renderer/RendererSettings.hpp>
 #include <TechEngine/core/renderer/Tonemap.hpp>
 #include <TechEngine/core/resources/PackReader.hpp>
@@ -207,11 +208,12 @@ namespace {
         scratch.makeDirectory("assets/server");
     }
 
-    void writeRendererSettings(const ScratchDirectory& scratch, const TechEngine::Tonemap tonemap = TechEngine::Tonemap::PbrNeutral) {
+    void writeRendererSettings(const ScratchDirectory& scratch, const TechEngine::Tonemap tonemap = TechEngine::Tonemap::PbrNeutral, const TechEngine::AntiAliasing antiAliasing = TechEngine::AntiAliasing::Msaa4x) {
         scratch.writeFile("project.toml", DEV_MANIFEST_WITH_SETTINGS);
         TechEngine::RendererSettings settings;
         settings.id = DEV_RENDERER_SETTINGS_ID;
         settings.tonemap = tonemap;
+        settings.antiAliasing = antiAliasing;
         std::vector<std::byte> bytes;
         settings.write(bytes);
         TechEngineTests::writeBytes(scratch, DEV_RENDERER_SETTINGS_FILE, bytes);
@@ -851,13 +853,13 @@ TEST_CASE("the startup load holds the renderer settings project.toml names as a 
     editor.shutdown();
 }
 
-TEST_CASE("the snapshot carries the tonemap of the renderer settings the project names, and says when none are loaded", "[editor][window][os]") {
+TEST_CASE("the snapshot carries the tonemap and the anti-aliasing of the renderer settings the project names, and says when none are loaded", "[editor][window][os]") {
     ScratchDirectory scratch{"editorSnapshotRendererTonemap"};
     writeProjectLayout(scratch);
     bool settingsNamed = true;
 
-    SECTION("the project names settings that hold Reinhard") {
-        writeRendererSettings(scratch, TechEngine::Tonemap::Reinhard);
+    SECTION("the project names settings that hold Reinhard and MSAA 8x") {
+        writeRendererSettings(scratch, TechEngine::Tonemap::Reinhard, TechEngine::AntiAliasing::Msaa8x);
     }
 
     SECTION("the project names no settings") {
@@ -872,6 +874,7 @@ TEST_CASE("the snapshot carries the tonemap of the renderer settings the project
     CHECK(snapshot.hasRendererSettings == settingsNamed);
     if (settingsNamed) {
         CHECK(snapshot.rendererTonemap == TechEngine::Tonemap::Reinhard);
+        CHECK(snapshot.rendererAntiAliasing == TechEngine::AntiAliasing::Msaa8x);
     }
     editor.shutdown();
 }

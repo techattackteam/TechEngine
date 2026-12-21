@@ -1,6 +1,7 @@
 #pragma once
 
 #include <TechEngine/client/render/FramePacket.hpp>
+#include <TechEngine/core/renderer/AntiAliasing.hpp>
 #include <TechEngine/core/renderer/Tonemap.hpp>
 
 #include <cstdint>
@@ -28,6 +29,8 @@ namespace TechEngine {
         ViewMode viewMode = ViewMode::Lit;
         bool overridesTonemap = false;
         Tonemap tonemap = Tonemap::PbrNeutral;
+        bool overridesAntiAliasing = false;
+        AntiAliasing antiAliasing = AntiAliasing::Msaa4x;
         // Whose visualizers the shape pass draws brighter.
         std::vector<Entity> selection;
     };

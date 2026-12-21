@@ -6,12 +6,16 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <span>
 
 namespace TechEngine {
     static constexpr double STATS_REFRESH_SECONDS = 0.25;
 
     // Indexed by Tonemap's value.
     static constexpr std::array<const char*, TONEMAP_COUNT> TONEMAP_NAMES{"PBR Neutral", "Reinhard", "ACES fitted", "None"};
+
+    // Indexed by AntiAliasing's value.
+    static constexpr std::array<const char*, ANTI_ALIASING_COUNT> ANTI_ALIASING_NAMES{"Off", "MSAA 2x", "MSAA 4x", "MSAA 8x"};
 
     RendererPanel::RendererPanel(SceneViewOptions& sceneViewOptions, const RenderTiming& renderTiming) : Panel("Renderer"), m_sceneViewOptions(&sceneViewOptions), m_renderTiming(&renderTiming) {
     }
@@ -39,6 +43,7 @@ namespace TechEngine {
         }
         if (snapshot.hasRendererSettings) {
             ImGui::Text("Tonemap: %s", TONEMAP_NAMES[static_cast<std::size_t>(snapshot.rendererTonemap)]);
+            ImGui::Text("Anti-aliasing: %s", ANTI_ALIASING_NAMES[static_cast<std::size_t>(snapshot.rendererAntiAliasing)]);
         } else {
             ImGui::TextDisabled("No renderer settings are loaded");
         }
@@ -56,18 +61,36 @@ namespace TechEngine {
         // With no settings loaded, render falls back to PBR Neutral, the Tonemap default.
         const Tonemap projectTonemap = snapshot.hasRendererSettings ? snapshot.rendererTonemap : Tonemap{};
         const Tonemap shownTonemap = m_sceneViewOptions->overridesTonemap ? m_sceneViewOptions->tonemap : projectTonemap;
-        if (ImGui::BeginCombo("Scene view tonemap (preview)", TONEMAP_NAMES[static_cast<std::size_t>(shownTonemap)])) {
-            for (std::size_t i = 0; i < TONEMAP_NAMES.size(); i++) {
-                const Tonemap tonemap = static_cast<Tonemap>(i);
-                if (ImGui::Selectable(TONEMAP_NAMES[i], tonemap == shownTonemap)) {
-                    m_sceneViewOptions->overridesTonemap = tonemap != projectTonemap;
-                    m_sceneViewOptions->tonemap = tonemap;
-                }
-            }
-            ImGui::EndCombo();
+        std::size_t pickedTonemap = 0;
+        if (drawPreviewCombo("Scene view tonemap (preview)", TONEMAP_NAMES, static_cast<std::size_t>(shownTonemap), pickedTonemap)) {
+            m_sceneViewOptions->tonemap = static_cast<Tonemap>(pickedTonemap);
+            m_sceneViewOptions->overridesTonemap = m_sceneViewOptions->tonemap != projectTonemap;
+        }
+        // With no settings loaded, render falls back to MSAA 4x, but AntiAliasing{} is Off.
+        const AntiAliasing projectAntiAliasing = snapshot.hasRendererSettings ? snapshot.rendererAntiAliasing : AntiAliasing::Msaa4x;
+        const AntiAliasing shownAntiAliasing = m_sceneViewOptions->overridesAntiAliasing ? m_sceneViewOptions->antiAliasing : projectAntiAliasing;
+        std::size_t pickedAntiAliasing = 0;
+        if (drawPreviewCombo("Scene view anti-aliasing (preview)", ANTI_ALIASING_NAMES, static_cast<std::size_t>(shownAntiAliasing), pickedAntiAliasing)) {
+            m_sceneViewOptions->antiAliasing = static_cast<AntiAliasing>(pickedAntiAliasing);
+            m_sceneViewOptions->overridesAntiAliasing = m_sceneViewOptions->antiAliasing != projectAntiAliasing;
         }
         ImGui::Text("Scene view exposure: EV100 %.1f (%s)", snapshot.getSceneViewExposure(), snapshot.hasMainCamera ? "main camera" : "no main camera, default");
         drawStats();
+    }
+
+    bool RendererPanel::drawPreviewCombo(const char* label, const std::span<const char* const> names, const std::size_t shown, std::size_t& picked) {
+        if (!ImGui::BeginCombo(label, names[shown])) {
+            return false;
+        }
+        bool changed = false;
+        for (std::size_t i = 0; i < names.size(); i++) {
+            if (ImGui::Selectable(names[i], i == shown)) {
+                picked = i;
+                changed = true;
+            }
+        }
+        ImGui::EndCombo();
+        return changed;
     }
 
     void RendererPanel::drawStats() {

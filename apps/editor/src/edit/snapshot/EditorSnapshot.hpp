@@ -3,6 +3,7 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/base/stringid/StringId.hpp>
 #include <TechEngine/core/cinematics/CameraPathEvaluator.hpp>
+#include <TechEngine/core/renderer/AntiAliasing.hpp>
 #include <TechEngine/core/renderer/Tonemap.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/ComponentTypeId.hpp>
@@ -109,6 +110,7 @@ namespace TechEngine {
         // The renderer settings the project names, which an export ships. Read only while hasRendererSettings.
         bool hasRendererSettings = false;
         Tonemap rendererTonemap = Tonemap::PbrNeutral;
+        AntiAliasing rendererAntiAliasing = AntiAliasing::Msaa4x;
         // Copies of the asset index and its listing, which main must not read while the simulation thread may rebuild them.
         std::vector<AssetRecord> assets;
         std::vector<ListedEntry> listing;

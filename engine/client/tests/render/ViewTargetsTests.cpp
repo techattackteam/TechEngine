@@ -505,6 +505,59 @@ TEST_CASE("every view's target and the window's are built at the setting's count
     device.shutdown();
 }
 
+TEST_CASE("a view that previews an anti-aliasing is built at its count while the other view and the window keep the setting's, and ending the preview returns it to the setting", "[client][view]") {
+    constexpr TechEngine::RenderExtent WINDOW_EXTENT{320, 240};
+    const std::vector<ViewRequest> plain{requestOf(SCENE_TOKEN, 64, 32), requestOf(GAME_TOKEN, 32, 32)};
+    TechEngine::NullRenderDevice device;
+    ViewTargets targets;
+    targets.initialize(device);
+    REQUIRE(targets.updateWindowTarget(WINDOW_EXTENT, AntiAliasing::Msaa4x) == std::error_code{});
+    REQUIRE(targets.update(plain, AntiAliasing::Msaa4x) == std::error_code{});
+    REQUIRE(targets.findTarget(GAME_TOKEN) != nullptr);
+    const TechEngine::RenderTargetHandle gameTarget = targets.findTarget(GAME_TOKEN)->hdrTarget;
+
+    struct Preview {
+        AntiAliasing antiAliasing;
+        int samples;
+    };
+    constexpr std::array<Preview, 4> PREVIEWS{Preview{AntiAliasing::Off, 1}, Preview{AntiAliasing::Msaa8x, 8}, Preview{AntiAliasing::Msaa2x, 2}, Preview{AntiAliasing::Msaa4x, 4}};
+    std::vector<ViewRequest> previewing = plain;
+    previewing[0].overridesAntiAliasing = true;
+    for (const Preview& preview: PREVIEWS) {
+        CAPTURE(preview.samples);
+        previewing[0].antiAliasing = preview.antiAliasing;
+        REQUIRE(targets.update(previewing, AntiAliasing::Msaa4x) == std::error_code{});
+        REQUIRE(targets.findTarget(SCENE_TOKEN) != nullptr);
+        REQUIRE(targets.findTarget(GAME_TOKEN) != nullptr);
+        REQUIRE(targets.getWindowTarget() != nullptr);
+        CHECK(targets.findTarget(SCENE_TOKEN)->samples == preview.samples);
+        CHECK(targets.findTarget(GAME_TOKEN)->samples == 4);
+        CHECK(targets.findTarget(GAME_TOKEN)->hdrTarget == gameTarget);
+        CHECK(targets.getWindowTarget()->samples == 4);
+        CHECK(device.getLiveObjectCount() == 2 * OBJECTS_PER_VIEW + OBJECTS_PER_WINDOW);
+    }
+
+    previewing[0].antiAliasing = AntiAliasing::Off;
+    REQUIRE(targets.update(previewing, AntiAliasing::Msaa4x) == std::error_code{});
+    REQUIRE(targets.findTarget(SCENE_TOKEN) != nullptr);
+    const TechEngine::RenderTargetHandle previewTarget = targets.findTarget(SCENE_TOKEN)->hdrTarget;
+    REQUIRE(targets.update(previewing, AntiAliasing::Msaa8x) == std::error_code{});
+    REQUIRE(targets.findTarget(SCENE_TOKEN) != nullptr);
+    REQUIRE(targets.findTarget(GAME_TOKEN) != nullptr);
+    CHECK(targets.findTarget(SCENE_TOKEN)->samples == 1);
+    CHECK(targets.findTarget(SCENE_TOKEN)->hdrTarget == previewTarget);
+    CHECK(targets.findTarget(GAME_TOKEN)->samples == 8);
+
+    previewing[0].overridesAntiAliasing = false;
+    REQUIRE(targets.update(previewing, AntiAliasing::Msaa8x) == std::error_code{});
+    REQUIRE(targets.findTarget(SCENE_TOKEN) != nullptr);
+    CHECK(targets.findTarget(SCENE_TOKEN)->samples == 8);
+
+    targets.shutdown();
+    CHECK(device.getLiveObjectCount() == 0);
+    device.shutdown();
+}
+
 TEST_CASE("a multisampled view's image and depth cannot be read back, and its display texture can", "[client][view]") {
     constexpr int SIZE = 16;
     std::vector<std::byte> depthPixels(static_cast<std::size_t>(SIZE) * SIZE * 4);

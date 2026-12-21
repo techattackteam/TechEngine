@@ -101,6 +101,8 @@ namespace TechEngine {
         request.viewMode = m_options->viewMode;
         request.overridesTonemap = m_options->overridesTonemap;
         request.tonemap = m_options->tonemap;
+        request.overridesAntiAliasing = m_options->overridesAntiAliasing;
+        request.antiAliasing = m_options->antiAliasing;
         request.selection = snapshot.selection;
     }
 

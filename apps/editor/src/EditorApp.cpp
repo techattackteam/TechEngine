@@ -248,6 +248,7 @@ namespace TechEngine {
         snapshot.hasRendererSettings = rendererSettings != nullptr;
         if (rendererSettings != nullptr) {
             snapshot.rendererTonemap = rendererSettings->tonemap;
+            snapshot.rendererAntiAliasing = rendererSettings->antiAliasing;
         }
         m_snapshotSlot.publish(std::move(snapshot));
         wakeMainThread();

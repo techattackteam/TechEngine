@@ -18,7 +18,6 @@ namespace TechEngine {
     }
 
     std::error_code ViewTargets::update(const std::span<const ViewRequest> requests, const AntiAliasing antiAliasing) {
-        const int samples = chooseSamples(antiAliasing);
         for (std::size_t index = 0; index < m_targets.size();) {
             const ViewTarget& existing = m_targets[index];
             bool keep = false;
@@ -42,6 +41,7 @@ namespace TechEngine {
                 continue;
             }
             const RenderExtent extent{request.width, request.height};
+            const int samples = chooseSamples(request.overridesAntiAliasing ? request.antiAliasing : antiAliasing);
             std::size_t targetIndex = m_targets.size();
             for (std::size_t index = 0; index < m_targets.size(); index++) {
                 ViewTarget& existing = m_targets[index];
