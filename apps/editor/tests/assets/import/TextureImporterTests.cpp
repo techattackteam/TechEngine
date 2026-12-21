@@ -524,12 +524,13 @@ TEST_CASE("an ORM encoded with a bumpy normal map keeps its top level and has ro
         CHECK(texture.mips == plain.mips);
     }
 
-    SECTION("a smaller normal map raises only the mips below its own size") {
+    SECTION("a smaller normal map raises the mips below its own size and leaves the top level alone") {
         const ByteImage wide = makeImage(32, 32, TechEngineTests::solidPixels(32, 32, {200, 100, 50, 255}));
         Texture texture;
         TextureImporter::encodeWithNormalMap(wide, makeImage(8, 8, bumps), 1.0f, texture);
         REQUIRE(texture.mips.size() == 6);
-        // Level 2 is 8x8, the normal map's own size. Scaling it up smooths each bump a little, so level 1 is not checked.
+        // Level 2 is 8x8, the normal map's own size. Scaling the map up blurs its bumps, so levels 1 and 2 rise a little too,
+        // and neither is checked.
         CHECK(near(TechEngineTests::decodeLevel(texture, 0)[1], 100));
         CHECK(TechEngineTests::decodeLevel(texture, 3)[1] > 150);
         CHECK(TechEngineTests::decodeLevel(texture, 5)[1] > 150);

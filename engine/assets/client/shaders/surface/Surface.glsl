@@ -33,7 +33,7 @@ float widenRoughness(float roughness, float normalChange) {
     float alphaSquared = alpha * alpha;
     float sigmaSquared = 0.15915494;
     float kappa = 0.18;
-    float widenedAlphaSquared = min(alphaSquared + min(2.0 * sigmaSquared *normalChange, kappa), 1.0);
+    float widenedAlphaSquared = min(alphaSquared + min(2.0 * sigmaSquared * normalChange, kappa), 1.0);
     float widenedAlpha = sqrt(widenedAlphaSquared);
     float widenedRoughness = sqrt(widenedAlpha);
     return widenedRoughness;

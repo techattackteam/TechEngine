@@ -165,25 +165,21 @@ namespace TechEngine {
             FloatImage& packedLevel = packedChain[level];
             const FloatImage& normalLevel = normalChain[level];
             for (std::size_t pixel = 0; pixel < normalLevel.pixels.size(); pixel += CHANNELS) {
-                if (pixel + 1 >= packedLevel.pixels.size()) {
-                    break;
-                }
                 const float x = normalLevel.pixels[pixel];
                 const float y = normalLevel.pixels[pixel + 1];
                 const float z = normalLevel.pixels[pixel + 2];
                 float meanLength = std::sqrt(x * x + y * y + z * z);
                 meanLength = std::clamp(meanLength, 0.0f, 1.0f);
 
-                const std::size_t packedPixel = pixel;
                 if (meanLength == 0.0f) {
-                    packedLevel.pixels[packedPixel + 1] = 1.0f;
+                    packedLevel.pixels[pixel + 1] = 1.0f;
                     continue;
                 }
 
                 const float inverseKappa = (1.0f - meanLength * meanLength) / (3.0f * meanLength - meanLength * meanLength * meanLength);
-                const float roughness = packedLevel.pixels[packedPixel + 1];
-                float widenedRoughness = std::pow(std::pow(roughness, 4.0f) + 2.0f * inverseKappa, 0.25f);
-                packedLevel.pixels[packedPixel + 1] = std::clamp(widenedRoughness, 0.0f, 1.0f);
+                const float roughness = packedLevel.pixels[pixel + 1];
+                const float widenedRoughness = std::pow(std::pow(roughness, 4.0f) + 2.0f * inverseKappa, 0.25f);
+                packedLevel.pixels[pixel + 1] = std::clamp(widenedRoughness, 0.0f, 1.0f);
             }
         }
     }

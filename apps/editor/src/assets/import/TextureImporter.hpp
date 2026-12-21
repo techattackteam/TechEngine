@@ -57,7 +57,8 @@ namespace TechEngine {
         // "repeat-linear", or with two wraps "repeat-clamp-linear", U first.
         static std::string samplerName(const TextureSampler& sampler);
 
-        // "<image>#<purpose>#<sampler>", the name in a texture's source key.
+        // "<image>#<purpose>#<sampler>", the name in a texture's source key. An ORM with a roughness bake adds
+        // "#<normal image>#<roughness factor>#<normal scale>" to it.
         static std::string keyName(std::string_view imageName, TexturePurpose purpose, const TextureSampler& sampler);
 
         // Red from occlusion, green times roughnessFactor and blue from metallicRoughness, and alpha 255. Both are scaled

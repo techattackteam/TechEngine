@@ -3025,3 +3025,60 @@ TEST_CASE("a light behind the surface that only the normal map faces gives no hi
     const double diffuse = chanDiffuse(glm::dot(normal, toView), NoL, glm::dot(normal, halfVector), glm::dot(toLight, halfVector), chanGloss(alpha)) * NoL / std::numbers::pi;
     CHECK(diffuseBehind == Catch::Approx(diffuse).epsilon(LIT_TOLERANCE));
 }
+
+TEST_CASE("a normal map that tilts the sky's reflection below the surface's horizon fades it out, and one that keeps it above changes nothing", "[client][render][window][gpu][sky][lit]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    constexpr float SKY_RADIANCE = 0.5f;
+    constexpr double FADE = 3.0;
+    // The reflection turns by twice the normal's tilt: straight back, along the surface, about 10 degrees below it and 30.
+    constexpr std::array<std::uint8_t, 4> REDS{128, 217, 225, 238};
+    constexpr std::array<ResourceSlotId, 4> MAP_SLOTS{FLAT_MAP_SLOT, TANGENT_MAP_SLOT, BITANGENT_MAP_SLOT, HALF_TANGENT_MAP_SLOT};
+    constexpr std::array<ResourceId, 4> MAP_IDS{FLAT_MAP_ID, TANGENT_MAP_ID, BITANGENT_MAP_ID, HALF_TANGENT_MAP_ID};
+    constexpr std::array<ResourceSlotId, 4> MATERIAL_SLOTS{FLAT_NORMAL_SLOT, TANGENT_NORMAL_SLOT, BITANGENT_NORMAL_SLOT, UNSCALED_NORMAL_SLOT};
+    constexpr std::array<ResourceId, 4> MATERIAL_IDS{FLAT_NORMAL_ID, TANGENT_NORMAL_ID, BITANGENT_NORMAL_ID, UNSCALED_NORMAL_ID};
+
+    const Texture sky = solidSkyTexture(SKY_IMAGE_ID, 128, 128, 128);
+    const Mesh cube = makeInwardCube(ResourceId{});
+    std::array<Texture, 4> maps;
+    std::array<Material, 4> materials;
+    std::vector<ResourceUploadRecord> records{uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1), uploadOf(SKY_IMAGE_SLOT, TechEngine::TEXTURE_TYPE_TAG, SKY_IMAGE_ID, &sky, 2)};
+    for (std::size_t i = 0; i < REDS.size(); i++) {
+        maps[i] = solidTexture(MAP_IDS[i], TextureFormat::Bc5Unorm, solidBc5Block(REDS[i], 128));
+        materials[i] = whiteNormalMapped(MATERIAL_IDS[i], MAP_IDS[i], 1.0f, 1.0f);
+        records.push_back(uploadOf(MAP_SLOTS[i], TechEngine::TEXTURE_TYPE_TAG, MAP_IDS[i], &maps[i], 3 + i));
+    }
+    for (std::size_t i = 0; i < REDS.size(); i++) {
+        records.push_back(uploadOf(MATERIAL_SLOTS[i], TechEngine::MATERIAL_TYPE_TAG, MATERIAL_IDS[i], &materials[i], 7 + i, {MAP_SLOTS[i]}));
+    }
+
+    std::array<float, 4> reflected{};
+    const ForwardRun run = runLitMaterials("Sky horizon fade test", records, [&](const auto& drawLit) {
+        for (std::size_t i = 0; i < REDS.size(); i++) {
+            reflected[i] = drawLit(MATERIAL_SLOTS[i], [](FramePacket& packet, FrameView&) {
+                addSkyLight(packet, SKY_IMAGE_SLOT, SKY_IMAGE_ID, 1.0f);
+            });
+        }
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    const glm::dvec3 toView = pixelToView(IMAGE_SIZE / 2, IMAGE_SIZE / 2);
+    for (std::size_t i = 0; i < REDS.size(); i++) {
+        INFO("red " << static_cast<int>(REDS[i]));
+        const glm::dvec3 normal = texelNormal(REDS[i], 128);
+        const double NoV = glm::dot(normal, toView);
+        const glm::dvec3 reflection = 2.0 * NoV * normal - toView;
+        const double horizon = std::clamp(1.0 + FADE * reflection.z, 0.0, 1.0);
+        // A white metal's multiple scattering gives back all that its single scattering loses, and only the single scattering fades.
+        const DfgTexel dfg = integrateDfg(NoV, 1.0);
+        const double singleScatterAlbedo = dfg.scale + dfg.bias;
+        const double expected = SKY_RADIANCE * (singleScatterAlbedo * horizon * horizon + 1.0 - singleScatterAlbedo);
+        CHECK(reflected[i] == Catch::Approx(expected).epsilon(AMBIENT_TOLERANCE));
+    }
+    CHECK(reflected[1] > reflected[0] * 0.95f);
+    CHECK(reflected[2] < reflected[1] * 0.8f);
+    CHECK(reflected[3] < reflected[2] * 0.9f);
+}
