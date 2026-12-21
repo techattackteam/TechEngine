@@ -1,4 +1,6 @@
 #include <TechEngine/core/TimingMetrics.hpp>
+#include <TechEngine/core/renderer/AntiAliasing.hpp>
+#include <TechEngine/core/renderer/Tonemap.hpp>
 
 #include <edit/snapshot/EditorSnapshot.hpp>
 #include <ui/ImGuiTestContext.hpp>
@@ -10,10 +12,19 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <array>
+#include <cstddef>
+#include <string>
+
 using Catch::Approx;
+using TechEngine::AntiAliasing;
 using TechEngine::RendererPanel;
+using TechEngine::Tonemap;
 using TechEngineTests::IMGUI_TEST_FRAME;
 using TechEngineTests::ImGuiTestContext;
+
+static constexpr const char* TONEMAP_COMBO = "Scene view tonemap (preview)";
+static constexpr const char* ANTI_ALIASING_COMBO = "Scene view anti-aliasing (preview)";
 
 struct RendererPanelImGui {
     ImGuiTestContext context;
@@ -33,6 +44,30 @@ struct RendererPanelImGui {
         for (int i = 0; i < count; i++) {
             frame();
         }
+    }
+
+    std::string frameText() {
+        ImGui::NewFrame();
+        ImGui::LogToBuffer();
+        panel.draw(snapshot);
+        std::string text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+        ImGui::LogFinish();
+        ImGui::Render();
+        return text;
+    }
+
+    void pick(const char* combo, const char* value) {
+        frame();
+        ImGuiWindow* window = ImGui::FindWindowByName(panel.getName().c_str());
+        REQUIRE(window != nullptr);
+        ImGui::ActivateItemByID(window->GetID(combo));
+        frame();
+        REQUIRE_FALSE(ImGui::GetCurrentContext()->OpenPopupStack.empty());
+        ImGuiWindow* popup = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
+        REQUIRE(popup != nullptr);
+        ImGui::ActivateItemByID(popup->GetID(value));
+        frame();
+        REQUIRE(ImGui::GetCurrentContext()->OpenPopupStack.empty());
     }
 
     void setDebugOpen(const bool open) {
@@ -83,4 +118,67 @@ TEST_CASE("the Renderer panel samples the stats every quarter second however oft
     CHECK(remaining == Approx(0.25 - 5 * IMGUI_TEST_FRAME));
     CHECK(sampled.framesPerSecond == 20.0);
     CHECK(sampled.stats.triangles == 200);
+}
+
+TEST_CASE("the Settings section names the project's anti-aliasing beside its tonemap, and neither when no settings are loaded", "[editor][ui][renderer]") {
+    RendererPanelImGui imgui;
+    imgui.frame();
+    const std::string unloaded = imgui.frameText();
+    CHECK(unloaded.find("No renderer settings are loaded") != std::string::npos);
+    CHECK(unloaded.find("Anti-aliasing: ") == std::string::npos);
+
+    imgui.snapshot.hasRendererSettings = true;
+    imgui.snapshot.rendererTonemap = Tonemap::AcesFitted;
+    constexpr std::array<const char*, TechEngine::ANTI_ALIASING_COUNT> LINES{"Anti-aliasing: Off", "Anti-aliasing: MSAA 2x", "Anti-aliasing: MSAA 4x", "Anti-aliasing: MSAA 8x"};
+    for (std::size_t i = 0; i < LINES.size(); i++) {
+        CAPTURE(LINES[i]);
+        imgui.snapshot.rendererAntiAliasing = static_cast<AntiAliasing>(i);
+        const std::string loaded = imgui.frameText();
+        CHECK(loaded.find(LINES[i]) != std::string::npos);
+        CHECK(loaded.find("Tonemap: ACES fitted") != std::string::npos);
+    }
+}
+
+TEST_CASE("the Debug section previews another anti-aliasing for the scene view, and picking the project's value ends the preview", "[editor][ui][renderer]") {
+    RendererPanelImGui imgui;
+    imgui.snapshot.hasRendererSettings = true;
+    imgui.snapshot.rendererAntiAliasing = AntiAliasing::Msaa2x;
+
+    imgui.pick(ANTI_ALIASING_COMBO, "Off");
+    CHECK(imgui.options.overridesAntiAliasing);
+    CHECK(imgui.options.antiAliasing == AntiAliasing::Off);
+
+    imgui.pick(ANTI_ALIASING_COMBO, "MSAA 8x");
+    CHECK(imgui.options.overridesAntiAliasing);
+    CHECK(imgui.options.antiAliasing == AntiAliasing::Msaa8x);
+
+    imgui.pick(ANTI_ALIASING_COMBO, "MSAA 2x");
+    CHECK_FALSE(imgui.options.overridesAntiAliasing);
+    CHECK_FALSE(imgui.options.overridesTonemap);
+    CHECK(imgui.snapshot.rendererAntiAliasing == AntiAliasing::Msaa2x);
+}
+
+TEST_CASE("with no renderer settings loaded the anti-aliasing preview starts from MSAA 4x, which render falls back to", "[editor][ui][renderer]") {
+    RendererPanelImGui imgui;
+
+    imgui.pick(ANTI_ALIASING_COMBO, "Off");
+    CHECK(imgui.options.overridesAntiAliasing);
+    CHECK(imgui.options.antiAliasing == AntiAliasing::Off);
+
+    imgui.pick(ANTI_ALIASING_COMBO, "MSAA 4x");
+    CHECK_FALSE(imgui.options.overridesAntiAliasing);
+}
+
+TEST_CASE("the Debug section previews another tonemap for the scene view, and picking the project's value ends the preview", "[editor][ui][renderer]") {
+    RendererPanelImGui imgui;
+    imgui.snapshot.hasRendererSettings = true;
+    imgui.snapshot.rendererTonemap = Tonemap::Reinhard;
+
+    imgui.pick(TONEMAP_COMBO, "ACES fitted");
+    CHECK(imgui.options.overridesTonemap);
+    CHECK(imgui.options.tonemap == Tonemap::AcesFitted);
+
+    imgui.pick(TONEMAP_COMBO, "Reinhard");
+    CHECK_FALSE(imgui.options.overridesTonemap);
+    CHECK_FALSE(imgui.options.overridesAntiAliasing);
 }
