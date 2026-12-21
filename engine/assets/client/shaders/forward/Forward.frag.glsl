@@ -12,8 +12,6 @@ flat in uint materialRecord;
 
 out vec4 outColor;
 
-// The largest finite value of the half-float colour target; anything above it would be written as infinity.
-
 // Moves the reflected ray to the nearest point on the sun's disk (Lagarde and de Rousiers 2014, "Moving Frostbite to
 // PBR"), so a smooth surface shows a round highlight instead of a dot.
 vec3 sunSpecularDirection(vec3 reflected) {
@@ -89,12 +87,22 @@ vec3 lightLocal(ShadingInputs shading, vec3 toView, vec3 dfg, GpuLight light) {
     return evaluateLobes(shading, toView, toLight, toLight, dfg) * light.intensity * distanceAttenuation * coneAttenuation;
 }
 
+// How fast the sky's reflection fades below the horizon: at 3 it is gone about 19 degrees below. Tuned on Sponza, not from a paper.
+const float HORIZON_FADE = 3.0;
+
 // Fdez-Aguera 2019, "A Multiple-Scattering Microfacet Model for Real-Time Image-based Lighting", Listing 1: the DFG
 // table's scale and bias give the single-scattered specular, and the energy it loses, 1 - Ess, comes back as
 // multiple scattering lit by the irradiance.
 vec3 lightSky(ShadingInputs shading, vec3 toView, vec3 dfg) {
     vec3 reflected = reflect(-toView, shading.normal);
     vec3 radiance = textureLod(samplerCube(skyCube), reflected, shading.roughness * skyLastMip).rgb;
+
+    // A normal map can tilt the reflection into the surface, where the sky is hidden (Russell 2015, "Horizon Occlusion for
+    // Normal Mapped Reflections"). It fades by its angle below the vertex normal's horizon: dot(reflected, shading.normal)
+    // is NoV, so it would not see it.
+    float horizon = clamp(1.0 + HORIZON_FADE * dot(reflected, shading.vertexNormal), 0.0, 1.0);
+    radiance *= horizon * horizon;
+
     vec3 irradiance = shIrradiance(skyIrradiance, shading.normal) / PI;
 
     vec3 singleScatter = shading.f0 * dfg.r + shading.f90 * dfg.g;

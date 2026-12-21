@@ -6,6 +6,7 @@ struct SurfaceInputs {
     float specular;
     float occlusion;
     vec3 normal;
+    vec3 vertexNormal;
     vec3 emissive;
 };
 
@@ -16,6 +17,7 @@ struct ShadingInputs {
     float roughness;
     float occlusion;
     vec3 normal;
+    vec3 vertexNormal;
     vec3 emissive;
 };
 
@@ -29,6 +31,7 @@ ShadingInputs toShadingInputs(SurfaceInputs surface) {
     shading.roughness = max(surface.roughness, MIN_PERCEPTUAL_ROUGHNESS);
     shading.occlusion = surface.occlusion;
     shading.normal = surface.normal;
+    shading.vertexNormal = surface.vertexNormal;
     shading.emissive = surface.emissive;
     return shading;
 }

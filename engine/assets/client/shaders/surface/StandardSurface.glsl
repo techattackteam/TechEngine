@@ -35,6 +35,7 @@ SurfaceInputs evaluateSurface(GpuMaterial material, vec2 uv, vec3 vertexNormal, 
 
     vec3 N = normalize(vertexNormal);
     surface.normal = N;
+    surface.vertexNormal = N;
     bool hasNormalMap = material.textureHandles[NORMAL_INPUT] != uvec2(0);
     if (hasNormalMap) {
         sampler2D normalTexture = sampler2D(material.textureHandles[NORMAL_INPUT]);
@@ -47,6 +48,7 @@ SurfaceInputs evaluateSurface(GpuMaterial material, vec2 uv, vec3 vertexNormal, 
     }
     if (!gl_FrontFacing) {
         surface.normal = -surface.normal;
+        surface.vertexNormal = -surface.vertexNormal;
     }
 
     bool hasEmissiveMap = material.textureHandles[EMISSIVE_INPUT] != uvec2(0);
