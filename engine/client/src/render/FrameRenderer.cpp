@@ -40,7 +40,7 @@ namespace TechEngine {
         float sunAngularRadius = 0.0f;
         // 6. block --- 16 bytes ---
         std::uint32_t lightCount = 0;
-        std::uint32_t padding1 = 0;
+        std::uint32_t multisampled = 0;
         std::uint64_t skyCube = 0;
         // 7. block --- 16 bytes ---
         std::uint64_t skyIrradiance = 0;
@@ -108,6 +108,8 @@ namespace TechEngine {
 
     static constexpr const char* BLENDED_DEFINE = "#define TE_ALPHA_BLENDED\n";
 
+    static constexpr const char* MULTISAMPLE_DEFINE = "#define TE_MULTISAMPLE\n";
+
     void FrameRenderer::initialize(IRenderDevice& device) {
         m_device = &device;
         m_sky.initialize(device);
@@ -130,6 +132,7 @@ namespace TechEngine {
             }
 
             m_settingsTonemap = settingsCopy->tonemap;
+            m_settingsAntiAliasing = settingsCopy->antiAliasing;
             const GpuCopy* shapeShader = copies.findCopy(settingsCopy->shapeShader);
             if (shapeShader != nullptr) {
                 m_shapePass.build(*m_device, shapeShader->vertexShaderSource, shapeShader->fragmentShaderSource, describeShapePipeline(), "shape");
@@ -142,6 +145,8 @@ namespace TechEngine {
             const GpuCopy* finalShader = copies.findCopy(settingsCopy->finalShader);
             if (finalShader != nullptr) {
                 m_finalPass.build(*m_device, finalShader->vertexShaderSource, finalShader->fragmentShaderSource, PassProgram::describeFullscreen(), "final");
+                const std::string multisampleFragment = std::string(MULTISAMPLE_DEFINE) + finalShader->fragmentShaderSource;
+                m_multisampleFinalPass.build(*m_device, finalShader->vertexShaderSource, multisampleFragment, PassProgram::describeFullscreen(), "multisample final");
             }
             const GpuCopy* dfgShader = copies.findCopy(settingsCopy->dfgShader);
             if (dfgShader != nullptr) {
@@ -273,6 +278,7 @@ namespace TechEngine {
         uniforms.dfgTable = m_dfgTable.valid() ? m_device->getBindlessHandle(m_dfgTable) : 0;
 
         uniforms.lightCount = static_cast<std::uint32_t>(m_lights.getLights().size());
+        uniforms.multisampled = view.target->samples > 1 ? 1 : 0;
         const GpuCopy* skyImage = findSkyImage(frame, copies);
         if (skyImage != nullptr && m_sky.holds(*skyImage)) {
             uniforms.skyCube = m_device->getBindlessHandle(m_sky.getCube());
@@ -322,6 +328,10 @@ namespace TechEngine {
         return m_stats;
     }
 
+    AntiAliasing FrameRenderer::getAntiAliasing() const {
+        return m_settingsAntiAliasing;
+    }
+
     TextureHandle FrameRenderer::getDfgTable() const {
         return m_dfgTable;
     }
@@ -362,6 +372,7 @@ namespace TechEngine {
         m_sky.shutdown();
         m_skyPass.destroy(*m_device);
         m_dfgPass.destroy(*m_device);
+        m_multisampleFinalPass.destroy(*m_device);
         m_finalPass.destroy(*m_device);
         m_gridPass.destroy(*m_device);
         m_shapePass.destroy(*m_device);
@@ -373,6 +384,7 @@ namespace TechEngine {
         m_prepared = false;
         m_stats = RenderStats{};
         m_settingsTonemap = Tonemap::PbrNeutral;
+        m_settingsAntiAliasing = AntiAliasing::Msaa4x;
         m_shaderGeneration = 0;
         m_device = nullptr;
     }
@@ -543,7 +555,8 @@ namespace TechEngine {
         pass.gpuZone = &finalZone;
         m_device->beginRenderPass(pass);
 
-        if (m_finalPass.pipeline.valid()) {
+        const PassProgram& finalPass = view.target->samples > 1 ? m_multisampleFinalPass : m_finalPass;
+        if (finalPass.pipeline.valid()) {
             FinalPassUniforms uniforms;
             uniforms.hdrImage = m_device->getBindlessHandle(view.target->hdrColor);
             uniforms.tonemap = static_cast<std::uint32_t>(view.overridesTonemap ? view.tonemap : m_settingsTonemap);
@@ -556,7 +569,7 @@ namespace TechEngine {
                 return;
             }
             m_device->bindUniformBuffer(FINAL_UNIFORM_BINDING, m_finalUniforms.buffer, 0, sizeof(FinalPassUniforms));
-            m_device->bindPipeline(m_finalPass.pipeline);
+            m_device->bindPipeline(finalPass.pipeline);
             m_device->draw(FULLSCREEN_VERTEX_COUNT, 0);
         }
 
@@ -615,6 +628,7 @@ namespace TechEngine {
         description.depth = DepthState{true, !isBlended, CompareOp::Less};
         description.blend = isBlended ? BlendMode::AlphaBlend : BlendMode::Opaque;
         description.fill = fill;
+        description.alphaToCoverage = isCutout;
         return description;
     }
 

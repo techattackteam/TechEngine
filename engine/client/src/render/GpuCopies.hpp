@@ -1,6 +1,7 @@
 #pragma once
 
 #include <TechEngine/base/stringid/StringId.hpp>
+#include <TechEngine/core/renderer/AntiAliasing.hpp>
 #include <TechEngine/core/renderer/Tonemap.hpp>
 #include <TechEngine/core/resources/ResourceHandle.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
@@ -67,6 +68,7 @@ namespace TechEngine {
         ResourceSlotId skyPrefilterShader;
         ResourceSlotId skyShShader;
         Tonemap tonemap = Tonemap::PbrNeutral;
+        AntiAliasing antiAliasing = AntiAliasing::Msaa4x;
         bool released = false;
     };
 

@@ -165,7 +165,7 @@ namespace TechEngine {
                         m_renderer.prepare(frame, copies);
                         const FramebufferSize size = window.framebufferSize();
                         const RenderExtent windowExtent{size.width, size.height};
-                        const std::error_code windowError = targets.resizeWindowTarget(windowExtent);
+                        const std::error_code windowError = targets.updateWindowTarget(windowExtent, m_renderer.getAntiAliasing());
                         if (windowError && !m_windowTargetFailed) {
                             TE_LOGGER_ERROR("The window's render target could not be created, so the window is not drawn: {0}", windowError.message());
                         }
@@ -232,7 +232,7 @@ namespace TechEngine {
     }
 
     void RenderThread::drawViews(const FrameView& frame, const GpuCopies& copies, const std::span<const ViewRequest> requests, ViewTargets& targets, const RenderExtent& windowExtent) {
-        const std::error_code updateError = targets.update(requests);
+        const std::error_code updateError = targets.update(requests, m_renderer.getAntiAliasing());
         if (updateError && !m_viewTargetsFailed) {
             TE_LOGGER_ERROR("A view's render target could not be created, so that view is not drawn: {0}", updateError.message());
         }

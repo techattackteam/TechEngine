@@ -76,6 +76,7 @@ techengine_module(core
           include/TechEngine/core/material/Material.hpp
           include/TechEngine/core/mesh/Mesh.hpp
           include/TechEngine/core/model/Model.hpp
+          include/TechEngine/core/renderer/AntiAliasing.hpp
           include/TechEngine/core/renderer/RendererSettings.hpp
           include/TechEngine/core/renderer/Tonemap.hpp
           include/TechEngine/core/resources/AssetRef.hpp

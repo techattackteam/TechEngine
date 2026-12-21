@@ -16,8 +16,7 @@ layout (std140, binding = 1) uniform FinalUniforms {
 
 out vec4 outColor;
 
-void main() {
-    vec3 color = texelFetch(sampler2D(hdrImage), ivec2(gl_FragCoord.xy), 0).rgb;
+vec3 applyTonemap(vec3 color) {
     if (appliesTonemap == 1u) {
         if (tonemap == TONEMAP_PBR_NEUTRAL) {
             color = tonemapPbrNeutral(color);
@@ -27,5 +26,23 @@ void main() {
             color = tonemapAcesFitted(color);
         }
     }
+    return color;
+}
+
+void main() {
+    ivec2 texel = ivec2(gl_FragCoord.xy);
+    #ifdef TE_MULTISAMPLE
+    // Tone mapping before the resolve (Pettineo 2012, "Experimenting with Reconstruction Filters for MSAA Resolve"): the
+    // curve bounds each sample before the average, so one very bright sample cannot take over an edge pixel.
+    sampler2DMS image = sampler2DMS(hdrImage);
+    int sampleCount = textureSamples(image);
+    vec3 color = vec3(0.0);
+    for (int i = 0; i < sampleCount; i++) {
+        color += applyTonemap(texelFetch(image, texel, i).rgb);
+    }
+    color /= float(sampleCount);
+    #else
+    vec3 color = applyTonemap(texelFetch(sampler2D(hdrImage), texel, 0).rgb);
+    #endif
     outColor = vec4(linearToSrgb(color), 1.0);
 }

@@ -1,22 +1,30 @@
+#include <TechEngine/base/diagnostics/Log.hpp>
+#include <TechEngine/base/diagnostics/StoredLogRecord.hpp>
 #include <TechEngine/client/ClientError.hpp>
 #include <TechEngine/client/render/ImGuiHook.hpp>
 #include <TechEngine/client/render/RenderView.hpp>
+#include <TechEngine/core/renderer/AntiAliasing.hpp>
 #include <TechEngine/platform/window/Window.hpp>
+#include <TechEngine/testing/AssertCapture.hpp>
+#include <TechEngine/testing/LogCapture.hpp>
 #include <TechEngine/testing/WindowTerminateGuard.hpp>
 
 #include <render/ViewTargets.hpp>
 #include <render/device/GlRenderDevice.hpp>
 #include <render/device/IRenderDevice.hpp>
+#include <render/device/NullRenderDevice.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <glad/gl.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <system_error>
 #include <thread>
 #include <vector>
 
+using TechEngine::AntiAliasing;
 using TechEngine::GlRenderDevice;
 using TechEngine::ImGuiViewTexture;
 using TechEngine::IRenderDevice;
@@ -111,7 +119,7 @@ TEST_CASE("view targets create one target per sized request, at its size", "[cli
     unsigned int error = GL_NO_ERROR;
     const bool loaded = runWithTargets("View targets create test", [&](IRenderDevice& device, ViewTargets& targets) {
         const std::vector<ViewRequest> requests{requestOf(SCENE_TOKEN, 640, 360), requestOf(GAME_TOKEN, 320, 200)};
-        updateError = targets.update(requests);
+        updateError = targets.update(requests, AntiAliasing::Off);
         const ViewTarget* scene = targets.findTarget(SCENE_TOKEN);
         const ViewTarget* game = targets.findTarget(GAME_TOKEN);
         sceneFound = scene != nullptr && scene->hdrTarget.valid() && scene->displayTarget.valid();
@@ -150,11 +158,11 @@ TEST_CASE("view targets replace a resized view's target and keep an unchanged on
     const bool loaded = runWithTargets("View targets resize test", [&](IRenderDevice& device, ViewTargets& targets) {
         const std::vector<ViewRequest> before{requestOf(SCENE_TOKEN, 640, 360), requestOf(GAME_TOKEN, 320, 200)};
         const std::vector<ViewRequest> after{requestOf(SCENE_TOKEN, 800, 450), requestOf(GAME_TOKEN, 320, 200)};
-        beforeError = targets.update(before);
+        beforeError = targets.update(before, AntiAliasing::Off);
         const ViewTarget* gameBefore = targets.findTarget(GAME_TOKEN);
         const TechEngine::RenderTargetHandle gameTargetBefore = gameBefore != nullptr ? gameBefore->displayTarget : TechEngine::RenderTargetHandle{};
 
-        afterError = targets.update(after);
+        afterError = targets.update(after, AntiAliasing::Off);
         const ViewTarget* scene = targets.findTarget(SCENE_TOKEN);
         const ViewTarget* game = targets.findTarget(GAME_TOKEN);
         found = gameBefore != nullptr && scene != nullptr && game != nullptr;
@@ -194,15 +202,15 @@ TEST_CASE("view targets free a view that is no longer requested, and a zero-size
         const std::vector<ViewRequest> gameOnly{requestOf(GAME_TOKEN, 320, 200)};
         const std::vector<ViewRequest> zeroWidth{requestOf(SCENE_TOKEN, 0, 360), requestOf(GAME_TOKEN, 320, 200)};
         const std::vector<ViewRequest> zeroHeight{requestOf(SCENE_TOKEN, 640, 0), requestOf(GAME_TOKEN, 320, 200)};
-        const std::error_code bothError = targets.update(both);
-        const std::error_code gameOnlyError = targets.update(gameOnly);
+        const std::error_code bothError = targets.update(both, AntiAliasing::Off);
+        const std::error_code gameOnlyError = targets.update(gameOnly, AntiAliasing::Off);
         sceneGone = targets.findTarget(SCENE_TOKEN) == nullptr;
         gameKept = targets.findTarget(GAME_TOKEN) != nullptr;
         afterRemoval = device.getLiveObjectCount();
 
-        const std::error_code zeroWidthError = targets.update(zeroWidth);
+        const std::error_code zeroWidthError = targets.update(zeroWidth, AntiAliasing::Off);
         zeroWidthHasNone = targets.findTarget(SCENE_TOKEN) == nullptr;
-        const std::error_code zeroHeightError = targets.update(zeroHeight);
+        const std::error_code zeroHeightError = targets.update(zeroHeight, AntiAliasing::Off);
         updateError = bothError ? bothError : (gameOnlyError ? gameOnlyError : (zeroWidthError ? zeroWidthError : zeroHeightError));
         zeroHeightHasNone = targets.findTarget(SCENE_TOKEN) == nullptr;
         afterZero = device.getLiveObjectCount();
@@ -235,7 +243,7 @@ TEST_CASE("view targets name each target's display texture for ImGui by its toke
         targets.collectImGuiTextures(empty);
 
         const std::vector<ViewRequest> requests{requestOf(SCENE_TOKEN, 64, 64), requestOf(GAME_TOKEN, 32, 32)};
-        updateError = targets.update(requests);
+        updateError = targets.update(requests, AntiAliasing::Off);
         targets.collectImGuiTextures(textures);
         const ViewTarget* scene = targets.findTarget(SCENE_TOKEN);
         const ViewTarget* game = targets.findTarget(GAME_TOKEN);
@@ -281,18 +289,18 @@ TEST_CASE("view targets build every view they can when one fails, return the fai
         const std::vector<ViewRequest> gameResized{requestOf(SCENE_TOKEN, 64, 64), requestOf(GAME_TOKEN, 48, 48)};
         {
             const FailingFramebufferScope failing{1};
-            firstError = targets.update(both);
+            firstError = targets.update(both, AntiAliasing::Off);
         }
         sceneMissing = targets.findTarget(SCENE_TOKEN) == nullptr;
         gameBuilt = targets.findTarget(GAME_TOKEN) != nullptr;
         afterFailure = device.getLiveObjectCount();
 
-        retryError = targets.update(both);
+        retryError = targets.update(both, AntiAliasing::Off);
         sceneRetried = targets.findTarget(SCENE_TOKEN) != nullptr;
 
         {
             const FailingFramebufferScope failing{1};
-            resizeError = targets.update(gameResized);
+            resizeError = targets.update(gameResized, AntiAliasing::Off);
         }
         gameDropped = targets.findTarget(GAME_TOKEN) == nullptr;
         sceneKept = targets.findTarget(SCENE_TOKEN) != nullptr;
@@ -342,7 +350,7 @@ TEST_CASE("a view's target draws into a resident Rgba16F image with a depth, and
     int displayWidth = 0;
     unsigned int error = GL_NO_ERROR;
     const bool loaded = runWithTargets("View targets formats test", [&](IRenderDevice& device, ViewTargets& targets) {
-        updateError = targets.update(std::vector<ViewRequest>{requestOf(SCENE_TOKEN, 96, 48)});
+        updateError = targets.update(std::vector<ViewRequest>{requestOf(SCENE_TOKEN, 96, 48)}, AntiAliasing::Off);
         const ViewTarget* scene = targets.findTarget(SCENE_TOKEN);
         found = scene != nullptr;
         if (!found) {
@@ -383,7 +391,7 @@ TEST_CASE("the window's target has an image and a depth but no display texture, 
     std::size_t afterShutdown = 1;
     unsigned int error = GL_NO_ERROR;
     const bool loaded = runWithTargets("Window target test", [&](IRenderDevice& device, ViewTargets& targets) {
-        firstError = targets.resizeWindowTarget(TechEngine::RenderExtent{320, 240});
+        firstError = targets.updateWindowTarget(TechEngine::RenderExtent{320, 240}, AntiAliasing::Off);
         const ViewTarget* window = targets.getWindowTarget();
         built = window != nullptr && window->hdrTarget.valid() && window->depth.valid();
         if (!built) {
@@ -393,17 +401,17 @@ TEST_CASE("the window's target has an image and a depth but no display texture, 
         afterBuild = device.getLiveObjectCount();
         const TechEngine::RenderTargetHandle before = window->hdrTarget;
 
-        sameError = targets.resizeWindowTarget(TechEngine::RenderExtent{320, 240});
+        sameError = targets.updateWindowTarget(TechEngine::RenderExtent{320, 240}, AntiAliasing::Off);
         keptWhenUnchanged = targets.getWindowTarget() != nullptr && targets.getWindowTarget()->hdrTarget == before;
 
-        resizedError = targets.resizeWindowTarget(TechEngine::RenderExtent{640, 360});
+        resizedError = targets.updateWindowTarget(TechEngine::RenderExtent{640, 360}, AntiAliasing::Off);
         resizedWidth = targets.getWindowTarget() != nullptr ? targets.getWindowTarget()->extent.width : 0;
 
-        zeroError = targets.resizeWindowTarget(TechEngine::RenderExtent{0, 360});
+        zeroError = targets.updateWindowTarget(TechEngine::RenderExtent{0, 360}, AntiAliasing::Off);
         freedAtZero = targets.getWindowTarget() == nullptr;
         afterZero = device.getLiveObjectCount();
 
-        const std::error_code rebuildError = targets.resizeWindowTarget(TechEngine::RenderExtent{320, 240});
+        const std::error_code rebuildError = targets.updateWindowTarget(TechEngine::RenderExtent{320, 240}, AntiAliasing::Off);
         rebuilt = !rebuildError && targets.getWindowTarget() != nullptr;
         targets.shutdown();
         afterShutdown = device.getLiveObjectCount();
@@ -425,4 +433,180 @@ TEST_CASE("the window's target has an image and a depth but no display texture, 
     CHECK(rebuilt);
     CHECK(afterShutdown == 0);
     CHECK(error == GL_NO_ERROR);
+}
+
+TEST_CASE("the sample count is the smallest the device supports at or above the setting's, or its largest when none is", "[client][view]") {
+    constexpr std::array<int, 4> ALL_COUNTS{1, 2, 4, 8};
+    CHECK(ViewTargets::selectSamples(AntiAliasing::Off, ALL_COUNTS) == 1);
+    CHECK(ViewTargets::selectSamples(AntiAliasing::Msaa2x, ALL_COUNTS) == 2);
+    CHECK(ViewTargets::selectSamples(AntiAliasing::Msaa4x, ALL_COUNTS) == 4);
+    CHECK(ViewTargets::selectSamples(AntiAliasing::Msaa8x, ALL_COUNTS) == 8);
+
+    constexpr std::array<int, 2> LAVAPIPE_COUNTS{1, 4};
+    CHECK(ViewTargets::selectSamples(AntiAliasing::Off, LAVAPIPE_COUNTS) == 1);
+    CHECK(ViewTargets::selectSamples(AntiAliasing::Msaa2x, LAVAPIPE_COUNTS) == 4);
+    CHECK(ViewTargets::selectSamples(AntiAliasing::Msaa4x, LAVAPIPE_COUNTS) == 4);
+    CHECK(ViewTargets::selectSamples(AntiAliasing::Msaa8x, LAVAPIPE_COUNTS) == 4);
+
+    constexpr std::array<int, 2> FAR_APART_COUNTS{1, 8};
+    CHECK(ViewTargets::selectSamples(AntiAliasing::Msaa2x, FAR_APART_COUNTS) == 8);
+    CHECK(ViewTargets::selectSamples(AntiAliasing::Msaa4x, FAR_APART_COUNTS) == 8);
+
+    constexpr std::array<int, 1> SINGLE_COUNT{1};
+    CHECK(ViewTargets::selectSamples(AntiAliasing::Off, SINGLE_COUNT) == 1);
+    CHECK(ViewTargets::selectSamples(AntiAliasing::Msaa8x, SINGLE_COUNT) == 1);
+}
+
+TEST_CASE("every view's target and the window's are built at the setting's count, kept while it is unchanged and rebuilt when it changes", "[client][view]") {
+    struct Step {
+        AntiAliasing antiAliasing;
+        int samples;
+    };
+    constexpr std::array<Step, 5> STEPS{Step{AntiAliasing::Msaa4x, 4}, Step{AntiAliasing::Msaa8x, 8}, Step{AntiAliasing::Msaa2x, 2}, Step{AntiAliasing::Off, 1}, Step{AntiAliasing::Msaa4x, 4}};
+    constexpr TechEngine::RenderExtent WINDOW_EXTENT{320, 240};
+    const std::vector<ViewRequest> requests{requestOf(SCENE_TOKEN, 64, 32), requestOf(GAME_TOKEN, 32, 32)};
+    TechEngine::NullRenderDevice device;
+    ViewTargets targets;
+    targets.initialize(device);
+
+    TechEngine::RenderTargetHandle previousScene;
+    TechEngine::RenderTargetHandle previousWindow;
+    for (const Step& step: STEPS) {
+        CAPTURE(step.samples);
+        REQUIRE(targets.update(requests, step.antiAliasing) == std::error_code{});
+        REQUIRE(targets.updateWindowTarget(WINDOW_EXTENT, step.antiAliasing) == std::error_code{});
+        const ViewTarget* scene = targets.findTarget(SCENE_TOKEN);
+        const ViewTarget* game = targets.findTarget(GAME_TOKEN);
+        const ViewTarget* window = targets.getWindowTarget();
+        REQUIRE(scene != nullptr);
+        REQUIRE(game != nullptr);
+        REQUIRE(window != nullptr);
+        CHECK(scene->samples == step.samples);
+        CHECK(game->samples == step.samples);
+        CHECK(window->samples == step.samples);
+        CHECK(scene->extent.width == 64);
+        CHECK(window->extent.width == 320);
+        CHECK_FALSE(scene->hdrTarget == previousScene);
+        CHECK_FALSE(window->hdrTarget == previousWindow);
+        CHECK(device.getLiveObjectCount() == 2 * OBJECTS_PER_VIEW + OBJECTS_PER_WINDOW);
+        previousScene = scene->hdrTarget;
+        previousWindow = window->hdrTarget;
+
+        REQUIRE(targets.update(requests, step.antiAliasing) == std::error_code{});
+        REQUIRE(targets.updateWindowTarget(WINDOW_EXTENT, step.antiAliasing) == std::error_code{});
+        REQUIRE(targets.findTarget(SCENE_TOKEN) != nullptr);
+        REQUIRE(targets.getWindowTarget() != nullptr);
+        CHECK(targets.findTarget(SCENE_TOKEN)->hdrTarget == previousScene);
+        CHECK(targets.getWindowTarget()->hdrTarget == previousWindow);
+    }
+
+    targets.shutdown();
+    CHECK(device.getLiveObjectCount() == 0);
+    device.shutdown();
+}
+
+TEST_CASE("a multisampled view's image and depth cannot be read back, and its display texture can", "[client][view]") {
+    constexpr int SIZE = 16;
+    std::vector<std::byte> depthPixels(static_cast<std::size_t>(SIZE) * SIZE * 4);
+    std::vector<std::byte> hdrPixels(static_cast<std::size_t>(SIZE) * SIZE * 16);
+    std::vector<std::byte> displayPixels(static_cast<std::size_t>(SIZE) * SIZE * 4);
+    TechEngine::NullRenderDevice device;
+    ViewTargets targets;
+    targets.initialize(device);
+    REQUIRE(targets.update(std::vector<ViewRequest>{requestOf(SCENE_TOKEN, SIZE, SIZE)}, AntiAliasing::Msaa4x) == std::error_code{});
+    const ViewTarget* scene = targets.findTarget(SCENE_TOKEN);
+    REQUIRE(scene != nullptr);
+
+    std::size_t afterDisplay = 0;
+    std::size_t afterHdr = 0;
+    std::size_t afterDepth = 0;
+    {
+        const TechEngineTests::AssertHandlerGuard asserts;
+        device.readTexture(scene->displayColor, 0, 0, displayPixels);
+        afterDisplay = TechEngineTests::g_fired.size();
+        device.readTexture(scene->hdrColor, 0, 0, hdrPixels);
+        afterHdr = TechEngineTests::g_fired.size();
+        device.readTexture(scene->depth, 0, 0, depthPixels);
+        afterDepth = TechEngineTests::g_fired.size();
+    }
+    CHECK(afterDisplay == 0);
+    CHECK(afterHdr == 1);
+    CHECK(afterDepth == 2);
+
+    targets.shutdown();
+    device.shutdown();
+}
+
+static int samplesOf(const IRenderDevice& device, const TechEngine::TextureHandle texture) {
+    int samples = 0;
+    glGetTextureLevelParameteriv(static_cast<GLuint>(device.getNativeTexture(texture)), 0, GL_TEXTURE_SAMPLES, &samples);
+    return samples;
+}
+
+TEST_CASE("at MSAA 4x GL holds four samples in the view's image and depth and in the window's, and the display texture is not multisampled", "[client][render][view][window][gpu]") {
+    std::error_code viewError;
+    std::error_code windowError;
+    bool found = false;
+    int hdrSamples = 0;
+    int depthSamples = 0;
+    int displaySamples = -1;
+    int windowSamples = 0;
+    std::uint64_t hdrHandle = 0;
+    unsigned int error = GL_NO_ERROR;
+    const bool loaded = runWithTargets("View targets multisample test", [&](IRenderDevice& device, ViewTargets& targets) {
+        viewError = targets.update(std::vector<ViewRequest>{requestOf(SCENE_TOKEN, 96, 48)}, AntiAliasing::Msaa4x);
+        windowError = targets.updateWindowTarget(TechEngine::RenderExtent{320, 240}, AntiAliasing::Msaa4x);
+        const ViewTarget* scene = targets.findTarget(SCENE_TOKEN);
+        const ViewTarget* window = targets.getWindowTarget();
+        found = scene != nullptr && window != nullptr;
+        if (!found) {
+            return;
+        }
+        hdrSamples = samplesOf(device, scene->hdrColor);
+        depthSamples = samplesOf(device, scene->depth);
+        displaySamples = samplesOf(device, scene->displayColor);
+        windowSamples = samplesOf(device, window->hdrColor);
+        hdrHandle = device.getBindlessHandle(scene->hdrColor);
+        error = glGetError();
+    });
+
+    REQUIRE(loaded);
+    CHECK_FALSE(viewError);
+    CHECK_FALSE(windowError);
+    REQUIRE(found);
+    CHECK(hdrSamples == 4);
+    CHECK(depthSamples == 4);
+    CHECK(displaySamples == 0);
+    CHECK(windowSamples == 4);
+    CHECK(hdrHandle != 0);
+    CHECK(error == GL_NO_ERROR);
+}
+
+// CI's lavapipe has no 2x, so there this proves the warning; a GPU that has 2x proves only that nothing is logged.
+TEST_CASE("a setting the GPU has no count for is warned about once, however many frames and targets ask for it, and a supported one never is", "[client][render][view][window][gpu]") {
+    const TechEngineTests::LogCaptureGuard logs;
+    bool supportsTwo = false;
+    std::error_code updateError;
+    const bool loaded = runWithTargets("View targets warning test", [&](IRenderDevice& device, ViewTargets& targets) {
+        supportsTwo = device.supportsSampleCount(TechEngine::GpuTextureFormat::Rgba16F, 2) && device.supportsSampleCount(TechEngine::GpuTextureFormat::Depth32F, 2);
+        const std::vector<ViewRequest> requests{requestOf(SCENE_TOKEN, 64, 64), requestOf(GAME_TOKEN, 32, 32)};
+        for (const AntiAliasing antiAliasing: {AntiAliasing::Msaa4x, AntiAliasing::Msaa2x, AntiAliasing::Msaa2x, AntiAliasing::Off, AntiAliasing::Msaa2x}) {
+            const std::error_code viewError = targets.update(requests, antiAliasing);
+            const std::error_code windowError = targets.updateWindowTarget(TechEngine::RenderExtent{320, 240}, antiAliasing);
+            if (viewError || windowError) {
+                updateError = viewError ? viewError : windowError;
+            }
+        }
+    });
+
+    REQUIRE(loaded);
+    CHECK_FALSE(updateError);
+    std::size_t warnings = 0;
+    for (const TechEngine::StoredLogRecord& record: logs.getRecords()) {
+        if (record.level == TechEngine::Level::Warn) {
+            warnings++;
+        }
+    }
+    const std::size_t expected = supportsTwo ? 0 : 1;
+    CHECK(warnings == expected);
 }

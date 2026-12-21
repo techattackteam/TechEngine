@@ -26,6 +26,7 @@ namespace TechEngine {
         writer.write(skyPrefilterShader);
         writer.write(skyShShader);
         writer.write(static_cast<std::uint8_t>(tonemap));
+        writer.write(static_cast<std::uint8_t>(antiAliasing));
     }
 
     std::error_code RendererSettings::read(const std::span<const std::byte> bytes) {
@@ -50,6 +51,7 @@ namespace TechEngine {
         AssetRef<Shader> readSkyPrefilterShader;
         AssetRef<Shader> readSkyShShader;
         std::uint8_t readTonemap = 0;
+        std::uint8_t readAntiAliasing = 0;
         reader.read(readId);
         reader.read(readForwardShader);
         reader.read(readShapeShader);
@@ -61,12 +63,13 @@ namespace TechEngine {
         reader.read(readSkyPrefilterShader);
         reader.read(readSkyShShader);
         reader.read(readTonemap);
+        reader.read(readAntiAliasing);
 
         if (!reader.ok()) {
             return reader.error();
         }
 
-        if (readId == 0 || reader.remaining() != 0 || readTonemap >= TONEMAP_COUNT) {
+        if (readId == 0 || reader.remaining() != 0 || readTonemap >= TONEMAP_COUNT || readAntiAliasing >= ANTI_ALIASING_COUNT) {
             return ReadError::Malformed;
         }
 
@@ -81,6 +84,7 @@ namespace TechEngine {
         skyPrefilterShader = readSkyPrefilterShader;
         skyShShader = readSkyShShader;
         tonemap = static_cast<Tonemap>(readTonemap);
+        antiAliasing = static_cast<AntiAliasing>(readAntiAliasing);
         return {};
     }
 

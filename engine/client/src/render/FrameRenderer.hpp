@@ -3,6 +3,7 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/client/render/RenderView.hpp>
 #include <TechEngine/core/TimingMetrics.hpp>
+#include <TechEngine/core/renderer/AntiAliasing.hpp>
 #include <TechEngine/core/renderer/Tonemap.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 
@@ -78,6 +79,8 @@ namespace TechEngine {
         PassProgram m_gridPass;
 
         PassProgram m_finalPass;
+        // The final shader again, for a multisampled image.
+        PassProgram m_multisampleFinalPass;
 
         FrameStreamBuffer m_finalUniforms{{}, 0, "Final uniforms"};
 
@@ -91,6 +94,7 @@ namespace TechEngine {
         SkyLighting m_sky;
 
         Tonemap m_settingsTonemap = Tonemap::PbrNeutral;
+        AntiAliasing m_settingsAntiAliasing = AntiAliasing::Msaa4x;
         bool m_prepared = false;
 
         std::uint64_t m_shaderGeneration = 0;
@@ -116,6 +120,9 @@ namespace TechEngine {
 
         // Filled by prepare and the draws after it.
         const RenderStats& getStats() const;
+
+        // The renderer settings' value as of the last prepare.
+        AntiAliasing getAntiAliasing() const;
 
         TextureHandle getDfgTable() const;
 

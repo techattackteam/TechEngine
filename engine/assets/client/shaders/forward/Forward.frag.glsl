@@ -155,8 +155,14 @@ void main() {
     GpuMaterial material = materials[materialRecord];
     SurfaceInputs surface = evaluateSurface(material, uv0, worldNormal, worldTangent);
 
+    // In a multisampled view the cut-out pipelines turn this into coverage, so every write to outColor carries it.
+    float coverage = 1.0;
     #ifdef TE_ALPHA_CUTOUT
-    if (surface.opacity < material.alphaCutoff) {
+    if (multisampled != 0u) {
+        // Sharpened alpha to coverage (Golus 2017, "Anti-aliased Alpha Test: The Esoteric Alpha To Coverage"): the alpha
+        // goes from 0 to 1 across about one pixel, centred on the cutoff, so the edge covers only part of the samples.
+        coverage = (surface.opacity - material.alphaCutoff) / max(fwidth(surface.opacity), 0.0001) + 0.5;
+    } else if (surface.opacity < material.alphaCutoff) {
         discard;
     }
     #endif
@@ -164,7 +170,7 @@ void main() {
     vec3 data;
     if (getShownData(surface, data)) {
         // The final pass sRGB-encodes every mode, so data goes in decoded to come out as its own byte.
-        outColor = vec4(srgbToLinear(data), 1.0);
+        outColor = vec4(srgbToLinear(data), coverage);
         return;
     }
 
@@ -179,6 +185,6 @@ void main() {
     #ifdef TE_ALPHA_BLENDED
     outColor = vec4(color, surface.opacity);
     #else
-    outColor = vec4(color, 1.0);
+    outColor = vec4(color, coverage);
     #endif
 }
