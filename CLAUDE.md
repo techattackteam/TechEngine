@@ -139,12 +139,12 @@ Who writes the code depends on the card's tag. The full rule lives in
   take over the rest of the card.
 - **🤖 Auto cards: the unattended lane.** Light cards, refactors, sweeps, reports and paper
   screening, under the artifact gate's § *The 🤖 Auto gate*.
-- **🤖 Claude features: Claude owns them end to end.** Small features Miguel picks at
-  `/sprint-plan`. Claude cuts their cards, takes their own design decisions, writes the
-  engine logic, builds and tests on Linux, and opens PRs from the unattended lane. Every
-  decision it took is listed in the PR for Miguel to accept or reverse; ADR-level decisions
-  stay his. Rules: `docs/06 Sprints/Planning Workflow - Artifact Gate.md`
-  § *The 🤖 Claude gate*.
+- **🤖 Claude features: Claude implements them, to a design Miguel made.** Small features he
+  picks at `/sprint-plan`, once their design note decides what they build. Their cards are cut
+  in an attended session, never by the lane. Claude writes the engine logic, builds and tests
+  on Linux, and opens PRs from the unattended lane. It decides only the small, one-module
+  calls a card leaves open, and lists each one in the PR for Miguel to accept or reverse.
+  Rules: `docs/06 Sprints/Planning Workflow - Artifact Gate.md` § *The 🤖 Claude gate*.
 
 In an attended session Claude's job is:
 - **Technical lead**: architecture, trade-offs, design review, research, feature

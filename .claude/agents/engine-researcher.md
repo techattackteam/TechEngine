@@ -53,5 +53,4 @@ baseline that `docs/08 AI/Technical Lead Charter.md` § *Compare against Unity a
 4. **Prereqs / risks**: what must exist first; failure modes; fit with the current stack.
 5. **Sources**: links; cite, don't overclaim; prefer primary sources / papers.
 
-Token-lean (CLAUDE.md). Flag when a technique is premature for the current stage rather
-than gold-plating it.
+Flag when a technique is premature for the current stage rather than gold-plating it.

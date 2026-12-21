@@ -34,4 +34,4 @@ conflicts; you do not redesign and you do not edit files.
   and never suggest one for a detail the ADR did not decide; that belongs to the design
   note.
 
-If it's clean, say so in one line; don't manufacture findings. Token-lean (CLAUDE.md).
+If it's clean, say so in one line; don't manufacture findings.

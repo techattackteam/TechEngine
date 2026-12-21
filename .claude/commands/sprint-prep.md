@@ -105,8 +105,9 @@ If either gate fails, say which and stop. Do not fix it for me.
    - **The 🤖 Claude pass.** Propose candidates by § *The 🤖 Claude gate*: work I would
      rather not write (plumbing, file handling, glue), and contained features the roadmap or
      a design note already names. I pick. Tag the story `🤖 Claude`; its cards inherit it.
-     When a feature still needs design-note decisions, its first card is a 🤖 Claude Design
-     card that takes them and cuts the rest of the story.
+     A feature qualifies only once its design note decides what it builds. If that is still
+     open, settle it with me in step 3 or draft an attended Design card for it, and leave the
+     story unsized until then. The lane never runs a Design card.
    - **Keep every lane card off the files of my cards.** A lane card that collides stops at
      run time.
    - **Do not fit to capacity here.** `/sprint-plan` does that once the closing sprint's
