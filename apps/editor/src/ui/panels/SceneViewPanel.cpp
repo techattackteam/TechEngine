@@ -95,7 +95,7 @@ namespace TechEngine {
         request.cameraSource = ViewCameraSource::Pose;
         request.pose.world = m_camera->getWorld();
         request.pose.settings = m_camera->getSettings();
-        request.pose.settings.exposure = snapshot.hasMainCamera ? snapshot.mainCameraExposure : 0.0f;
+        request.pose.settings.exposure = snapshot.getSceneViewExposure();
         request.drawShapes = true;
         request.drawGrid = true;
         request.viewMode = m_options->viewMode;

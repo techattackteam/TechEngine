@@ -124,6 +124,8 @@ namespace TechEngine {
 
         bool hasUnsavedEdits() const;
 
+        float getSceneViewExposure() const;
+
         bool hasMixedNames() const;
 
         bool selectsOrderedByParent() const;

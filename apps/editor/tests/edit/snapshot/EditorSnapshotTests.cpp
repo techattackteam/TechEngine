@@ -953,3 +953,18 @@ TEST_CASE("a drop with nothing placeable places nothing", "[editor][edit][browse
 
     CHECK(out.empty());
 }
+
+TEST_CASE("the scene view's exposure is the main camera's EV100, and 0 when the scene has no main camera", "[editor][edit]") {
+    EditorSnapshot snapshot;
+    CHECK(snapshot.getSceneViewExposure() == 0.0f);
+
+    snapshot.hasMainCamera = true;
+    snapshot.mainCameraExposure = 14.5f;
+    CHECK(snapshot.getSceneViewExposure() == 14.5f);
+
+    snapshot.mainCameraExposure = -2.0f;
+    CHECK(snapshot.getSceneViewExposure() == -2.0f);
+
+    snapshot.hasMainCamera = false;
+    CHECK(snapshot.getSceneViewExposure() == 0.0f);
+}
