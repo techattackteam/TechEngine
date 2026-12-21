@@ -53,6 +53,11 @@ namespace TechEngine {
         std::uint64_t hdrImage = 0;
         std::uint32_t tonemap = 0;
         std::uint32_t appliesTonemap = 0;
+        // 2. block --- 16 bytes ---
+        std::uint32_t samples = 1;
+        std::uint32_t padding1 = 0;
+        std::uint32_t padding2 = 0;
+        std::uint32_t padding3 = 0;
     };
 
     struct SkyPassUniforms {
@@ -561,6 +566,7 @@ namespace TechEngine {
             uniforms.hdrImage = m_device->getBindlessHandle(view.target->hdrColor);
             uniforms.tonemap = static_cast<std::uint32_t>(view.overridesTonemap ? view.tonemap : m_settingsTonemap);
             uniforms.appliesTonemap = view.viewMode == ViewMode::Lit ? 1 : 0;
+            uniforms.samples = static_cast<std::uint32_t>(view.target->samples);
 
             const std::error_code writeError = m_finalUniforms.write(*m_device, std::as_bytes(std::span{&uniforms, 1}));
             if (writeError) {

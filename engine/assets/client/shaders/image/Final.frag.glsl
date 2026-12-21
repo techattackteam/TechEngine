@@ -12,6 +12,8 @@ layout (std140, binding = 1) uniform FinalUniforms {
     uvec2 hdrImage;
     uint tonemap;
     uint appliesTonemap;
+    // textureSamples on a bindless sampler crashes Mesa's shader compiler under zink, so the count comes in here.
+    uint samples;
 };
 
 out vec4 outColor;
@@ -35,12 +37,11 @@ void main() {
     // Tone mapping before the resolve (Pettineo 2012, "Experimenting with Reconstruction Filters for MSAA Resolve"): the
     // curve bounds each sample before the average, so one very bright sample cannot take over an edge pixel.
     sampler2DMS image = sampler2DMS(hdrImage);
-    int sampleCount = textureSamples(image);
     vec3 color = vec3(0.0);
-    for (int i = 0; i < sampleCount; i++) {
-        color += applyTonemap(texelFetch(image, texel, i).rgb);
+    for (uint i = 0u; i < samples; i++) {
+        color += applyTonemap(texelFetch(image, texel, int(i)).rgb);
     }
-    color /= float(sampleCount);
+    color /= float(samples);
     #else
     vec3 color = applyTonemap(texelFetch(sampler2D(hdrImage), texel, 0).rgb);
     #endif
