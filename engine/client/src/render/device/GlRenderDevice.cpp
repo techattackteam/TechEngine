@@ -8,6 +8,7 @@
 
 #include <glad/gl.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <string>
@@ -55,22 +56,41 @@ namespace TechEngine {
 #pragma endregion
 
 #pragma region Textures
+    bool GlRenderDevice::supportsSampleCount(const GpuTextureFormat format, const int samples) const {
+        if (samples == 1) {
+            return true;
+        }
+        const unsigned int glFormat = getGlTextureFormat(format);
+        if (glFormat == 0) {
+            return false;
+        }
+        int listed = 0;
+        glGetInternalformativ(GL_TEXTURE_2D_MULTISAMPLE, glFormat, GL_NUM_SAMPLE_COUNTS, 1, &listed);
+        std::vector<int> counts(static_cast<std::size_t>(listed));
+        glGetInternalformativ(GL_TEXTURE_2D_MULTISAMPLE, glFormat, GL_SAMPLES, listed, counts.data());
+        return std::ranges::find(counts, samples) != counts.end();
+    }
+
     std::error_code GlRenderDevice::createTexture(const TextureDescription& description, TextureHandle& out) {
-        const std::error_code descriptionError = m_objects.checkTexture(description);
+        const std::error_code descriptionError = m_objects.checkTexture(description, supportsSampleCount(description.format, description.samples));
         if (descriptionError) {
             return descriptionError;
         }
         unsigned int id = 0;
-        glCreateTextures(getGlTextureTarget(description.type), 1, &id);
-        glTextureStorage2D(id, description.mipLevels, getGlTextureFormat(description.format), description.width, description.height);
-        const bool nearest = description.filter == GpuTextureFilter::Nearest;
-        const bool mipmapped = description.mipLevels > 1;
-        const int minFilter = nearest ? (mipmapped ? GL_NEAREST_MIPMAP_NEAREST : GL_NEAREST) : (mipmapped ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
-        glTextureParameteri(id, GL_TEXTURE_WRAP_S, getGlTextureWrap(description.wrapU));
-        glTextureParameteri(id, GL_TEXTURE_WRAP_T, getGlTextureWrap(description.wrapV));
-        glTextureParameteri(id, GL_TEXTURE_MIN_FILTER, minFilter);
-        glTextureParameteri(id, GL_TEXTURE_MAG_FILTER, nearest ? GL_NEAREST : GL_LINEAR);
-        out = m_objects.addTexture(GpuTexture{id, {description.width, description.height}, description.format, description.type, description.mipLevels});
+        glCreateTextures(getGlTextureTarget(description.type, description.samples), 1, &id);
+        if (description.samples > 1) {
+            glTextureStorage2DMultisample(id, description.samples, getGlTextureFormat(description.format), description.width, description.height, GL_TRUE);
+        } else {
+            glTextureStorage2D(id, description.mipLevels, getGlTextureFormat(description.format), description.width, description.height);
+            const bool nearest = description.filter == GpuTextureFilter::Nearest;
+            const bool mipmapped = description.mipLevels > 1;
+            const int minFilter = nearest ? (mipmapped ? GL_NEAREST_MIPMAP_NEAREST : GL_NEAREST) : (mipmapped ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+            glTextureParameteri(id, GL_TEXTURE_WRAP_S, getGlTextureWrap(description.wrapU));
+            glTextureParameteri(id, GL_TEXTURE_WRAP_T, getGlTextureWrap(description.wrapV));
+            glTextureParameteri(id, GL_TEXTURE_MIN_FILTER, minFilter);
+            glTextureParameteri(id, GL_TEXTURE_MAG_FILTER, nearest ? GL_NEAREST : GL_LINEAR);
+        }
+        out = m_objects.addTexture(GpuTexture{id, {description.width, description.height}, description.format, description.type, description.mipLevels, description.samples});
         return {};
     }
 
@@ -99,7 +119,7 @@ namespace TechEngine {
     }
 
     void GlRenderDevice::generateMipmaps(const TextureHandle texture) {
-        const GpuTexture* gpuTexture = m_objects.findTexture(texture, "generateMipmaps");
+        const GpuTexture* gpuTexture = m_objects.findTextureToGenerateMipmaps(texture);
         if (gpuTexture == nullptr) {
             return;
         }
@@ -175,10 +195,10 @@ namespace TechEngine {
         return 0;
     }
 
-    unsigned int GlRenderDevice::getGlTextureTarget(const GpuTextureType type) const {
+    unsigned int GlRenderDevice::getGlTextureTarget(const GpuTextureType type, const int samples) const {
         switch (type) {
             case GpuTextureType::Texture2D:
-                return GL_TEXTURE_2D;
+                return samples > 1 ? GL_TEXTURE_2D_MULTISAMPLE : GL_TEXTURE_2D;
             case GpuTextureType::Cube:
                 return GL_TEXTURE_CUBE_MAP;
         }
@@ -300,7 +320,7 @@ namespace TechEngine {
             glVertexArrayAttribBinding(vertexArray, attribute.location, attribute.binding);
         }
 
-        out = m_objects.addPipeline(GpuPipeline{vertexArray, description.program, strides, description.topology, description.cull, description.frontFace, description.depth, description.blend, description.fill});
+        out = m_objects.addPipeline(GpuPipeline{vertexArray, description.program, strides, description.topology, description.cull, description.frontFace, description.depth, description.blend, description.fill, description.alphaToCoverage});
 
         return {};
     }
@@ -450,6 +470,12 @@ namespace TechEngine {
         } else {
             glDisable(GL_BLEND);
             glBlendFunc(GL_ONE, GL_ZERO);
+        }
+
+        if (gpuPipeline->alphaToCoverage) {
+            glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+        } else {
+            glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
         }
 
         glUseProgram(gpuProgram->id);

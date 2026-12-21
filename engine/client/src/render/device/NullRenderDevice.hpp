@@ -50,6 +50,8 @@ namespace TechEngine {
 #pragma endregion
 
 #pragma region Textures
+        bool supportsSampleCount(GpuTextureFormat format, int samples) const override;
+
         std::error_code createTexture(const TextureDescription& description, TextureHandle& out) override;
 
         void updateTexture(TextureHandle texture, std::uint32_t level, std::span<const std::byte> data) override;

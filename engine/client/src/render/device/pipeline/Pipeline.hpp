@@ -34,6 +34,7 @@ namespace TechEngine {
         DepthState depth;
         BlendMode blend = BlendMode::Opaque;
         FillMode fill = FillMode::Solid;
+        bool alphaToCoverage = false;
     };
 
     struct GpuPipeline {
@@ -46,5 +47,6 @@ namespace TechEngine {
         DepthState depth;
         BlendMode blend = BlendMode::Opaque;
         FillMode fill = FillMode::Solid;
+        bool alphaToCoverage = false;
     };
 }

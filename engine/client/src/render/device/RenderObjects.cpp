@@ -51,7 +51,7 @@ namespace TechEngine {
 #pragma endregion
 
 #pragma region Textures
-    std::error_code RenderObjects::checkTexture(const TextureDescription& description) const {
+    std::error_code RenderObjects::checkTexture(const TextureDescription& description, const bool samplesSupported) const {
         if (description.width <= 0 || description.height <= 0 || description.mipLevels < 1) {
             return ClientError::InvalidRenderDescription;
         }
@@ -63,6 +63,17 @@ namespace TechEngine {
         if (!isKnownFormat(description.format)) {
             return ClientError::InvalidRenderDescription;
         }
+
+        const bool allowedCount = description.samples == 1 || description.samples == 2 || description.samples == 4 || description.samples == 8;
+        if (!allowedCount || !samplesSupported) {
+            return ClientError::InvalidRenderDescription;
+        }
+
+        const bool singleSampleOnly = description.type == GpuTextureType::Cube || description.mipLevels > 1 || isAssetFormat(description.format);
+        if (description.samples > 1 && singleSampleOnly) {
+            return ClientError::InvalidRenderDescription;
+        }
+
         return {};
     }
 
@@ -94,7 +105,7 @@ namespace TechEngine {
             return nullptr;
         }
 
-        const bool assetFormat = gpuTexture->format == GpuTextureFormat::Bc7Srgb || gpuTexture->format == GpuTextureFormat::Bc7Unorm || gpuTexture->format == GpuTextureFormat::Bc5Unorm || gpuTexture->format == GpuTextureFormat::Rgb9E5;
+        const bool assetFormat = isAssetFormat(gpuTexture->format);
         TE_CHECK(assetFormat, "RenderDevice::updateTexture called with a non-asset texture format");
         if (!assetFormat) {
             return nullptr;
@@ -120,6 +131,19 @@ namespace TechEngine {
         return gpuTexture;
     }
 
+    const GpuTexture* RenderObjects::findTextureToGenerateMipmaps(const TextureHandle texture) const {
+        const GpuTexture* gpuTexture = findTexture(texture, "generateMipmaps");
+        if (gpuTexture == nullptr) {
+            return nullptr;
+        }
+        const bool hasSamples = gpuTexture->samples > 1;
+        TE_CHECK(!hasSamples, "RenderDevice::generateMipmaps called on a multisampled texture");
+        if (hasSamples) {
+            return nullptr;
+        }
+        return gpuTexture;
+    }
+
     GpuTexture* RenderObjects::findTextureToMakeResident(const TextureHandle texture) {
         GpuTexture* gpuTexture = findTexture(texture, "makeTextureResident");
         if (gpuTexture == nullptr) {
@@ -136,6 +160,12 @@ namespace TechEngine {
     const GpuTexture* RenderObjects::findTextureToRead(const TextureHandle texture, const std::uint32_t level, const std::uint32_t face, const std::size_t size) const {
         const GpuTexture* gpuTexture = findTexture(texture, "readTexture");
         if (gpuTexture == nullptr) {
+            return nullptr;
+        }
+
+        const bool hasSamples = gpuTexture->samples > 1;
+        TE_CHECK(!hasSamples, "RenderDevice::readTexture called on a multisampled texture");
+        if (hasSamples) {
             return nullptr;
         }
 
@@ -183,6 +213,10 @@ namespace TechEngine {
                 return true;
         }
         return false;
+    }
+
+    bool RenderObjects::isAssetFormat(const GpuTextureFormat format) const {
+        return format == GpuTextureFormat::Bc7Srgb || format == GpuTextureFormat::Bc7Unorm || format == GpuTextureFormat::Bc5Unorm || format == GpuTextureFormat::Rgb9E5;
     }
 #pragma endregion
 
@@ -284,6 +318,10 @@ namespace TechEngine {
         }
         const RenderExtent colorExtent = getLevelExtent(colorTexture->extent, description.colorLevel);
         if (depthTexture && (colorExtent.width != depthTexture->extent.width || colorExtent.height != depthTexture->extent.height)) {
+            return ClientError::InvalidRenderDescription;
+        }
+
+        if (depthTexture && depthTexture->samples != colorTexture->samples) {
             return ClientError::InvalidRenderDescription;
         }
 

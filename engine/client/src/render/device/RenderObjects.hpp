@@ -50,7 +50,7 @@ namespace TechEngine {
 #pragma endregion
 
 #pragma region Textures
-        std::error_code checkTexture(const TextureDescription& description) const;
+        std::error_code checkTexture(const TextureDescription& description, bool samplesSupported) const;
 
         TextureHandle addTexture(const GpuTexture& texture);
 
@@ -59,6 +59,8 @@ namespace TechEngine {
         const GpuTexture* findTexture(TextureHandle texture, std::string_view caller) const;
 
         const GpuTexture* findTextureToUpdate(TextureHandle texture, std::uint32_t level, std::size_t size) const;
+
+        const GpuTexture* findTextureToGenerateMipmaps(TextureHandle texture) const;
 
         GpuTexture* findTextureToMakeResident(TextureHandle texture);
 
@@ -138,5 +140,7 @@ namespace TechEngine {
 
     private:
         bool isKnownFormat(GpuTextureFormat format) const;
+
+        bool isAssetFormat(GpuTextureFormat format) const;
     };
 }

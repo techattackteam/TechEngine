@@ -57,6 +57,8 @@ namespace TechEngine {
 #pragma endregion
 
 #pragma region Textures
+        bool supportsSampleCount(GpuTextureFormat format, int samples) const override;
+
         std::error_code createTexture(const TextureDescription& description, TextureHandle& out) override;
 
         void updateTexture(TextureHandle texture, std::uint32_t level, std::span<const std::byte> data) override;
@@ -139,7 +141,7 @@ namespace TechEngine {
 
         unsigned int getGlTextureFormat(GpuTextureFormat format) const;
 
-        unsigned int getGlTextureTarget(GpuTextureType type) const;
+        unsigned int getGlTextureTarget(GpuTextureType type, int samples) const;
 
         int getGlTextureWrap(GpuTextureWrap wrap) const;
 

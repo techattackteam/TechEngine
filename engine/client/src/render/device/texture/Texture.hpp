@@ -23,6 +23,7 @@ namespace TechEngine {
         GpuTextureWrap wrapU = GpuTextureWrap::Repeat;
         GpuTextureWrap wrapV = GpuTextureWrap::Repeat;
         GpuTextureFilter filter = GpuTextureFilter::Linear;
+        int samples = 1;
     };
 
     // Rgba16F reads back as 32-bit floats, not halves, so a caller gets values it can use directly.
@@ -39,6 +40,7 @@ namespace TechEngine {
         GpuTextureFormat format = GpuTextureFormat::Rgba8;
         GpuTextureType type = GpuTextureType::Texture2D;
         int mipLevels = 1;
+        int samples = 1;
         std::uint64_t bindlessHandle = 0;
     };
 }
