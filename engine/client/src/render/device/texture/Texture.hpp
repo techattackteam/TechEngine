@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 namespace TechEngine {
     enum class GpuTextureFormat : std::uint8_t { Rgba8, Rgba16F, Depth32F, Bc7Srgb, Bc7Unorm, Bc5Unorm, Rgb9E5 };
@@ -24,6 +25,7 @@ namespace TechEngine {
         GpuTextureWrap wrapV = GpuTextureWrap::Repeat;
         GpuTextureFilter filter = GpuTextureFilter::Linear;
         int samples = 1;
+        std::string_view debugName{};
     };
 
     // Rgba16F reads back as 32-bit floats, not halves, so a caller gets values it can use directly.

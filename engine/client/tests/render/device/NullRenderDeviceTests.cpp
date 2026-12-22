@@ -453,6 +453,12 @@ TEST_CASE("The null device ignores debug names and GPU zones: a named, zoned pas
     REQUIRE(scene.error == std::error_code{});
     TechEngine::BufferHandle named;
     const std::error_code namedError = fixture.device.createBuffer({INDEX_BYTES.size(), TechEngine::BufferUsage::Static, INDEX_BYTES, "Named buffer"}, named);
+    TechEngine::TextureDescription textureDescription{TARGET_SIZE, TARGET_SIZE, 1, TechEngine::GpuTextureFormat::Rgba8};
+    TechEngine::TextureHandle unnamedTexture;
+    const std::error_code unnamedTextureError = fixture.device.createTexture(textureDescription, unnamedTexture);
+    textureDescription.debugName = "Named texture";
+    TechEngine::TextureHandle namedTexture;
+    const std::error_code namedTextureError = fixture.device.createTexture(textureDescription, namedTexture);
     TE_PROFILER_GPU_SITE(zone, "Null pass");
 
     const TechEngineTests::AssertHandlerGuard asserts;
@@ -463,6 +469,10 @@ TEST_CASE("The null device ignores debug names and GPU zones: a named, zoned pas
     fixture.device.endRenderPass();
 
     CHECK(namedError == std::error_code{});
+    CHECK(unnamedTextureError == std::error_code{});
+    CHECK(namedTextureError == std::error_code{});
+    CHECK(unnamedTexture.valid());
+    CHECK(namedTexture.valid());
     CHECK(TechEngineTests::g_fired.empty());
 }
 

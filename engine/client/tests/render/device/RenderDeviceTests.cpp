@@ -26,6 +26,7 @@
 #include <latch>
 #include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <type_traits>
@@ -343,13 +344,63 @@ TEST_CASE("A shader that fails to compile or link returns its own error and crea
     CHECK(error == GL_NO_ERROR);
 }
 
+static std::string labelOf(const unsigned int identifier, const unsigned int name) {
+    std::array<char, 64> text{};
+    int length = 0;
+    glGetObjectLabel(identifier, name, static_cast<int>(text.size()), &length, text.data());
+    return std::string(text.data(), static_cast<std::size_t>(length));
+}
+
 static std::string labelOfStorageBinding(const std::uint32_t binding) {
     int buffer = 0;
     glGetIntegeri_v(GL_SHADER_STORAGE_BUFFER_BINDING, binding, &buffer);
-    std::array<char, 64> text{};
-    int length = 0;
-    glGetObjectLabel(GL_BUFFER, static_cast<unsigned int>(buffer), static_cast<int>(text.size()), &length, text.data());
-    return std::string(text.data(), static_cast<std::size_t>(length));
+    return labelOf(GL_BUFFER, static_cast<unsigned int>(buffer));
+}
+
+TEST_CASE("A texture's debug name becomes its GL label at one sample, at four and on a cube, and an unnamed texture has none", "[client][render][window][gpu]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+    TechEngine::Window window;
+    REQUIRE(window.open(320, 240, "Device texture names test") == std::error_code{});
+
+    std::array<TechEngine::TextureDescription, 4> descriptions;
+    for (TechEngine::TextureDescription& description: descriptions) {
+        description.width = TARGET_SIZE;
+        description.height = TARGET_SIZE;
+        description.format = TechEngine::GpuTextureFormat::Rgba16F;
+    }
+    // A view into a longer string, so a label that reads past the view's end is caught.
+    descriptions[0].debugName = std::string_view{"Named texture and more"}.substr(0, 13);
+    descriptions[1].debugName = "Named multisampled";
+    descriptions[1].samples = 4;
+    descriptions[2].debugName = "Named cube";
+    descriptions[2].type = TechEngine::GpuTextureType::Cube;
+
+    std::array<std::error_code, 4> createErrors;
+    std::array<std::string, 4> labels;
+    unsigned int error = GL_NO_ERROR;
+    const bool loaded = runOnContext(window, [&] {
+        TechEngine::GlRenderDevice device;
+        for (std::size_t i = 0; i < descriptions.size(); i++) {
+            TechEngine::TextureHandle texture;
+            createErrors[i] = device.createTexture(descriptions[i], texture);
+            if (!createErrors[i]) {
+                labels[i] = labelOf(GL_TEXTURE, static_cast<unsigned int>(device.getNativeTexture(texture)));
+            }
+        }
+        device.shutdown();
+        error = glGetError();
+    });
+
+    REQUIRE(loaded);
+    for (const std::error_code& createError: createErrors) {
+        CHECK(createError == std::error_code{});
+    }
+    CHECK(labels[0] == "Named texture");
+    CHECK(labels[1] == "Named multisampled");
+    CHECK(labels[2] == "Named cube");
+    CHECK(labels[3].empty());
+    CHECK(error == GL_NO_ERROR);
 }
 
 TEST_CASE("A buffer's debug name becomes its GL label, and each pass opens one debug group that its end closes", "[client][render][window][gpu]") {

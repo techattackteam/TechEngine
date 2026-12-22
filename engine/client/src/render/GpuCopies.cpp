@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <format>
 #include <set>
 #include <utility>
 
@@ -223,7 +224,10 @@ namespace TechEngine {
 
     void GpuCopies::uploadTexture(const ResourceUploadRecord& record, GpuCopy& copy) {
         const Texture& texture = *static_cast<const Texture*>(record.payload);
-        const std::error_code createError = m_device->createTexture(describeTexture(texture), copy.texture);
+        const std::string debugName = std::format("Texture {0:#018x}", record.id.value());
+        TextureDescription description = describeTexture(texture);
+        description.debugName = debugName;
+        const std::error_code createError = m_device->createTexture(description, copy.texture);
         if (createError) {
             TE_LOGGER_ERROR("GpuCopies: texture {0:#018x} was not created: {1}", record.id.value(), createError.message());
             return;
