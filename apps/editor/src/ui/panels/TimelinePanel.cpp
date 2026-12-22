@@ -404,7 +404,7 @@ namespace TechEngine {
             jumpSceneCameraToKey(path, key);
         }
         const bool openMenu = ImGui::IsItemClicked(ImGuiMouseButton_Right);
-        ImGui::SetItemTooltip("%.2f s, %s", time, getInterpolationName(value.interpolation));
+        ImGui::SetItemTooltip("%.2f s, %s, easing: %s", time, getInterpolationName(value.interpolation), getEasingName(value.easing));
         ImGui::PopID();
         // Outside the pushed id, so the popup id matches the one drawKeyMenu begins.
         if (openMenu) {
@@ -533,5 +533,9 @@ namespace TechEngine {
     const char* TimelinePanel::getInterpolationName(const CameraPathInterpolation interpolation) {
         // The names are string literals, so data() ends in a null.
         return CAMERA_PATH_INTERPOLATION_NAMES[static_cast<std::size_t>(interpolation)].data();
+    }
+
+    const char* TimelinePanel::getEasingName(const CameraPathEasing easing) {
+        return CAMERA_PATH_EASING_NAMES[static_cast<std::size_t>(easing)].data();
     }
 }

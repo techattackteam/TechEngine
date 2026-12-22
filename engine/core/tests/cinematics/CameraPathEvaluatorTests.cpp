@@ -20,6 +20,7 @@
 
 using Catch::Approx;
 using TechEngine::CameraPath;
+using TechEngine::CameraPathEasing;
 using TechEngine::CameraPathEvaluator;
 using TechEngine::CameraPathInterpolation;
 using TechEngine::CameraPathKey;
@@ -207,6 +208,99 @@ TEST_CASE("a linear segment moves in a straight line at an even speed and blends
     CHECK(sampleAt(evaluator, 1.0f).verticalFieldOfView == Approx(60.0f));
     CHECK(sampleAt(evaluator, 1.0f).exposure == Approx(6.0f));
     CHECK(sampleAt(evaluator, 0.5f).verticalFieldOfView == Approx(50.0f));
+}
+
+static CameraPathEvaluator buildEasedPath(const CameraPathEasing easing, const CameraPathInterpolation interpolation) {
+    CameraPathScene fixture;
+    CameraPathKey first;
+    first.interpolation = interpolation;
+    first.easing = easing;
+    first.verticalFieldOfView = 40.0f;
+    first.exposure = 0.0f;
+    CameraPathKey second;
+    second.time = 2.0f;
+    second.verticalFieldOfView = 80.0f;
+    second.exposure = 10.0f;
+    fixture.addKey(first, Vec3(0.0f));
+    fixture.addKey(second, Vec3(10.0f, 0.0f, 0.0f), fromYawPitchRoll(80.0f, 0.0f, 0.0f));
+    return fixture.build();
+}
+
+TEST_CASE("each easing starts and ends on its keys, never moves back, and has its own midpoint and speeds", "[core][camera][path]") {
+    struct Expected {
+        CameraPathEasing easing;
+        float middle;
+        float startSlope;
+        float middleSlope;
+        float endSlope;
+    };
+    const std::vector<Expected> cases = {
+        {CameraPathEasing::Linear, 0.5f, 1.0f, 1.0f, 1.0f},
+        {CameraPathEasing::EaseIn, 0.25f, 0.0f, 1.0f, 2.0f},
+        {CameraPathEasing::EaseOut, 0.75f, 2.0f, 1.0f, 0.0f},
+        {CameraPathEasing::EaseInOut, 0.5f, 0.0f, 1.5f, 0.0f},
+    };
+    for (const CameraPathInterpolation interpolation: {CameraPathInterpolation::Linear, CameraPathInterpolation::Smooth}) {
+        for (const Expected& expected: cases) {
+            INFO("interpolation " << static_cast<int>(interpolation) << ", easing " << static_cast<int>(expected.easing));
+            const CameraPathEvaluator evaluator = buildEasedPath(expected.easing, interpolation);
+            const auto progressAt = [&](const float fraction) {
+                return sampleAt(evaluator, 2.0f * fraction).position.x / 10.0f;
+            };
+
+            CHECK(progressAt(0.0f) == Approx(0.0f).margin(1e-4));
+            CHECK(progressAt(0.5f) == Approx(expected.middle).margin(1e-4));
+            CHECK(progressAt(1.0f) == Approx(1.0f).margin(1e-4));
+
+            const float step = 0.01f;
+            CHECK((progressAt(step) - progressAt(0.0f)) / step == Approx(expected.startSlope).margin(0.05));
+            CHECK((progressAt(0.5f + step) - progressAt(0.5f - step)) / (2.0f * step) == Approx(expected.middleSlope).margin(0.01));
+            CHECK((progressAt(1.0f) - progressAt(1.0f - step)) / step == Approx(expected.endSlope).margin(0.05));
+
+            float previous = progressAt(0.0f);
+            for (int i = 1; i <= 50; i++) {
+                const float current = progressAt(static_cast<float>(i) / 50.0f);
+                CHECK(current > previous);
+                previous = current;
+            }
+        }
+    }
+}
+
+TEST_CASE("easing slows the rotation and the lens with the position", "[core][camera][path]") {
+    const CameraPathEvaluator evaluator = buildEasedPath(CameraPathEasing::EaseIn, CameraPathInterpolation::Linear);
+
+    const CameraPathSample middle = sampleAt(evaluator, 1.0f);
+    CHECK(near(middle.position, Vec3(2.5f, 0.0f, 0.0f)));
+    CHECK(near(getForward(middle.rotation), getForward(fromYawPitchRoll(20.0f, 0.0f, 0.0f))));
+    CHECK(middle.verticalFieldOfView == Approx(50.0f));
+    CHECK(middle.exposure == Approx(2.5f));
+}
+
+TEST_CASE("a key's easing shapes only the segment that starts at it, and a step key ignores it", "[core][camera][path]") {
+    CameraPathScene fixture;
+    CameraPathKey key;
+    key.interpolation = CameraPathInterpolation::Linear;
+    key.easing = CameraPathEasing::EaseIn;
+    fixture.addKey(key, Vec3(0.0f));
+    key.time = 1.0f;
+    key.easing = CameraPathEasing::Linear;
+    fixture.addKey(key, Vec3(10.0f, 0.0f, 0.0f));
+    key.time = 2.0f;
+    key.interpolation = CameraPathInterpolation::Step;
+    key.easing = CameraPathEasing::EaseInOut;
+    fixture.addKey(key, Vec3(20.0f, 0.0f, 0.0f));
+    key.time = 3.0f;
+    key.easing = CameraPathEasing::EaseOut;
+    fixture.addKey(key, Vec3(30.0f, 0.0f, 0.0f));
+    const CameraPathEvaluator evaluator = fixture.build();
+
+    CHECK(near(sampleAt(evaluator, 0.5f).position, Vec3(2.5f, 0.0f, 0.0f)));
+    CHECK(near(sampleAt(evaluator, 1.0f).position, Vec3(10.0f, 0.0f, 0.0f)));
+    CHECK(near(sampleAt(evaluator, 1.5f).position, Vec3(15.0f, 0.0f, 0.0f)));
+    CHECK(near(sampleAt(evaluator, 2.5f).position, Vec3(20.0f, 0.0f, 0.0f)));
+    CHECK(near(sampleAt(evaluator, 3.0f).position, Vec3(30.0f, 0.0f, 0.0f)));
+    CHECK(near(sampleAt(evaluator, 9.0f).position, Vec3(30.0f, 0.0f, 0.0f)));
 }
 
 TEST_CASE("a smooth path passes through every key at its time, curves between them and has no kink at a key", "[core][camera][path]") {

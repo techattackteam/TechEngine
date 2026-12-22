@@ -41,6 +41,7 @@ namespace TechEngine {
             key.entity = child;
             key.time = source.time > 0.0f ? source.time : 0.0f;
             key.interpolation = source.interpolation;
+            key.easing = source.easing;
             key.position = world.position;
             key.rotation = world.rotation;
             key.verticalFieldOfView = std::clamp(source.verticalFieldOfView, MIN_FIELD_OF_VIEW, MAX_FIELD_OF_VIEW);
@@ -93,8 +94,7 @@ namespace TechEngine {
         }
 
         const Key& to = m_keys[segment + 1];
-        // TODO(S14-T5): remap alpha by the segment's easing.
-        const float alpha = std::clamp((pathTime - from.time) / (to.time - from.time), 0.0f, 1.0f);
+        const float alpha = ease(from.easing, std::clamp((pathTime - from.time) / (to.time - from.time), 0.0f, 1.0f));
         out.position = evaluatePosition(segment, alpha);
         out.rotation = evaluateRotation(segment, alpha, out.position);
         out.verticalFieldOfView = evaluateScalar(segment, alpha, &Key::verticalFieldOfView);
@@ -260,6 +260,20 @@ namespace TechEngine {
             return aimed;
         }
         return m_keepHorizonLevel ? levelHorizon(key.rotation) : key.rotation;
+    }
+
+    float CameraPathEvaluator::ease(const CameraPathEasing easing, const float alpha) {
+        switch (easing) {
+            case CameraPathEasing::Linear:
+                return alpha;
+            case CameraPathEasing::EaseIn:
+                return alpha * alpha;
+            case CameraPathEasing::EaseOut:
+                return alpha * (2.0f - alpha);
+            case CameraPathEasing::EaseInOut:
+                return alpha * alpha * (3.0f - 2.0f * alpha);
+        }
+        return alpha;
     }
 
     Quat CameraPathEvaluator::levelHorizon(const Quat& rotation) {

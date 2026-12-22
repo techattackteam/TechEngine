@@ -27,6 +27,7 @@ namespace TechEngine {
             Entity entity;
             float time = 0.0f;
             CameraPathInterpolation interpolation = CameraPathInterpolation::Smooth;
+            CameraPathEasing easing = CameraPathEasing::Linear;
             Vec3 position = Vec3(0.0f);
             Quat rotation = Quat(1.0f, 0.0f, 0.0f, 0.0f);
             float verticalFieldOfView = 60.0f;
@@ -79,6 +80,8 @@ namespace TechEngine {
         float evaluateScalar(std::size_t segment, float alpha, float Key::* value) const;
 
         Quat evaluateRotation(std::size_t segment, float alpha, const Vec3& position) const;
+
+        static float ease(CameraPathEasing easing, float alpha);
 
         static Quat levelHorizon(const Quat& rotation);
 

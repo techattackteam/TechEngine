@@ -18,6 +18,7 @@ namespace TechEngine {
     struct CameraPathRow;
     struct CameraPathSample;
     enum class CameraPathInterpolation : std::uint8_t;
+    enum class CameraPathEasing : std::uint8_t;
 
     enum class TimelinePlayback : std::uint8_t { Stopped, Paused, Playing };
 
@@ -106,5 +107,7 @@ namespace TechEngine {
         CameraPathSample captureSceneCamera() const;
 
         static const char* getInterpolationName(CameraPathInterpolation interpolation);
+
+        static const char* getEasingName(CameraPathEasing easing);
     };
 }
