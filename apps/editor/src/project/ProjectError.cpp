@@ -66,6 +66,8 @@ namespace TechEngine {
                         return "shader source has no source beside it for each other stage";
                     case ProjectError::ImportCancelled:
                         return "the create was cancelled";
+                    case ProjectError::DeletesStartupScene:
+                        return "delete would remove the startup scene that project.toml names";
                 }
                 return "unknown project error";
             }

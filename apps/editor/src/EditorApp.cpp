@@ -51,7 +51,6 @@
 
 namespace TechEngine {
     static constexpr std::string_view EDITOR_TITLE = "TechEngine Editor";
-    static constexpr std::string_view MANIFEST_PATH = "project://project.toml";
     static constexpr std::string_view PROJECT_ASSETS_ROOT = "project://assets";
     static constexpr std::string_view ENGINE_ASSETS_ROOT = "engine://assets";
     static constexpr std::string_view ENGINE_CLIENT_ASSETS = "engine://assets/client";
@@ -99,7 +98,7 @@ namespace TechEngine {
         }
         m_mounts.mount("project", m_projectRoot);
         m_mounts.mount("engine", m_engineRoot);
-        const std::error_code loadError = m_project.load(m_files, MANIFEST_PATH);
+        const std::error_code loadError = m_project.load(m_files, PROJECT_MANIFEST_PATH);
         TE_CHECK(!loadError, "Failed to load project.toml under {0}: {1}", m_projectRoot.string(), loadError.message());
 
         const auto& root = m_project.root();
@@ -207,18 +206,18 @@ namespace TechEngine {
             }
         } else {
             if (named) {
-                TE_LOGGER_ERROR("{0} names the startup scene {1:#018x}, but no asset file holds it, so the editor starts a new one", MANIFEST_PATH, startupScene.value());
+                TE_LOGGER_ERROR("{0} names the startup scene {1:#018x}, but no asset file holds it, so the editor starts a new one", PROJECT_MANIFEST_PATH, startupScene.value());
             }
             createStartupScene(scene);
         }
 
         const ResourceId rendererSettings = m_project.getSystemSettings(RENDERER_SETTINGS_SYSTEM);
         if (!rendererSettings.valid()) {
-            TE_LOGGER_ERROR("{0} names no renderer settings", MANIFEST_PATH);
+            TE_LOGGER_ERROR("{0} names no renderer settings", PROJECT_MANIFEST_PATH);
         } else {
             const std::error_code settingsError = loadRendererSettings(rendererSettings);
             if (settingsError) {
-                TE_LOGGER_ERROR("The renderer settings {0:#018x} that {1} names do not load: {2}", rendererSettings.value(), MANIFEST_PATH, settingsError.message());
+                TE_LOGGER_ERROR("The renderer settings {0:#018x} that {1} names do not load: {2}", rendererSettings.value(), PROJECT_MANIFEST_PATH, settingsError.message());
             }
         }
 
@@ -244,6 +243,7 @@ namespace TechEngine {
         snapshot.listing = m_assets.getListing();
         m_assets.collectSideFolders(snapshot.sideFolders);
         snapshot.listingRevision = m_assets.getListingRevision();
+        snapshot.startupScene = m_project.getExportStartupScene(Role::Client);
         const RendererSettings* rendererSettings = m_resources.resolve(m_rendererSettingsHandle);
         snapshot.hasRendererSettings = rendererSettings != nullptr;
         if (rendererSettings != nullptr) {
@@ -583,7 +583,7 @@ namespace TechEngine {
         const auto existing = std::ranges::find(records, STARTUP_SCENE_PATH, &AssetRecord::path);
         ResourceId id;
         if (existing != records.end()) {
-            TE_LOGGER_WARN("{0} names no startup scene, so the existing {1} becomes it", MANIFEST_PATH, STARTUP_SCENE_PATH);
+            TE_LOGGER_WARN("{0} names no startup scene, so the existing {1} becomes it", PROJECT_MANIFEST_PATH, STARTUP_SCENE_PATH);
             id = existing->id;
         } else {
             const std::error_code pathError = checkNewAssetPath(STARTUP_SCENE_PATH);
@@ -602,8 +602,8 @@ namespace TechEngine {
         }
 
         m_project.setExportStartupScene(Role::Client, id);
-        const std::error_code saveError = m_project.save(m_files, MANIFEST_PATH);
-        TE_CHECK(!saveError, "Failed to save {0}: {1}", MANIFEST_PATH, saveError.message());
+        const std::error_code saveError = m_project.save(m_files, PROJECT_MANIFEST_PATH);
+        TE_CHECK(!saveError, "Failed to save {0}: {1}", PROJECT_MANIFEST_PATH, saveError.message());
     }
 
     ResourceId EditorApp::createAsset(const std::string_view path, const StringId typeTag, const Side side, const std::function<void(ResourceId, std::vector<std::byte>&)>& write) {

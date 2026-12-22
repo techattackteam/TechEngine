@@ -1,6 +1,7 @@
 #pragma once
 
 #include <TechEngine/base/math/Math.hpp>
+#include <TechEngine/core/SimulationContext.hpp>
 #include <TechEngine/core/components/MeshRenderer.hpp>
 #include <TechEngine/core/jobs/JobSystem.hpp>
 #include <TechEngine/core/material/Material.hpp>
@@ -52,6 +53,7 @@ namespace TechEngineTests {
     inline constexpr TechEngine::ResourceId DELETE_CRATE_MATERIAL_ID{0xDE1E000000000042};
     inline constexpr TechEngine::ResourceId DELETE_ENGINE_MESH_ID{0xDE1E000000000050};
     inline constexpr TechEngine::ResourceId DELETE_SETTINGS_ID{0xDE1E000000000060};
+    inline constexpr TechEngine::ResourceId DELETE_STARTUP_SCENE_ID{0xDE1E000000000070};
 
     inline constexpr std::string_view DELETE_ASSETS_ROOT = "project://assets";
     inline constexpr std::string_view DELETE_ENGINE_ASSETS_ROOT = "engine://assets";
@@ -71,6 +73,8 @@ namespace TechEngineTests {
     inline constexpr std::string_view DELETE_ENGINE_MESH = "assets/client/Engine.temesh";
     inline constexpr std::string_view DELETE_SETTINGS_FOLDER = "assets/client/Settings";
     inline constexpr std::string_view DELETE_SETTINGS = "assets/client/Settings/Renderer.terenderer";
+    inline constexpr std::string_view DELETE_LEVELS_FOLDER = "assets/common/Levels";
+    inline constexpr std::string_view DELETE_STARTUP_SCENE = "assets/common/Levels/Startup.tescene";
     inline constexpr std::string_view DELETE_SETTINGS_MANIFEST = "name = \"Delete\"\n\n[settings]\nrenderer = \"0xde1e000000000060\"\n";
 
     inline std::string projectPath(const std::string_view relative) {
@@ -208,6 +212,16 @@ namespace TechEngineTests {
             writeRendererSettings();
             m_scratch.writeFile("project.toml", DELETE_SETTINGS_MANIFEST);
             REQUIRE(manifest.load(files, "project://project.toml") == std::error_code{});
+        }
+
+        void writeStartupScene() {
+            writeScene(DELETE_STARTUP_SCENE, DELETE_STARTUP_SCENE_ID, TechEngine::Scene(m_registry));
+            REQUIRE(index.build(files, DELETE_ASSETS_ROOT, DELETE_ENGINE_ASSETS_ROOT) == std::error_code{});
+        }
+
+        void nameStartupScene() {
+            writeStartupScene();
+            manifest.setExportStartupScene(TechEngine::Role::Client, DELETE_STARTUP_SCENE_ID);
         }
 
     private:

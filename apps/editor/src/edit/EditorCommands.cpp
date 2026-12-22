@@ -16,6 +16,7 @@
 #include <edit/assets/ReloadShadersCommand.hpp>
 #include <edit/project/OpenSceneCommand.hpp>
 #include <edit/project/SaveSceneCommand.hpp>
+#include <edit/project/SetStartupSceneCommand.hpp>
 #include <edit/scene/CameraPathCommands.hpp>
 #include <edit/scene/GizmoEditCommand.hpp>
 #include <edit/scene/HierarchyCommands.hpp>
@@ -26,7 +27,7 @@
 #include <utility>
 
 namespace TechEngine {
-    EditorCommands::EditorCommands(App& app, EditSession& session, ComponentRegistry& registry, FileAccess& files, ResourceCache& resources, ResourceHandle<SceneBytes>& sceneHandle, AssetIndex& assets, const Project& project, BackgroundTasks& tasks)
+    EditorCommands::EditorCommands(App& app, EditSession& session, ComponentRegistry& registry, FileAccess& files, ResourceCache& resources, ResourceHandle<SceneBytes>& sceneHandle, AssetIndex& assets, Project& project, BackgroundTasks& tasks)
         : m_app(&app), m_session(&session), m_registry(&registry), m_files(&files), m_resources(&resources), m_sceneHandle(&sceneHandle), m_assets(&assets), m_project(&project), m_tasks(&tasks) {
     }
 
@@ -153,6 +154,10 @@ namespace TechEngine {
     std::error_code EditorCommands::saveAndOpen(const ResourceId id) {
         std::unique_ptr<OpenSceneCommand> open = std::make_unique<OpenSceneCommand>(*m_session, *m_resources, *m_sceneHandle, *m_assets, id);
         return submit(std::make_unique<SaveSceneCommand>(*m_session, *m_files, *m_app, std::move(open)));
+    }
+
+    std::error_code EditorCommands::setStartupScene(const ResourceId id) {
+        return submit(std::make_unique<SetStartupSceneCommand>(*m_project, *m_files, *m_assets, id));
     }
 
     std::error_code EditorCommands::submit(std::unique_ptr<Command> command) {

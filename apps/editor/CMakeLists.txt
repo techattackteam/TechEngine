@@ -35,6 +35,7 @@ techengine_app(editor
           src/edit/project/ExportCommand.cpp
           src/edit/project/OpenSceneCommand.cpp
           src/edit/project/SaveSceneCommand.cpp
+          src/edit/project/SetStartupSceneCommand.cpp
           src/edit/scene/CameraPathCommands.cpp
           src/edit/scene/GizmoEditCommand.cpp
           src/edit/scene/HierarchyCommands.cpp
@@ -63,11 +64,13 @@ techengine_app(editor
           src/ui/panels/HierarchyPanel.cpp
           src/ui/panels/InspectorPanel.cpp
           src/ui/panels/Panel.cpp
+          src/ui/panels/ProjectSettingsPanel.cpp
           src/ui/panels/RendererPanel.cpp
           src/ui/panels/SceneViewPanel.cpp
           src/ui/panels/TimelinePanel.cpp
           src/ui/panels/ViewPanel.cpp
           src/ui/widgets/AssetDragDrop.cpp
+          src/ui/widgets/AssetPicker.cpp
           src/ui/widgets/DragControls.cpp
           src/ui/widgets/EntityDragDrop.cpp
           src/ui/widgets/PropertyTable.cpp
@@ -105,6 +108,7 @@ techengine_app(editor
           src/edit/fields/FieldValue.hpp
           src/edit/project/ExportCommand.hpp
           src/edit/project/SaveSceneCommand.hpp
+          src/edit/project/SetStartupSceneCommand.hpp
           src/edit/scene/CameraPathCommands.hpp
           src/edit/scene/GizmoEditCommand.hpp
           src/edit/scene/HierarchyCommands.hpp
@@ -137,10 +141,12 @@ techengine_app(editor
           src/ui/panels/HierarchyPanel.hpp
           src/ui/panels/InspectorPanel.hpp
           src/ui/panels/Panel.hpp
+          src/ui/panels/ProjectSettingsPanel.hpp
           src/ui/panels/RendererPanel.hpp
           src/ui/panels/SceneViewPanel.hpp
           src/ui/panels/ViewPanel.hpp
           src/ui/widgets/AssetDragDrop.hpp
+          src/ui/widgets/AssetPicker.hpp
           src/ui/widgets/DragControls.hpp
           src/ui/widgets/PropertyTable.hpp
           src/ui/widgets/TaskProgress.hpp
@@ -178,6 +184,7 @@ techengine_app(editor
           tests/edit/fields/FieldValueTests.cpp
           tests/edit/project/OpenSceneCommandTests.cpp
           tests/edit/project/SaveSceneCommandTests.cpp
+          tests/edit/project/SetStartupSceneCommandTests.cpp
           tests/edit/scene/CameraPathCommandsTests.cpp
           tests/edit/scene/GizmoEditCommandTests.cpp
           tests/edit/scene/HierarchyCommandsTests.cpp
@@ -194,6 +201,7 @@ techengine_app(editor
           tests/project/ProjectTests.cpp
           tests/ui/AssetBrowserPanelTests.cpp
           tests/ui/HierarchyPanelTests.cpp
+          tests/ui/ProjectSettingsPanelTests.cpp
           tests/ui/RendererPanelTests.cpp
           tests/ui/SceneViewPanelTests.cpp
           tests/ui/ShortcutListTests.cpp

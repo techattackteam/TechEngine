@@ -30,6 +30,7 @@
 #include <assets/index/AssetIndex.hpp>
 #include <assets/index/AssetTestFiles.hpp>
 #include <edit/project/ExportCommand.hpp>
+#include <edit/project/SetStartupSceneCommand.hpp>
 #include <edit/session/EditSession.hpp>
 #include <project/Project.hpp>
 
@@ -192,6 +193,12 @@ namespace {
                                                   m_finishedCount++;
                                                   m_exported = exported;
                                               }};
+            command.apply(unused);
+        }
+
+        void applySetStartupSceneCommand(const ResourceId id) {
+            TechEngine::Scene unused(m_registry);
+            TechEngine::SetStartupSceneCommand command{m_project, m_files, m_index, id};
             command.apply(unused);
         }
 
@@ -715,6 +722,22 @@ TEST_CASE("the export command exports the saved files with or without unsaved ed
     CHECK(std::filesystem::exists(scratch.outFolder() / "Export" / "runtime"));
     CHECK(scratch.finishedCount() == 1);
     CHECK(scratch.exported());
+}
+
+TEST_CASE("an export after the startup scene is set boots the new scene", "[editor][project][export][startup][os]") {
+    ExportScratch scratch{"projectExportSetStartupScene"};
+    scratch.open(manifestNaming(EXPORT_SCENE_ID));
+    REQUIRE(scratch.runExport() == std::error_code{});
+    REQUIRE(scratch.readBootRecord().startupScene == EXPORT_SCENE_ID);
+
+    scratch.applySetStartupSceneCommand(EXPORT_CLIENT_ID);
+    REQUIRE(scratch.runExport() == std::error_code{});
+
+    const BootRecord record = scratch.readBootRecord();
+    CHECK(record.startupScene == EXPORT_CLIENT_ID);
+    PackSource source{scratch.outputFiles()};
+    REQUIRE(source.open(record, Role::Client, "out://") == std::error_code{});
+    CHECK(source.find(EXPORT_CLIENT_ID) == AssetAvailability::Present);
 }
 
 TEST_CASE("a failed export command writes nothing", "[editor][project][export][os]") {

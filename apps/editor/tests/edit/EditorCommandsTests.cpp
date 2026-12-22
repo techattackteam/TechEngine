@@ -359,6 +359,7 @@ TEST_CASE("every sender method returns the queue's refusal to its caller", "[edi
         commands.saveAndClose(),
         commands.openScene(TechEngine::ResourceId{0x5C}),
         commands.saveAndOpen(TechEngine::ResourceId{0x5C}),
+        commands.setStartupScene(TechEngine::ResourceId{0x5C}),
     };
 
     CHECK(std::ranges::all_of(results, [](const std::error_code& result) {

@@ -1,3 +1,4 @@
+#include <TechEngine/core/SimulationContext.hpp>
 #include <TechEngine/core/components/MeshRenderer.hpp>
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
@@ -294,4 +295,60 @@ TEST_CASE("findRefusal refuses the settings asset project.toml names and a folde
         CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.tasks, lookalike) == std::error_code{});
         CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.tasks, settingsAndOpenScene) == std::error_code{ProjectError::DeletesOpenScene});
     }
+}
+
+TEST_CASE("the startup scene is refused, and nothing is deleted", "[editor][edit][delete][startup][os]") {
+    DeleteTestProject project{"deleteRefusesStartupScene"};
+    project.nameStartupScene();
+    const std::uint64_t revision = project.index.getListingRevision();
+    const TechEngineTests::LogCaptureGuard logs;
+
+    SECTION("the file itself, beside a file that could be deleted") {
+        deletePaths(project, {TechEngineTests::DELETE_STARTUP_SCENE, TechEngineTests::DELETE_KEPT_MESH});
+
+        CHECK(project.exists(TechEngineTests::DELETE_KEPT_MESH));
+        CHECK(project.isIndexed(TechEngineTests::DELETE_KEPT_MESH_ID));
+    }
+
+    SECTION("a folder that holds it") {
+        deletePaths(project, {TechEngineTests::DELETE_LEVELS_FOLDER});
+    }
+
+    CHECK(project.exists(TechEngineTests::DELETE_STARTUP_SCENE));
+    CHECK(project.isIndexed(TechEngineTests::DELETE_STARTUP_SCENE_ID));
+    CHECK(project.index.getListingRevision() == revision);
+    CHECK_FALSE(project.session.hasUnsavedEdits());
+    CHECK(warned(logs));
+}
+
+TEST_CASE("a scene that is neither open nor the startup scene is still deleted", "[editor][edit][delete][startup][os]") {
+    DeleteTestProject project{"deleteOtherScene"};
+    project.nameStartupScene();
+
+    deletePaths(project, {TechEngineTests::DELETE_OTHER_SCENE});
+
+    CHECK_FALSE(project.exists(TechEngineTests::DELETE_OTHER_SCENE));
+    CHECK_FALSE(project.isIndexed(TechEngineTests::DELETE_OTHER_SCENE_ID));
+    CHECK(project.exists(TechEngineTests::DELETE_STARTUP_SCENE));
+    CHECK(project.exists(TechEngineTests::DELETE_OPEN_SCENE));
+}
+
+TEST_CASE("findRefusal refuses the startup scene and a folder that holds it only while the project names it", "[editor][edit][delete][startup][os]") {
+    DeleteTestProject project{"deleteFindRefusalStartupScene"};
+    const std::vector<std::string> startup = {projectPath(TechEngineTests::DELETE_STARTUP_SCENE)};
+    const std::vector<std::string> levels = {projectPath(TechEngineTests::DELETE_LEVELS_FOLDER)};
+    const std::vector<std::string> lookalike = {projectPath("assets/common/Levels/Startup.tescene-old")};
+    const std::vector<std::string> startupAndOpenScene = {projectPath(TechEngineTests::DELETE_STARTUP_SCENE), projectPath(TechEngineTests::DELETE_OPEN_SCENE)};
+
+    project.writeStartupScene();
+    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.tasks, startup) == std::error_code{});
+
+    project.nameStartupScene();
+    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.tasks, startup) == std::error_code{ProjectError::DeletesStartupScene});
+    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.tasks, levels) == std::error_code{ProjectError::DeletesStartupScene});
+    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.tasks, lookalike) == std::error_code{});
+    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.tasks, startupAndOpenScene) == std::error_code{ProjectError::DeletesOpenScene});
+
+    project.manifest.setExportStartupScene(TechEngine::Role::Client, TechEngineTests::DELETE_OTHER_SCENE_ID);
+    CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.tasks, startup) == std::error_code{});
 }
