@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 namespace TechEngine {
     class EditorCommands;
@@ -18,6 +19,8 @@ namespace TechEngine {
     struct CameraPathRow;
     struct CameraPathSample;
     enum class CameraPathInterpolation : std::uint8_t;
+
+    enum class SegmentRamp : std::uint8_t { SpeedUp, SlowDown };
 
     enum class TimelinePlayback : std::uint8_t { Stopped, Paused, Playing };
 
@@ -45,6 +48,12 @@ namespace TechEngine {
         // on its way.
         bool m_dragSent = false;
         Entity m_menuKey;
+
+        // The same drag, for a ramp handle: only m_draggedAmount moves until the release.
+        Entity m_draggedRampKey;
+        SegmentRamp m_draggedRamp = SegmentRamp::SpeedUp;
+        float m_draggedAmount = 0.0f;
+        bool m_rampSent = false;
 
         CameraPathTiming m_distributeTiming = CameraPathTiming::TotalDuration;
         float m_distributeValue = 0.0f;
@@ -83,6 +92,16 @@ namespace TechEngine {
 
         void drawSegments(ImDrawList& drawList, const CameraPathRow& path, const ImVec2& origin) const;
 
+        // A bar per segment whose shape is the camera's speed, with a handle at the inner end of each ramp.
+        void drawSpeedRow(const CameraPathRow& path, const ImVec2& origin, float width);
+
+        void drawRampHandle(const CameraPathRow& path, std::size_t segment, SegmentRamp ramp, const ImVec2& centre, float segmentWidth);
+
+        // The ramps of the segment as drawn, which while its handle is held are not the key's yet.
+        void getShownRamps(const CameraPathRow& path, std::size_t segment, float& speedUp, float& slowDown) const;
+
+        bool findSegmentAt(const CameraPathRow& path, float time, std::size_t& out) const;
+
         // A marker outside the track is not submitted, except the one held, which stays at the track's nearer edge.
         void drawKeyMarker(const EditorSnapshot& snapshot, const CameraPathRow& path, std::size_t key, const ImVec2& origin, float width);
 
@@ -106,5 +125,7 @@ namespace TechEngine {
         CameraPathSample captureSceneCamera() const;
 
         static const char* getInterpolationName(CameraPathInterpolation interpolation);
+
+        static std::string describeRamps(float speedUp, float slowDown);
     };
 }

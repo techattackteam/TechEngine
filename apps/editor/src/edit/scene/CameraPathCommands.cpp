@@ -101,6 +101,41 @@ namespace TechEngine {
         }
     }
 
+    SetCameraPathRampsCommand::SetCameraPathRampsCommand(EditSession& session, const Entity key, const float speedUp, const float slowDown) : m_session(&session), m_key(key), m_speedUp(speedUp), m_slowDown(slowDown) {
+    }
+
+    void SetCameraPathRampsCommand::apply(Scene& scene) {
+        if (!scene.isRegistered(componentTypeId<CameraPathKey>())) {
+            TE_LOGGER_WARN("SetCameraPathRampsCommand applied with CameraPathKey unregistered");
+            return;
+        }
+        if (!scene.contains(m_key) || !scene.hasComponent<CameraPathKey>(m_key)) {
+            TE_LOGGER_WARN("SetCameraPathRampsCommand applied to entity {0}, which is not a live camera path key", m_key);
+            return;
+        }
+        const bool inRange = m_speedUp >= 0.0f && m_speedUp <= 1.0f && m_slowDown >= 0.0f && m_slowDown <= 1.0f;
+        if (!inRange) {
+            TE_LOGGER_WARN("SetCameraPathRampsCommand needs both ramps between 0 and 1, not {0} and {1}", m_speedUp, m_slowDown);
+            return;
+        }
+
+        CameraPathKey& key = scene.getComponent<CameraPathKey>(m_key);
+        const ComponentTypeId keyType = componentTypeId<CameraPathKey>();
+        const float oldSpeedUp = key.speedUp;
+        const float oldSlowDown = key.slowDown;
+        if (oldSpeedUp != m_speedUp) {
+            key.speedUp = m_speedUp;
+            m_session->record(FieldEditRecord{m_key, keyType, CAMERA_PATH_KEY_SPEED_UP_FIELD, FieldValue{oldSpeedUp}});
+        }
+        if (oldSlowDown != m_slowDown) {
+            key.slowDown = m_slowDown;
+            m_session->record(FieldEditRecord{m_key, keyType, CAMERA_PATH_KEY_SLOW_DOWN_FIELD, FieldValue{oldSlowDown}});
+        }
+        if (oldSpeedUp != m_speedUp || oldSlowDown != m_slowDown) {
+            m_session->recordSceneChange();
+        }
+    }
+
     DistributeCameraPathTimesCommand::DistributeCameraPathTimesCommand(EditSession& session, const Entity path, const CameraPathTiming timing, const float value) : m_session(&session), m_path(path), m_timing(timing), m_value(value) {
     }
 

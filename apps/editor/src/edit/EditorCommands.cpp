@@ -122,6 +122,10 @@ namespace TechEngine {
         return submit(std::make_unique<UpdateCameraPathKeyCommand>(*m_session, key, pose));
     }
 
+    std::error_code EditorCommands::setCameraPathRamps(const Entity key, const float speedUp, const float slowDown) {
+        return submit(std::make_unique<SetCameraPathRampsCommand>(*m_session, key, speedUp, slowDown));
+    }
+
     std::error_code EditorCommands::distributeCameraPathTimes(const Entity path, const CameraPathTiming timing, const float value) {
         return submit(std::make_unique<DistributeCameraPathTimesCommand>(*m_session, path, timing, value));
     }

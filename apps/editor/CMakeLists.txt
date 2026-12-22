@@ -197,6 +197,7 @@ techengine_app(editor
           tests/ui/RendererPanelTests.cpp
           tests/ui/SceneViewPanelTests.cpp
           tests/ui/ShortcutListTests.cpp
+          tests/ui/TimelinePanelTests.cpp
           tests/ui/ViewTextureSwapTests.cpp)
 
 # On the object library, so the editor's tests can export the dev project too.

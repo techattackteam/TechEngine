@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <vector>
 
 using Catch::Approx;
@@ -207,6 +208,127 @@ TEST_CASE("a linear segment moves in a straight line at an even speed and blends
     CHECK(sampleAt(evaluator, 1.0f).verticalFieldOfView == Approx(60.0f));
     CHECK(sampleAt(evaluator, 1.0f).exposure == Approx(6.0f));
     CHECK(sampleAt(evaluator, 0.5f).verticalFieldOfView == Approx(50.0f));
+}
+
+static CameraPathEvaluator buildEasedPath(const float speedUp, const float slowDown, const CameraPathInterpolation interpolation) {
+    CameraPathScene fixture;
+    CameraPathKey first;
+    first.interpolation = interpolation;
+    first.speedUp = speedUp;
+    first.slowDown = slowDown;
+    first.verticalFieldOfView = 40.0f;
+    first.exposure = 0.0f;
+    CameraPathKey second;
+    second.time = 2.0f;
+    second.verticalFieldOfView = 80.0f;
+    second.exposure = 10.0f;
+    fixture.addKey(first, Vec3(0.0f));
+    fixture.addKey(second, Vec3(10.0f, 0.0f, 0.0f), fromYawPitchRoll(80.0f, 0.0f, 0.0f));
+    return fixture.build();
+}
+
+TEST_CASE("a segment's ramps start and end on its keys, never move back, and reach their top speed between them", "[core][camera][path]") {
+    struct Expected {
+        float speedUp;
+        float slowDown;
+        float middle;
+        float startSlope;
+        float middleSlope;
+        float endSlope;
+    };
+    const std::vector<Expected> cases = {
+        {0.0f, 0.0f, 0.5f, 1.0f, 1.0f, 1.0f},
+        {1.0f, 0.0f, 0.25f, 0.0f, 1.0f, 2.0f},
+        {0.0f, 1.0f, 0.75f, 2.0f, 1.0f, 0.0f},
+        {0.5f, 0.0f, 1.0f / 3.0f, 0.0f, 4.0f / 3.0f, 4.0f / 3.0f},
+        {0.25f, 0.25f, 0.5f, 0.0f, 4.0f / 3.0f, 0.0f},
+        {0.1f, 0.3f, 0.5625f, 0.0f, 1.25f, 0.0f},
+    };
+    for (const CameraPathInterpolation interpolation: {CameraPathInterpolation::Linear, CameraPathInterpolation::Smooth}) {
+        for (const Expected& expected: cases) {
+            INFO("interpolation " << static_cast<int>(interpolation) << ", ramps " << expected.speedUp << " and " << expected.slowDown);
+            const CameraPathEvaluator evaluator = buildEasedPath(expected.speedUp, expected.slowDown, interpolation);
+            const auto progressAt = [&](const float fraction) {
+                return sampleAt(evaluator, 2.0f * fraction).position.x / 10.0f;
+            };
+
+            CHECK(progressAt(0.0f) == Approx(0.0f).margin(1e-4));
+            CHECK(progressAt(0.5f) == Approx(expected.middle).margin(1e-4));
+            CHECK(progressAt(1.0f) == Approx(1.0f).margin(1e-4));
+
+            const float step = 0.01f;
+            CHECK((progressAt(step) - progressAt(0.0f)) / step == Approx(expected.startSlope).margin(0.07));
+            CHECK((progressAt(0.5f + step) - progressAt(0.5f - step)) / (2.0f * step) == Approx(expected.middleSlope).margin(0.01));
+            CHECK((progressAt(1.0f) - progressAt(1.0f - step)) / step == Approx(expected.endSlope).margin(0.05));
+
+            float previous = progressAt(0.0f);
+            for (int i = 1; i <= 50; i++) {
+                const float current = progressAt(static_cast<float>(i) / 50.0f);
+                CHECK(current > previous);
+                previous = current;
+            }
+        }
+    }
+}
+
+TEST_CASE("ramps out of range, not a number or longer than the segment are fitted into it", "[core][camera][path]") {
+    const auto rampsOf = [](const float speedUp, const float slowDown) {
+        const CameraPathEvaluator evaluator = buildEasedPath(speedUp, slowDown, CameraPathInterpolation::Linear);
+        for (int i = 0; i <= 20; i++) {
+            REQUIRE(isFinite(sampleAt(evaluator, static_cast<float>(i) / 10.0f)));
+        }
+        return evaluator.getKeys()[0];
+    };
+    const CameraPathEvaluator::Key both = rampsOf(1.0f, 1.0f);
+    CHECK(both.speedUp == 0.5f);
+    CHECK(both.slowDown == 0.5f);
+    const CameraPathEvaluator::Key uneven = rampsOf(0.9f, 0.3f);
+    CHECK(uneven.speedUp == Approx(0.75f));
+    CHECK(uneven.slowDown == Approx(0.25f));
+    const CameraPathEvaluator::Key outside = rampsOf(-2.0f, 5.0f);
+    CHECK(outside.speedUp == 0.0f);
+    CHECK(outside.slowDown == 1.0f);
+    const CameraPathEvaluator::Key broken = rampsOf(std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::quiet_NaN());
+    CHECK(broken.speedUp == 0.0f);
+    CHECK(broken.slowDown == 0.0f);
+}
+
+TEST_CASE("a ramp slows the rotation and the lens with the position", "[core][camera][path]") {
+    const CameraPathEvaluator evaluator = buildEasedPath(1.0f, 0.0f, CameraPathInterpolation::Linear);
+
+    const CameraPathSample middle = sampleAt(evaluator, 1.0f);
+    CHECK(near(middle.position, Vec3(2.5f, 0.0f, 0.0f)));
+    CHECK(near(getForward(middle.rotation), getForward(fromYawPitchRoll(20.0f, 0.0f, 0.0f))));
+    CHECK(middle.verticalFieldOfView == Approx(50.0f));
+    CHECK(middle.exposure == Approx(2.5f));
+}
+
+TEST_CASE("a key's ramps shape only the segment that starts at it, and a step key ignores them", "[core][camera][path]") {
+    CameraPathScene fixture;
+    CameraPathKey key;
+    key.interpolation = CameraPathInterpolation::Linear;
+    key.speedUp = 1.0f;
+    fixture.addKey(key, Vec3(0.0f));
+    key.time = 1.0f;
+    key.speedUp = 0.0f;
+    fixture.addKey(key, Vec3(10.0f, 0.0f, 0.0f));
+    key.time = 2.0f;
+    key.interpolation = CameraPathInterpolation::Step;
+    key.speedUp = 0.5f;
+    key.slowDown = 0.5f;
+    fixture.addKey(key, Vec3(20.0f, 0.0f, 0.0f));
+    key.time = 3.0f;
+    key.speedUp = 0.0f;
+    key.slowDown = 1.0f;
+    fixture.addKey(key, Vec3(30.0f, 0.0f, 0.0f));
+    const CameraPathEvaluator evaluator = fixture.build();
+
+    CHECK(near(sampleAt(evaluator, 0.5f).position, Vec3(2.5f, 0.0f, 0.0f)));
+    CHECK(near(sampleAt(evaluator, 1.0f).position, Vec3(10.0f, 0.0f, 0.0f)));
+    CHECK(near(sampleAt(evaluator, 1.5f).position, Vec3(15.0f, 0.0f, 0.0f)));
+    CHECK(near(sampleAt(evaluator, 2.5f).position, Vec3(20.0f, 0.0f, 0.0f)));
+    CHECK(near(sampleAt(evaluator, 3.0f).position, Vec3(30.0f, 0.0f, 0.0f)));
+    CHECK(near(sampleAt(evaluator, 9.0f).position, Vec3(30.0f, 0.0f, 0.0f)));
 }
 
 TEST_CASE("a smooth path passes through every key at its time, curves between them and has no kink at a key", "[core][camera][path]") {

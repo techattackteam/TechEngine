@@ -27,6 +27,9 @@ namespace TechEngine {
             Entity entity;
             float time = 0.0f;
             CameraPathInterpolation interpolation = CameraPathInterpolation::Smooth;
+            // Within 0 and 1, and together never above 1, whatever the component holds.
+            float speedUp = 0.0f;
+            float slowDown = 0.0f;
             Vec3 position = Vec3(0.0f);
             Quat rotation = Quat(1.0f, 0.0f, 0.0f, 0.0f);
             float verticalFieldOfView = 60.0f;
@@ -59,6 +62,9 @@ namespace TechEngine {
 
         float toPathTime(float time) const;
 
+        // As a multiple of the segment's average speed: 1 with no ramp, 2 when the ramps fill the segment.
+        static float getTopSpeed(float speedUp, float slowDown);
+
     private:
         std::vector<Key> m_keys;
         bool m_loop = false;
@@ -79,6 +85,10 @@ namespace TechEngine {
         float evaluateScalar(std::size_t segment, float alpha, float Key::* value) const;
 
         Quat evaluateRotation(std::size_t segment, float alpha, const Vec3& position) const;
+
+        static void fitRamps(Key& key);
+
+        static float ease(float speedUp, float slowDown, float alpha);
 
         static Quat levelHorizon(const Quat& rotation);
 
