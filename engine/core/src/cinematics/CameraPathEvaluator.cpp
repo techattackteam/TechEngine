@@ -41,7 +41,9 @@ namespace TechEngine {
             key.entity = child;
             key.time = source.time > 0.0f ? source.time : 0.0f;
             key.interpolation = source.interpolation;
-            key.easing = source.easing;
+            key.speedUp = source.speedUp;
+            key.slowDown = source.slowDown;
+            fitRamps(key);
             key.position = world.position;
             key.rotation = world.rotation;
             key.verticalFieldOfView = std::clamp(source.verticalFieldOfView, MIN_FIELD_OF_VIEW, MAX_FIELD_OF_VIEW);
@@ -94,7 +96,7 @@ namespace TechEngine {
         }
 
         const Key& to = m_keys[segment + 1];
-        const float alpha = ease(from.easing, std::clamp((pathTime - from.time) / (to.time - from.time), 0.0f, 1.0f));
+        const float alpha = ease(from.speedUp, from.slowDown, std::clamp((pathTime - from.time) / (to.time - from.time), 0.0f, 1.0f));
         out.position = evaluatePosition(segment, alpha);
         out.rotation = evaluateRotation(segment, alpha, out.position);
         out.verticalFieldOfView = evaluateScalar(segment, alpha, &Key::verticalFieldOfView);
@@ -146,6 +148,10 @@ namespace TechEngine {
             return start + offset;
         }
         return std::clamp(time, start, end);
+    }
+
+    float CameraPathEvaluator::getTopSpeed(const float speedUp, const float slowDown) {
+        return 2.0f / (2.0f - speedUp - slowDown);
     }
 
     bool CameraPathEvaluator::breaksAfter(const std::size_t key) const {
@@ -262,18 +268,27 @@ namespace TechEngine {
         return m_keepHorizonLevel ? levelHorizon(key.rotation) : key.rotation;
     }
 
-    float CameraPathEvaluator::ease(const CameraPathEasing easing, const float alpha) {
-        switch (easing) {
-            case CameraPathEasing::Linear:
-                return alpha;
-            case CameraPathEasing::EaseIn:
-                return alpha * alpha;
-            case CameraPathEasing::EaseOut:
-                return alpha * (2.0f - alpha);
-            case CameraPathEasing::EaseInOut:
-                return alpha * alpha * (3.0f - 2.0f * alpha);
+    void CameraPathEvaluator::fitRamps(Key& key) {
+        // Written so that a NaN becomes 0.
+        key.speedUp = key.speedUp > 0.0f ? std::min(key.speedUp, 1.0f) : 0.0f;
+        key.slowDown = key.slowDown > 0.0f ? std::min(key.slowDown, 1.0f) : 0.0f;
+        const float total = key.speedUp + key.slowDown;
+        if (total > 1.0f) {
+            key.speedUp /= total;
+            key.slowDown = 1.0f - key.speedUp;
         }
-        return alpha;
+    }
+
+    float CameraPathEvaluator::ease(const float speedUp, const float slowDown, const float alpha) {
+        const float topSpeed = getTopSpeed(speedUp, slowDown);
+        if (alpha < speedUp) {
+            return topSpeed * alpha * alpha / (2.0f * speedUp);
+        }
+        const float left = 1.0f - alpha;
+        if (left < slowDown) {
+            return 1.0f - topSpeed * left * left / (2.0f * slowDown);
+        }
+        return topSpeed * (alpha - 0.5f * speedUp);
     }
 
     Quat CameraPathEvaluator::levelHorizon(const Quat& rotation) {

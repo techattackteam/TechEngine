@@ -35,18 +35,32 @@ namespace TechEngine {
     static constexpr float DISTRIBUTE_INPUT_WIDTH = 120.0f;
     static constexpr float RULER_HEIGHT = 22.0f;
     static constexpr float KEY_ROW_HEIGHT = 28.0f;
+    static constexpr float SPEED_ROW_HEIGHT = 44.0f;
+    static constexpr float SPEED_BAR_PADDING = 6.0f;
     static constexpr float MARKER_RADIUS = 6.0f;
+    static constexpr float RAMP_HANDLE_RADIUS = 5.0f;
+    static constexpr float RAMP_MATCH_MARGIN = 0.005f;
+    // Above it a segment has room for both handles side by side.
+    static constexpr float MIN_RAMP_SEGMENT_WIDTH = 4.0f * RAMP_HANDLE_RADIUS;
+    static constexpr float MAX_TOP_SPEED = 2.0f;
     static constexpr float EDGE_MARGIN_PIXELS = 2.0f * MARKER_RADIUS;
     static constexpr float MIN_LABEL_SPACING = 60.0f;
     static constexpr float TICK_HEIGHT = 8.0f;
     static constexpr float PLAYHEAD_HANDLE_SIZE = 5.0f;
     static constexpr std::array<float, 11> RULER_STEPS = {0.05f, 0.1f, 0.25f, 0.5f, 1.0f, 2.0f, 5.0f, 10.0f, 30.0f, 60.0f, 300.0f};
     static constexpr std::array<CameraPathInterpolation, 3> INTERPOLATIONS = {CameraPathInterpolation::Smooth, CameraPathInterpolation::Linear, CameraPathInterpolation::Step};
+    struct RampPreset {
+        const char* name = nullptr;
+        float speedUp = 0.0f;
+        float slowDown = 0.0f;
+    };
+
+    static constexpr std::array<RampPreset, 4> RAMP_PRESETS = {{{"Constant Speed", 0.0f, 0.0f}, {"Ease In", 1.0f, 0.0f}, {"Ease Out", 0.0f, 1.0f}, {"Ease In Out", 1.0f / 3.0f, 1.0f / 3.0f}}};
     static constexpr const char* KEY_MENU = "TimelineKeyMenu";
     static constexpr const char* DISTRIBUTE_POPUP = "TimelineDistribute";
 
-    // Positions in CameraPath's and CameraPathKey's visit, so reordering either visit moves them. The key's time is
-    // CAMERA_PATH_KEY_TIME_FIELD, beside the commands.
+    // Positions in CameraPath's and CameraPathKey's visit, so reordering either visit moves them. The key's other
+    // fields are beside the commands.
     static constexpr std::uint32_t CAMERA_PATH_LOOP_FIELD = 1;
     static constexpr std::uint32_t CAMERA_PATH_KEY_INTERPOLATION_FIELD = 1;
 
@@ -66,6 +80,7 @@ namespace TechEngine {
         m_parkedOn = {};
         m_distributeValue = DEFAULT_DISTRIBUTE_SECONDS;
         m_draggedKey = {};
+        m_draggedRampKey = {};
         m_sentPreview = {};
     }
 
@@ -259,7 +274,7 @@ namespace TechEngine {
         const bool rulerHeld = ImGui::IsItemActive();
         // The markers are submitted after this row and must win its hover.
         ImGui::SetNextItemAllowOverlap();
-        ImGui::InvisibleButton("##keys", ImVec2(width, KEY_ROW_HEIGHT), buttons);
+        ImGui::InvisibleButton("##keys", ImVec2(width, KEY_ROW_HEIGHT + SPEED_ROW_HEIGHT), buttons);
         const bool keysHovered = ImGui::IsItemHovered();
         const bool keysHeld = ImGui::IsItemActive();
         const ImVec2 trackEnd = ImGui::GetItemRectMax();
@@ -289,12 +304,21 @@ namespace TechEngine {
         drawSegments(drawList, path, keysOrigin);
         drawList.PopClipRect();
 
+        std::size_t segment = 0;
+        if (keysHovered && !held && findSegmentAt(path, toTime(io.MousePos.x, origin), segment)) {
+            const CameraPathEvaluator::Key& key = path.evaluator.getKeys()[segment];
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+                m_menuKey = key.entity;
+                ImGui::OpenPopup(KEY_MENU);
+            }
+        }
+        drawSpeedRow(path, ImVec2(keysOrigin.x, keysOrigin.y + KEY_ROW_HEIGHT), width);
         for (std::size_t key = 0; key < path.evaluator.getKeyCount(); key++) {
             drawKeyMarker(snapshot, path, key, keysOrigin, width);
         }
 
         drawList.PushClipRect(origin, trackEnd, true);
-        drawPlayhead(drawList, origin, RULER_HEIGHT + KEY_ROW_HEIGHT);
+        drawPlayhead(drawList, origin, RULER_HEIGHT + KEY_ROW_HEIGHT + SPEED_ROW_HEIGHT);
         drawList.PopClipRect();
         // ImGui asserts when the cursor is moved past the content with no item after it, hence the Dummy.
         ImGui::SetCursorScreenPos(ImVec2(origin.x, scrollBarEnd.y));
@@ -360,6 +384,129 @@ namespace TechEngine {
         }
     }
 
+    void TimelinePanel::drawSpeedRow(const CameraPathRow& path, const ImVec2& origin, const float width) {
+        const std::span<const CameraPathEvaluator::Key> keys = path.evaluator.getKeys();
+        ImDrawList& drawList = *ImGui::GetWindowDrawList();
+        const float bottom = origin.y + SPEED_ROW_HEIGHT - SPEED_BAR_PADDING;
+        const float fullHeight = SPEED_ROW_HEIGHT - 2.0f * SPEED_BAR_PADDING;
+        const ImU32 fill = ImGui::GetColorU32(ImGuiCol_Button);
+        const ImU32 line = ImGui::GetColorU32(ImGuiCol_CheckMark);
+        for (std::size_t i = 0; i + 1 < keys.size(); i++) {
+            if (path.evaluator.breaksAfter(i)) {
+                continue;
+            }
+            const float left = toX(keys[i].time, origin);
+            const float right = toX(keys[i + 1].time, origin);
+            if (right < origin.x || left > origin.x + width) {
+                continue;
+            }
+            const float keyAmount = m_draggedRamp == SegmentRamp::SpeedUp ? keys[i].speedUp : keys[i].slowDown;
+            if (m_rampSent && m_draggedRampKey == keys[i].entity && std::abs(keyAmount - m_draggedAmount) < RAMP_MATCH_MARGIN) {
+                m_draggedRampKey = {};
+                m_rampSent = false;
+            }
+            float speedUp = 0.0f;
+            float slowDown = 0.0f;
+            getShownRamps(path, i, speedUp, slowDown);
+            const float segmentWidth = right - left;
+            const float top = bottom - fullHeight * CameraPathEvaluator::getTopSpeed(speedUp, slowDown) / MAX_TOP_SPEED;
+            const float rampEnd = left + speedUp * segmentWidth;
+            const float rampStart = right - slowDown * segmentWidth;
+            const std::array<ImVec2, 4> shape = {ImVec2(left, bottom), ImVec2(rampEnd, top), ImVec2(rampStart, top), ImVec2(right, bottom)};
+
+            drawList.PushClipRect(origin, ImVec2(origin.x + width, origin.y + SPEED_ROW_HEIGHT), true);
+            drawList.AddQuadFilled(shape[0], shape[1], shape[2], shape[3], fill);
+            drawList.AddPolyline(shape.data(), static_cast<int>(shape.size()), line, 1.5f);
+            drawList.PopClipRect();
+            if (segmentWidth < MIN_RAMP_SEGMENT_WIDTH) {
+                continue;
+            }
+            // Held inside the segment and apart, so a handle never covers its neighbour's or the next segment's.
+            const float upX = std::clamp(rampEnd, left + RAMP_HANDLE_RADIUS, right - 3.0f * RAMP_HANDLE_RADIUS);
+            const float downX = std::clamp(rampStart, upX + 2.0f * RAMP_HANDLE_RADIUS, right - RAMP_HANDLE_RADIUS);
+            ImGui::PushID(static_cast<int>(i));
+            for (const SegmentRamp ramp: {SegmentRamp::SpeedUp, SegmentRamp::SlowDown}) {
+                const float x = ramp == SegmentRamp::SpeedUp ? upX : downX;
+                const bool held = m_draggedRampKey == keys[i].entity && m_draggedRamp == ramp;
+                const bool visible = x >= origin.x && x <= origin.x + width;
+                // A held handle stays submitted when the view moves it out of the track, or ImGui would drop the drag.
+                if (visible || held) {
+                    drawRampHandle(path, i, ramp, ImVec2(std::clamp(x, origin.x, origin.x + width), top), segmentWidth);
+                }
+            }
+            ImGui::PopID();
+        }
+    }
+
+    void TimelinePanel::drawRampHandle(const CameraPathRow& path, const std::size_t segment, const SegmentRamp ramp, const ImVec2& centre, const float segmentWidth) {
+        const std::span<const CameraPathEvaluator::Key> keys = path.evaluator.getKeys();
+        const CameraPathEvaluator::Key& key = keys[segment];
+        const bool speedsUp = ramp == SegmentRamp::SpeedUp;
+        const float amount = speedsUp ? key.speedUp : key.slowDown;
+        const float other = speedsUp ? key.slowDown : key.speedUp;
+
+        ImGui::SetCursorScreenPos(ImVec2(centre.x - RAMP_HANDLE_RADIUS, centre.y - RAMP_HANDLE_RADIUS));
+        ImGui::InvisibleButton(speedsUp ? "##speedUp" : "##slowDown", ImVec2(RAMP_HANDLE_RADIUS * 2.0f, RAMP_HANDLE_RADIUS * 2.0f));
+        const bool hovered = ImGui::IsItemHovered();
+        const bool active = ImGui::IsItemActive();
+        if (ImGui::IsItemActivated()) {
+            m_draggedRampKey = key.entity;
+            m_draggedRamp = ramp;
+            m_draggedAmount = amount;
+            m_rampSent = false;
+        }
+        if (active && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
+            const float moved = ImGui::GetMouseDragDelta(ImGuiMouseButton_Left).x / segmentWidth;
+            m_draggedAmount = std::clamp(speedsUp ? amount + moved : amount - moved, 0.0f, 1.0f - other);
+        }
+        if (ImGui::IsItemDeactivated()) {
+            const bool changed = m_draggedAmount != amount;
+            const std::error_code submitError = changed ? m_commands->setCameraPathRamps(key.entity, speedsUp ? m_draggedAmount : other, speedsUp ? other : m_draggedAmount) : std::error_code{};
+            m_rampSent = changed && !submitError;
+            if (!m_rampSent) {
+                m_draggedRampKey = {};
+            }
+        }
+
+        if (hovered || active) {
+            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+            float speedUp = 0.0f;
+            float slowDown = 0.0f;
+            getShownRamps(path, segment, speedUp, slowDown);
+            const float shown = speedsUp ? speedUp : slowDown;
+            const float seconds = shown * (keys[segment + 1].time - key.time);
+            ImGui::SetTooltip("%s for %.2f s (%.0f%%)\nTop speed: %.2fx the average", speedsUp ? "Speeds up" : "Slows down", seconds, shown * 100.0f, CameraPathEvaluator::getTopSpeed(speedUp, slowDown));
+        }
+        ImDrawList& drawList = *ImGui::GetWindowDrawList();
+        drawList.AddCircleFilled(centre, RAMP_HANDLE_RADIUS, ImGui::GetColorU32(hovered || active ? ImGuiCol_ButtonHovered : ImGuiCol_CheckMark));
+        drawList.AddCircle(centre, RAMP_HANDLE_RADIUS, ImGui::GetColorU32(ImGuiCol_Text));
+    }
+
+    void TimelinePanel::getShownRamps(const CameraPathRow& path, const std::size_t segment, float& speedUp, float& slowDown) const {
+        const CameraPathEvaluator::Key& key = path.evaluator.getKeys()[segment];
+        speedUp = key.speedUp;
+        slowDown = key.slowDown;
+        if (key.entity != m_draggedRampKey) {
+            return;
+        }
+        if (m_draggedRamp == SegmentRamp::SpeedUp) {
+            speedUp = m_draggedAmount;
+        } else {
+            slowDown = m_draggedAmount;
+        }
+    }
+
+    bool TimelinePanel::findSegmentAt(const CameraPathRow& path, const float time, std::size_t& out) const {
+        const std::span<const CameraPathEvaluator::Key> keys = path.evaluator.getKeys();
+        for (std::size_t i = 0; i + 1 < keys.size(); i++) {
+            if (time >= keys[i].time && time < keys[i + 1].time) {
+                out = i;
+                return true;
+            }
+        }
+        return false;
+    }
+
     void TimelinePanel::drawKeyMarker(const EditorSnapshot& snapshot, const CameraPathRow& path, const std::size_t key, const ImVec2& origin, const float width) {
         const CameraPathEvaluator::Key& value = path.evaluator.getKeys()[key];
         const bool tracked = value.entity == m_draggedKey;
@@ -404,7 +551,8 @@ namespace TechEngine {
             jumpSceneCameraToKey(path, key);
         }
         const bool openMenu = ImGui::IsItemClicked(ImGuiMouseButton_Right);
-        ImGui::SetItemTooltip("%.2f s, %s, easing: %s", time, getInterpolationName(value.interpolation), getEasingName(value.easing));
+        const std::string speed = value.interpolation == CameraPathInterpolation::Step ? std::string() : ", " + describeRamps(value.speedUp, value.slowDown);
+        ImGui::SetItemTooltip("%.2f s, %s%s", time, getInterpolationName(value.interpolation), speed.c_str());
         ImGui::PopID();
         // Outside the pushed id, so the popup id matches the one drawKeyMenu begins.
         if (openMenu) {
@@ -448,13 +596,24 @@ namespace TechEngine {
             ImGui::EndPopup();
             return;
         }
-        const CameraPathInterpolation current = snapshot.cameraPaths[pathIndex].evaluator.getKeys()[keyIndex].interpolation;
+        const CameraPathEvaluator::Key& key = snapshot.cameraPaths[pathIndex].evaluator.getKeys()[keyIndex];
+        ImGui::TextDisabled("Path to the next key");
         for (const CameraPathInterpolation interpolation: INTERPOLATIONS) {
-            const bool chosen = interpolation == current;
+            const bool chosen = interpolation == key.interpolation;
             if (ImGui::MenuItem(getInterpolationName(interpolation), nullptr, chosen) && !chosen) {
                 m_commands->setField({m_menuKey}, componentTypeId<CameraPathKey>(), CAMERA_PATH_KEY_INTERPOLATION_FIELD, FieldValue{static_cast<std::uint8_t>(interpolation)});
             }
         }
+        ImGui::Separator();
+        ImGui::TextDisabled("Speed to the next key");
+        ImGui::BeginDisabled(key.interpolation == CameraPathInterpolation::Step);
+        for (const RampPreset& preset: RAMP_PRESETS) {
+            const bool chosen = describeRamps(key.speedUp, key.slowDown) == preset.name;
+            if (ImGui::MenuItem(preset.name, nullptr, chosen) && !chosen) {
+                m_commands->setCameraPathRamps(m_menuKey, preset.speedUp, preset.slowDown);
+            }
+        }
+        ImGui::EndDisabled();
         ImGui::EndPopup();
     }
 
@@ -535,7 +694,12 @@ namespace TechEngine {
         return CAMERA_PATH_INTERPOLATION_NAMES[static_cast<std::size_t>(interpolation)].data();
     }
 
-    const char* TimelinePanel::getEasingName(const CameraPathEasing easing) {
-        return CAMERA_PATH_EASING_NAMES[static_cast<std::size_t>(easing)].data();
+    std::string TimelinePanel::describeRamps(const float speedUp, const float slowDown) {
+        for (const RampPreset& preset: RAMP_PRESETS) {
+            if (std::abs(speedUp - preset.speedUp) < RAMP_MATCH_MARGIN && std::abs(slowDown - preset.slowDown) < RAMP_MATCH_MARGIN) {
+                return preset.name;
+            }
+        }
+        return std::format("speeds up for {0:.0f}%, slows down for {1:.0f}%", speedUp * 100.0f, slowDown * 100.0f);
     }
 }

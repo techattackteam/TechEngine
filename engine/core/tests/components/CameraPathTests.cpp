@@ -26,7 +26,6 @@
 
 using TechEngine::Camera;
 using TechEngine::CameraPath;
-using TechEngine::CameraPathEasing;
 using TechEngine::CameraPathInterpolation;
 using TechEngine::CameraPathKey;
 using TechEngine::ComponentFlag;
@@ -91,7 +90,8 @@ TEST_CASE("a new CameraPathKey is a smooth, evenly paced key at time zero with t
     const CameraPathKey key;
     CHECK(key.time == 0.0f);
     CHECK(key.interpolation == CameraPathInterpolation::Smooth);
-    CHECK(key.easing == CameraPathEasing::Linear);
+    CHECK(key.speedUp == 0.0f);
+    CHECK(key.slowDown == 0.0f);
     CHECK(key.verticalFieldOfView == 60.0f);
     CHECK(key.exposure == 0.0f);
     CHECK_FALSE(key.lookAtTarget.valid());
@@ -115,7 +115,8 @@ TEST_CASE("a scene saves and loads a path, its keys and their Entity references"
         CameraPathKey first;
         first.time = 4.5f;
         first.interpolation = CameraPathInterpolation::Step;
-        first.easing = CameraPathEasing::EaseInOut;
+        first.speedUp = 0.25f;
+        first.slowDown = 0.5f;
         first.verticalFieldOfView = 35.0f;
         first.exposure = 12.5f;
         first.lookAtTarget = target;
@@ -153,33 +154,33 @@ TEST_CASE("a scene saves and loads a path, its keys and their Entity references"
     const CameraPathKey& first = loaded.getComponent<CameraPathKey>(keys[0]);
     CHECK(first.time == 4.5f);
     CHECK(first.interpolation == CameraPathInterpolation::Step);
-    CHECK(first.easing == CameraPathEasing::EaseInOut);
+    CHECK(first.speedUp == 0.25f);
+    CHECK(first.slowDown == 0.5f);
     CHECK(first.verticalFieldOfView == 35.0f);
     CHECK(first.exposure == 12.5f);
     CHECK(first.lookAtTarget == target);
     const CameraPathKey& second = loaded.getComponent<CameraPathKey>(keys[1]);
     CHECK(second.time == 1.25f);
     CHECK(second.interpolation == CameraPathInterpolation::Linear);
-    CHECK(second.easing == CameraPathEasing::Linear);
+    CHECK(second.speedUp == 0.0f);
+    CHECK(second.slowDown == 0.0f);
     CHECK_FALSE(second.lookAtTarget.valid());
 }
 
-TEST_CASE("an interpolation or easing byte past the last value reads back as the default", "[core][camera][path]") {
+TEST_CASE("an interpolation byte past the last value reads back as the default", "[core][camera][path]") {
     CameraPathKey written;
     written.time = 2.0f;
     written.interpolation = CameraPathInterpolation::Linear;
-    written.easing = CameraPathEasing::EaseIn;
+    written.speedUp = 0.75f;
     written.verticalFieldOfView = 50.0f;
     std::vector<std::byte> bytes;
     {
         TechEngine::Writer writer(bytes);
         writer.field(written);
     }
-    REQUIRE(bytes.size() > 5);
+    REQUIRE(bytes.size() > 4);
     REQUIRE(bytes[4] == std::byte{static_cast<std::uint8_t>(CameraPathInterpolation::Linear)});
-    REQUIRE(bytes[5] == std::byte{static_cast<std::uint8_t>(CameraPathEasing::EaseIn)});
     bytes[4] = std::byte{3};
-    bytes[5] = std::byte{0xFF};
 
     CameraPathKey read;
     TechEngine::Reader reader(bytes);
@@ -187,7 +188,7 @@ TEST_CASE("an interpolation or easing byte past the last value reads back as the
     REQUIRE(reader.ok());
     CHECK(read.time == 2.0f);
     CHECK(read.interpolation == CameraPathInterpolation::Smooth);
-    CHECK(read.easing == CameraPathEasing::Linear);
+    CHECK(read.speedUp == 0.75f);
     CHECK(read.verticalFieldOfView == 50.0f);
 }
 
@@ -283,25 +284,28 @@ TEST_CASE("every field of a path and a key explains itself, and the key's ranges
     CameraPathKey key;
     FieldRecorder keyRecorder;
     visit(keyRecorder, key);
-    REQUIRE(keyRecorder.fields.size() == 6);
+    REQUIRE(keyRecorder.fields.size() == 7);
     CHECK(keyRecorder.fields[0] == RecordedField{"time", "float"});
     CHECK(keyRecorder.fields[1] == RecordedField{"interpolation", "uint8"});
-    CHECK(keyRecorder.fields[2] == RecordedField{"easing", "uint8"});
-    CHECK(keyRecorder.fields[3] == RecordedField{"verticalFieldOfView", "float"});
-    CHECK(keyRecorder.fields[4] == RecordedField{"exposure", "float"});
-    CHECK(keyRecorder.fields[5] == RecordedField{"lookAtTarget", "entity"});
+    CHECK(keyRecorder.fields[2] == RecordedField{"speedUp", "float"});
+    CHECK(keyRecorder.fields[3] == RecordedField{"slowDown", "float"});
+    CHECK(keyRecorder.fields[4] == RecordedField{"verticalFieldOfView", "float"});
+    CHECK(keyRecorder.fields[5] == RecordedField{"exposure", "float"});
+    CHECK(keyRecorder.fields[6] == RecordedField{"lookAtTarget", "entity"});
     for (const TechEngine::FieldLabels& labels: keyRecorder.recordedLabels) {
         CHECK_FALSE(labels.tooltip.empty());
     }
     CHECK(keyRecorder.recordedLabels[0].min == 0.0f);
     CHECK(keyRecorder.recordedLabels[1].options.data() == TechEngine::CAMERA_PATH_INTERPOLATION_NAMES.data());
     CHECK(keyRecorder.recordedLabels[1].options.size() == static_cast<std::size_t>(CameraPathInterpolation::Step) + 1);
-    CHECK(keyRecorder.recordedLabels[2].options.data() == TechEngine::CAMERA_PATH_EASING_NAMES.data());
-    CHECK(keyRecorder.recordedLabels[2].options.size() == static_cast<std::size_t>(CameraPathEasing::EaseInOut) + 1);
-    CHECK(keyRecorder.recordedLabels[3].min == 1.0f);
-    CHECK(keyRecorder.recordedLabels[3].max == 179.0f);
-    CHECK(keyRecorder.recordedLabels[4].min == -10.0f);
-    CHECK(keyRecorder.recordedLabels[4].max == 20.0f);
+    for (const std::size_t ramp: {2, 3}) {
+        CHECK(keyRecorder.recordedLabels[ramp].min == 0.0f);
+        CHECK(keyRecorder.recordedLabels[ramp].max == 1.0f);
+    }
+    CHECK(keyRecorder.recordedLabels[4].min == 1.0f);
+    CHECK(keyRecorder.recordedLabels[4].max == 179.0f);
+    CHECK(keyRecorder.recordedLabels[5].min == -10.0f);
+    CHECK(keyRecorder.recordedLabels[5].max == 20.0f);
 }
 
 static ComponentRegistry& registerCameraPathAndCameraComponents(ComponentRegistry& registry) {

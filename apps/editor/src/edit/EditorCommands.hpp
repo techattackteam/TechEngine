@@ -100,6 +100,8 @@ namespace TechEngine {
 
         std::error_code updateCameraPathKey(Entity key, const CameraPathSample& pose);
 
+        std::error_code setCameraPathRamps(Entity key, float speedUp, float slowDown);
+
         std::error_code distributeCameraPathTimes(Entity path, CameraPathTiming timing, float value);
 
         std::error_code previewDelete(std::vector<std::string> paths, std::uint64_t sequence);

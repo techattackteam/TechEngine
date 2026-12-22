@@ -61,6 +61,7 @@ using TechEngine::RenameEntityCommand;
 using TechEngine::ReparentEntityCommand;
 using TechEngine::Scene;
 using TechEngine::SetCameraPathPreviewCommand;
+using TechEngine::SetCameraPathRampsCommand;
 using TechEngine::SetFieldCommand;
 using TechEngine::Transform;
 using TechEngine::TransformValues;
@@ -75,7 +76,7 @@ static constexpr float MARGIN = 1e-4f;
 static constexpr std::uint32_t PATH_CAMERA_FIELD = 3;
 static constexpr std::uint32_t KEY_TIME_FIELD = 0;
 static constexpr std::uint32_t KEY_INTERPOLATION_FIELD = 1;
-static constexpr std::uint32_t KEY_LOOK_AT_TARGET_FIELD = 5;
+static constexpr std::uint32_t KEY_LOOK_AT_TARGET_FIELD = 6;
 
 static ComponentRegistry& registerCameraPathEditComponents(ComponentRegistry& registry) {
     TechEngineTests::registerEditComponents(registry);
@@ -862,4 +863,39 @@ TEST_CASE("a key's hierarchy row is ordered by its parent, and its path's and a 
     CHECK(rowFor(snapshot, key).orderedByParent);
     CHECK_FALSE(rowFor(snapshot, path).orderedByParent);
     CHECK_FALSE(rowFor(snapshot, plain).orderedByParent);
+}
+
+TEST_CASE("setting a key's ramps is one edit that records each amount it changed, and setting the same ones is none", "[editor][edit][commands][path]") {
+    CameraPathEditScene edit;
+    const Entity path = edit.addPath();
+    const Entity key = edit.addKey(path, 0.0f, Vec3(0.0f));
+    const std::uint64_t before = edit.editRevision();
+
+    SetCameraPathRampsCommand{edit.session, key, 0.25f, 0.5f}.apply(edit.scene);
+    CHECK(edit.scene.getComponent<CameraPathKey>(key).speedUp == 0.25f);
+    CHECK(edit.scene.getComponent<CameraPathKey>(key).slowDown == 0.5f);
+    CHECK(edit.editRevision() == before + 1);
+    REQUIRE(edit.session.getRecords().size() == 2);
+
+    SetCameraPathRampsCommand{edit.session, key, 0.25f, 0.5f}.apply(edit.scene);
+    CHECK(edit.editRevision() == before + 1);
+    SetCameraPathRampsCommand{edit.session, key, 0.25f, 0.0f}.apply(edit.scene);
+    CHECK(edit.editRevision() == before + 2);
+    CHECK(edit.session.getRecords().size() == 3);
+}
+
+TEST_CASE("ramps out of range, or for an entity that is not a key, change nothing and warn", "[editor][edit][commands][path]") {
+    CameraPathEditScene edit;
+    const Entity path = edit.addPath();
+    const Entity key = edit.addKey(path, 0.0f, Vec3(0.0f));
+    const std::uint64_t before = edit.editRevision();
+    const TechEngineTests::LogCaptureGuard logs{TechEngine::Level::Warn};
+
+    SetCameraPathRampsCommand{edit.session, key, 1.5f, 0.0f}.apply(edit.scene);
+    SetCameraPathRampsCommand{edit.session, key, 0.0f, -0.1f}.apply(edit.scene);
+    SetCameraPathRampsCommand{edit.session, path, 0.5f, 0.0f}.apply(edit.scene);
+    SetCameraPathRampsCommand{edit.session, Entity{}, 0.5f, 0.0f}.apply(edit.scene);
+    CHECK(logs.getMessages().size() == 4);
+    CHECK(edit.editRevision() == before);
+    CHECK(edit.scene.getComponent<CameraPathKey>(key).speedUp == 0.0f);
 }

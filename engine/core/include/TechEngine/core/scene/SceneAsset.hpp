@@ -15,7 +15,7 @@ namespace TechEngine {
     class ResourceCache;
     class Scene;
 
-    inline constexpr BlobKind SCENE_KIND{0x43534554, 1};
+    inline constexpr BlobKind SCENE_KIND{0x43534554, 2};
 
     inline constexpr StringId SCENE_TYPE_TAG{"TechEngine.Scene"};
 
