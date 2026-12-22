@@ -60,6 +60,10 @@ vec3 evaluateLobes(ShadingInputs shading, vec3 toView, vec3 toLight, vec3 specul
     float singleScatter = dfg.r + dfg.g;
     specular *= 1.0 + shading.f0 * (1.0 / singleScatter - 1.0);
 
+    if (dot(toLight, shading.vertexNormal) <= 0.0) {
+        specular = vec3(0.0);
+    }
+
     return (diffuse + specular) * NoL;
 }
 

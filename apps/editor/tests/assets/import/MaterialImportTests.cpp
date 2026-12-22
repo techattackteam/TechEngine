@@ -410,7 +410,7 @@ TEST_CASE("each texture has its input's format and a full mip chain", "[editor][
     REQUIRE(fixture.recordsOf(TechEngine::TEXTURE_TYPE_TAG).size() == 4);
     const Material suit = fixture.materialNamed("Suit");
     const Texture baseColor = fixture.textureKeyed("Textures/base.png#basecolor#repeat-linear");
-    const Texture packed = fixture.textureKeyed("+Textures/mr.png#orm#repeat-linear");
+    const Texture packed = fixture.textureKeyed("+Textures/mr.png#orm#repeat-linear#Textures/normal.png#1#1");
     const Texture normal = fixture.textureKeyed("Textures/normal.png#normal#repeat-linear");
     const Texture emissive = fixture.textureKeyed("Textures/glow.png#emissive#repeat-linear");
 
@@ -426,8 +426,9 @@ TEST_CASE("each texture has its input's format and a full mip chain", "[editor][
         CHECK(texture->shape == TechEngine::TextureShape::Texture2D);
         checkFullChain(*texture);
     }
-    CHECK(packed.width == 5);
-    CHECK(packed.height == 3);
+    // The packed map grows to the normal map's size, so that each has a mip for every mip of the other.
+    CHECK(packed.width == 8);
+    CHECK(packed.height == 8);
     CHECK(emissive.mips.size() == 1);
 }
 
@@ -568,7 +569,133 @@ TEST_CASE("a texture's scale and strength reach the material", "[editor][assets]
     CHECK(panel.normalScale == Catch::Approx(0.5f));
     CHECK(panel.occlusionStrength == Catch::Approx(0.25f));
     CHECK(panel.normalTexture.id.valid());
-    CHECK(panel.occlusionRoughnessMetallicTexture.id == fixture.textureKeyed("Textures/flat.png+#orm#repeat-linear").id);
+    CHECK(panel.occlusionRoughnessMetallicTexture.id == fixture.textureKeyed("Textures/flat.png+#orm#repeat-linear#Textures/flat.png#1#0.5").id);
+}
+
+// An 8x8 normal map whose columns lean left and right in turn, so every mip averages the bumps away.
+static std::string bumpyNormalPng() {
+    std::vector<std::uint8_t> pixels;
+    for (int i = 0; i < 32; i++) {
+        pixels.insert(pixels.end(), {204, 128, 230, 255, 51, 128, 230, 255});
+    }
+    return TechEngineTests::pngFile(8, 8, pixels);
+}
+
+static int roughnessByte(const Texture& texture, const std::uint32_t level) {
+    return TechEngineTests::decodeLevel(texture, level)[1];
+}
+
+TEST_CASE("two materials that share an ORM but not a normal map each get their own roughness mips", "[editor][assets][import][materials][roughness][os]") {
+    MaterialImportFixture fixture{"materialsSharedOrm"};
+    fixture.scratch.writeFile("assets/client/Textures/mr.png", TechEngineTests::solidPng(8, 8, {0, 100, 50, 255}));
+    fixture.scratch.writeFile("assets/client/Textures/flat.png", TechEngineTests::solidPng(8, 8, {128, 128, 255, 255}));
+    fixture.scratch.writeFile("assets/client/Textures/bumpy.png", bumpyNormalPng());
+    fixture.scratch.writeFile(
+        "assets/client/Cloth.gltf",
+        materialsGltf(
+            4,
+            R"("materials":[{"name":"Flat","pbrMetallicRoughness":{"metallicRoughnessTexture":{"index":0}},"normalTexture":{"index":1}},)"
+            R"({"name":"Bumpy","pbrMetallicRoughness":{"metallicRoughnessTexture":{"index":0}},"normalTexture":{"index":2}},)"
+            R"({"name":"Same","pbrMetallicRoughness":{"metallicRoughnessTexture":{"index":0}},"normalTexture":{"index":2}},)"
+            R"({"name":"Smoother","pbrMetallicRoughness":{"roughnessFactor":0.5,"metallicRoughnessTexture":{"index":0}},"normalTexture":{"index":2}}],)"
+            R"("textures":[{"source":0},{"source":1},{"source":2}],)"
+            R"("images":[{"uri":"Textures/mr.png"},{"uri":"Textures/flat.png"},{"uri":"Textures/bumpy.png"}])"));
+    fixture.importFile("Cloth.gltf");
+
+    const Material flat = fixture.materialNamed("Flat");
+    const Material bumpy = fixture.materialNamed("Bumpy");
+    const Material smoother = fixture.materialNamed("Smoother");
+    const Texture flatPacked = fixture.textureKeyed("+Textures/mr.png#orm#repeat-linear#Textures/flat.png#1#1");
+    const Texture bumpyPacked = fixture.textureKeyed("+Textures/mr.png#orm#repeat-linear#Textures/bumpy.png#1#1");
+    const Texture smootherPacked = fixture.textureKeyed("+Textures/mr.png#orm#repeat-linear#Textures/bumpy.png#0.5#1");
+
+    // Three packed maps and two normal maps.
+    CHECK(fixture.recordsOf(TechEngine::TEXTURE_TYPE_TAG).size() == 5);
+    CHECK(flat.occlusionRoughnessMetallicTexture.id == flatPacked.id);
+    CHECK(bumpy.occlusionRoughnessMetallicTexture.id == bumpyPacked.id);
+    CHECK(fixture.materialNamed("Same").occlusionRoughnessMetallicTexture.id == bumpyPacked.id);
+    CHECK(smoother.occlusionRoughnessMetallicTexture.id == smootherPacked.id);
+    CHECK(bumpy.normalTexture.id == smoother.normalTexture.id);
+
+    checkTopTexel(flatPacked, {255, 100, 50});
+    checkTopTexel(bumpyPacked, {255, 100, 50});
+    checkTopTexel(smootherPacked, {255, 50, 50});
+    CHECK(near(roughnessByte(flatPacked, 1), 100));
+    CHECK(near(roughnessByte(flatPacked, 3), 100));
+    CHECK(roughnessByte(bumpyPacked, 1) > 150);
+    CHECK(roughnessByte(bumpyPacked, 3) > 150);
+}
+
+TEST_CASE("a material with a normal map has its roughness factor written into its packed map, and one without keeps it", "[editor][assets][import][materials][roughness][os]") {
+    MaterialImportFixture fixture{"materialsBakedFactor"};
+    fixture.scratch.writeFile("assets/client/Textures/orm.png", TechEngineTests::solidPng(8, 8, {30, 200, 90, 255}));
+    fixture.scratch.writeFile("assets/client/Textures/bumpy.png", bumpyNormalPng());
+    fixture.scratch.writeFile("assets/client/Textures/broken.png", "not a png");
+    fixture.scratch.writeFile(
+        "assets/client/Kit.gltf",
+        materialsGltf(
+            6,
+            R"("materials":[{"name":"Packed","occlusionTexture":{"index":0},"pbrMetallicRoughness":{"roughnessFactor":0.5,"metallicFactor":0.25,"metallicRoughnessTexture":{"index":0}},"normalTexture":{"index":1}},)"
+            R"({"name":"NoPacked","pbrMetallicRoughness":{"roughnessFactor":0.4,"metallicFactor":0.25},"normalTexture":{"index":1}},)"
+            R"({"name":"Rough","normalTexture":{"index":1}},)"
+            R"({"name":"NoNormal","pbrMetallicRoughness":{"roughnessFactor":0.5,"metallicRoughnessTexture":{"index":0}}},)"
+            R"({"name":"BrokenNormal","occlusionTexture":{"index":0},"pbrMetallicRoughness":{"roughnessFactor":0.5,"metallicRoughnessTexture":{"index":0}},"normalTexture":{"index":2}},)"
+            R"({"name":"OnlyBroken","pbrMetallicRoughness":{"roughnessFactor":0.4},"normalTexture":{"index":2}}],)"
+            R"("textures":[{"source":0},{"source":1,"sampler":0},{"source":2}],)"
+            R"("samplers":[{"wrapS":33071,"wrapT":33071}],)"
+            R"("images":[{"uri":"Textures/orm.png"},{"uri":"Textures/bumpy.png"},{"uri":"Textures/broken.png"}])"));
+    fixture.importFile("Kit.gltf");
+
+    SECTION("into the packed map the source has") {
+        const Texture packed = fixture.textureKeyed("Textures/orm.png#orm#repeat-linear#Textures/bumpy.png#0.5#1");
+        const Material material = fixture.materialNamed("Packed");
+        CHECK(material.occlusionRoughnessMetallicTexture.id == packed.id);
+        CHECK(material.roughnessFactor == 1.0f);
+        CHECK(material.metallicFactor == Catch::Approx(0.25f));
+        checkTopTexel(packed, {30, 100, 90});
+        CHECK(roughnessByte(packed, 1) > 150);
+    }
+
+    SECTION("into a new one, white but for the roughness, when the source has none") {
+        const Texture packed = fixture.textureKeyed("#orm#clamp-linear#Textures/bumpy.png#0.4#1");
+        const Material material = fixture.materialNamed("NoPacked");
+        CHECK(material.occlusionRoughnessMetallicTexture.id == packed.id);
+        CHECK(material.roughnessFactor == 1.0f);
+        CHECK(material.metallicFactor == Catch::Approx(0.25f));
+        checkTopTexel(packed, {255, 102, 255});
+        CHECK(roughnessByte(packed, 1) > 150);
+        CHECK(fixture.exists("assets/client/Kit/Textures/bumpy_orm.tetexture"));
+    }
+
+    SECTION("a roughness of 1 cannot rise, so it needs no packed map") {
+        const Material material = fixture.materialNamed("Rough");
+        CHECK_FALSE(material.occlusionRoughnessMetallicTexture.id.valid());
+        CHECK(material.normalTexture.id.valid());
+        CHECK(material.roughnessFactor == 1.0f);
+    }
+
+    SECTION("no normal map leaves the factor and the packed map alone") {
+        const Texture packed = fixture.textureKeyed("+Textures/orm.png#orm#repeat-linear");
+        const Material material = fixture.materialNamed("NoNormal");
+        CHECK(material.occlusionRoughnessMetallicTexture.id == packed.id);
+        CHECK(material.roughnessFactor == Catch::Approx(0.5f));
+        checkTopTexel(packed, {255, 200, 90});
+        CHECK(near(roughnessByte(packed, 1), 200));
+    }
+
+    SECTION("a normal map that cannot be read still leaves the material its packed map and its roughness") {
+        const Texture packed = fixture.textureKeyed("Textures/orm.png#orm#repeat-linear#Textures/broken.png#0.5#1");
+        const Material material = fixture.materialNamed("BrokenNormal");
+        CHECK(material.occlusionRoughnessMetallicTexture.id == packed.id);
+        CHECK_FALSE(material.normalTexture.id.valid());
+        CHECK(material.roughnessFactor == 1.0f);
+        checkTopTexel(packed, {30, 100, 90});
+        CHECK(near(roughnessByte(packed, 1), 100));
+
+        const Material onlyBroken = fixture.materialNamed("OnlyBroken");
+        CHECK_FALSE(onlyBroken.occlusionRoughnessMetallicTexture.id.valid());
+        CHECK(onlyBroken.roughnessFactor == Catch::Approx(0.4f));
+    }
 }
 
 TEST_CASE("an image that cannot be read is logged, its input stays empty and the import goes on", "[editor][assets][import][materials][os]") {

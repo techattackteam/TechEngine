@@ -92,11 +92,11 @@ namespace TechEngine {
         return std::string(imageName) + "#" + std::string(purposeName(purpose)) + "#" + samplerName(sampler);
     }
 
-    void TextureImporter::packOcclusionRoughnessMetallic(const ByteImage& occlusion, const ByteImage& metallicRoughness, ByteImage& out) {
+    void TextureImporter::packOcclusionRoughnessMetallic(const ByteImage& occlusion, const ByteImage& metallicRoughness, const ByteImage& normalMap, const float roughnessFactor, ByteImage& out) {
         const bool hasOcclusion = occlusion.width != 0 && occlusion.height != 0;
         const bool hasMetallicRoughness = metallicRoughness.width != 0 && metallicRoughness.height != 0;
-        out.width = std::max(hasOcclusion ? occlusion.width : 1, hasMetallicRoughness ? metallicRoughness.width : 1);
-        out.height = std::max(hasOcclusion ? occlusion.height : 1, hasMetallicRoughness ? metallicRoughness.height : 1);
+        out.width = std::max<std::uint32_t>({occlusion.width, metallicRoughness.width, normalMap.width, 1});
+        out.height = std::max<std::uint32_t>({occlusion.height, metallicRoughness.height, normalMap.height, 1});
 
         ByteImage scaledOcclusion;
         if (hasOcclusion) {
@@ -118,12 +118,74 @@ namespace TechEngine {
                 destination[1] = scaledMetallicRoughness.pixels[pixel * CHANNELS + 1];
                 destination[2] = scaledMetallicRoughness.pixels[pixel * CHANNELS + 2];
             }
+            destination[1] = toByte(static_cast<float>(destination[1]) / 255.0f * roughnessFactor);
+        }
+    }
+
+    void TextureImporter::encode(const ByteImage& image, const TexturePurpose purpose, Texture& out) {
+        TE_PROFILER_FUNCTION();
+        FloatImage source;
+        toFloat(image, purpose, source);
+        std::vector<FloatImage> chain;
+        if (purpose == TexturePurpose::Normal) {
+            buildNormalMapMipChain(source, chain);
+        } else {
+            buildMipChain(source, chain);
+        }
+        encodeLevels(image, chain, purpose, out);
+    }
+
+    void TextureImporter::encodeWithNormalMap(const ByteImage& packed, const ByteImage& normalMap, const float normalScale, Texture& out) {
+        TE_PROFILER_FUNCTION();
+        FloatImage source;
+        toFloat(packed, TexturePurpose::OcclusionRoughnessMetallic, source);
+        std::vector<FloatImage> chain;
+        buildMipChain(source, chain);
+        if (normalMap.width != 0 && normalMap.height != 0) {
+            ByteImage scaledNormalMap;
+            scaleBilinear(normalMap, packed.width, packed.height, scaledNormalMap);
+            FloatImage normals;
+            toFloat(scaledNormalMap, TexturePurpose::Normal, normals);
+            addLostNormalVariation(normals, normalScale, chain);
+        }
+        encodeLevels(packed, chain, TexturePurpose::OcclusionRoughnessMetallic, out);
+    }
+
+    void TextureImporter::addLostNormalVariation(const FloatImage& normals, const float normalScale, std::vector<FloatImage>& packedChain) {
+        FloatImage scaledNormals = normals;
+        for (std::size_t pixel = 0; pixel < scaledNormals.pixels.size(); pixel += CHANNELS) {
+            scaledNormals.pixels[pixel] *= normalScale;
+            scaledNormals.pixels[pixel + 1] *= normalScale;
+        }
+        renormalize(scaledNormals);
+
+        std::vector<FloatImage> normalChain;
+        buildMipChain(scaledNormals, normalChain);
+        for (std::size_t level = 0; level < normalChain.size() && level < packedChain.size(); level++) {
+            FloatImage& packedLevel = packedChain[level];
+            const FloatImage& normalLevel = normalChain[level];
+            for (std::size_t pixel = 0; pixel < normalLevel.pixels.size(); pixel += CHANNELS) {
+                const float x = normalLevel.pixels[pixel];
+                const float y = normalLevel.pixels[pixel + 1];
+                const float z = normalLevel.pixels[pixel + 2];
+                float meanLength = std::sqrt(x * x + y * y + z * z);
+                meanLength = std::clamp(meanLength, 0.0f, 1.0f);
+
+                if (meanLength == 0.0f) {
+                    packedLevel.pixels[pixel + 1] = 1.0f;
+                    continue;
+                }
+
+                const float inverseKappa = (1.0f - meanLength * meanLength) / (3.0f * meanLength - meanLength * meanLength * meanLength);
+                const float roughness = packedLevel.pixels[pixel + 1];
+                const float widenedRoughness = std::pow(std::pow(roughness, 4.0f) + 2.0f * inverseKappa, 0.25f);
+                packedLevel.pixels[pixel + 1] = std::clamp(widenedRoughness, 0.0f, 1.0f);
+            }
         }
     }
 
     // The source's own bytes are encoded as the top level, so only the levels below it go through float.
-    void TextureImporter::encode(const ByteImage& image, const TexturePurpose purpose, Texture& out) {
-        TE_PROFILER_FUNCTION();
+    void TextureImporter::encodeLevels(const ByteImage& image, const std::vector<FloatImage>& chain, const TexturePurpose purpose, Texture& out) {
         std::call_once(g_encodersReady, [] {
             rgbcx::init();
             bc7enc_compress_block_init();
@@ -136,16 +198,6 @@ namespace TechEngine {
         if (image.width == 0 || image.height == 0) {
             return;
         }
-
-        FloatImage source;
-        toFloat(image, purpose, source);
-        std::vector<FloatImage> chain;
-        if (purpose == TexturePurpose::Normal) {
-            buildNormalMapMipChain(source, chain);
-        } else {
-            buildMipChain(source, chain);
-        }
-        source.pixels.clear();
 
         out.mips.resize(chain.size() + 1);
         encodeLevel(image, purpose, out.mips[0]);

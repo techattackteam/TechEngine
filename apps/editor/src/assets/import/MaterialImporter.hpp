@@ -35,6 +35,14 @@ namespace TechEngine {
         bool operator==(const SourceImage&) const = default;
     };
 
+    // What a packed ORM takes from the material that draws it with a normal map. With no normalImage it takes nothing, and
+    // the material keeps its roughness factor.
+    struct RoughnessBake {
+        SourceImage normalImage;
+        float roughnessFactor = 1.0f;
+        float normalScale = 1.0f;
+    };
+
     struct TextureOutput {
         // The file name it asks for, before clashes with the other outputs' names are settled.
         std::string name;
@@ -44,6 +52,7 @@ namespace TechEngine {
         // two are the same. Every other purpose reads image alone.
         SourceImage image;
         SourceImage secondImage;
+        RoughnessBake bake;
         // The id, the import block and the sampler. The format, the size and the mips are filled when it is written.
         Texture texture;
     };
@@ -80,11 +89,13 @@ namespace TechEngine {
         MaterialImporter(FileAccess& files, const aiScene& scene, std::string_view sourcePath, std::string_view relativeSourcePath, bool gltfSource);
 
         // One material per source material whose used entry is true, and one texture per image, purpose and sampler they
-        // sample. Names, keys and values are filled; paths and ids are left for the caller.
+        // sample. Materials that share an ORM but not its roughness bake get one each. Names, keys and values are filled;
+        // paths and ids are left for the caller.
         void plan(const std::vector<bool>& used, MaterialPlan& out) const;
 
         // Writes every texture, then every material, into the paths the plan holds, and adds a record for each file written.
         // A texture whose image cannot be read or decoded is logged and left out, and the inputs that sample it stay empty.
+        // A material whose ORM holds its roughness factor is written with a factor of 1.
         // Each texture is an item of MODEL_ENCODE_STEP, and each material the next item of MODEL_WRITE_STEP from 0.
         std::error_code write(const MaterialPlan& plan, Side side, std::vector<AssetRecord>& records, const ImportProgress& progress = {}) const;
 
@@ -95,7 +106,8 @@ namespace TechEngine {
 
         bool readMetallicRoughness(const aiMaterial& source, SourceImage& image, TextureSampler& sampler) const;
 
-        bool loadTexture(const TextureOutput& output, ByteImage& out) const;
+        // normalMap is filled only for an ORM with a roughness bake, and stays empty when its image cannot be read.
+        bool loadTexture(const TextureOutput& output, ByteImage& out, ByteImage& normalMap) const;
 
         std::error_code loadImage(const SourceImage& image, ByteImage& out) const;
 
@@ -103,7 +115,7 @@ namespace TechEngine {
 
         static void readValues(const aiMaterial& source, Material& out);
 
-        static std::uint32_t addTexture(TexturePurpose purpose, const SourceImage& image, const SourceImage& secondImage, const TextureSampler& sampler, std::string_view relativeSourcePath, MaterialPlan& out);
+        static std::uint32_t addTexture(TexturePurpose purpose, const SourceImage& image, const SourceImage& secondImage, const RoughnessBake& bake, const TextureSampler& sampler, std::string_view relativeSourcePath, MaterialPlan& out);
 
         static std::string imageKeyName(const SourceImage& image, const SourceImage& secondImage, TexturePurpose purpose);
 

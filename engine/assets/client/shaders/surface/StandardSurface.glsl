@@ -50,6 +50,7 @@ SurfaceInputs evaluateSurface(GpuMaterial material, vec2 uv, vec3 vertexNormal, 
         surface.normal = -surface.normal;
         surface.vertexNormal = -surface.vertexNormal;
     }
+    surface.normalChange = dot(dFdx(surface.normal), dFdx(surface.normal)) + dot(dFdy(surface.normal), dFdy(surface.normal));
 
     bool hasEmissiveMap = material.textureHandles[EMISSIVE_INPUT] != uvec2(0);
     if (hasEmissiveMap) {

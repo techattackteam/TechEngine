@@ -57,16 +57,26 @@ namespace TechEngine {
         // "repeat-linear", or with two wraps "repeat-clamp-linear", U first.
         static std::string samplerName(const TextureSampler& sampler);
 
-        // "<image>#<purpose>#<sampler>", the name in a texture's source key.
+        // "<image>#<purpose>#<sampler>", the name in a texture's source key. An ORM with a roughness bake adds
+        // "#<normal image>#<roughness factor>#<normal scale>" to it.
         static std::string keyName(std::string_view imageName, TexturePurpose purpose, const TextureSampler& sampler);
 
-        // Red from occlusion, green and blue from metallicRoughness, and alpha 255. Both are scaled bilinearly to the
-        // larger width and the larger height, and an image with a side of 0 gives its channels 255.
-        static void packOcclusionRoughnessMetallic(const ByteImage& occlusion, const ByteImage& metallicRoughness, ByteImage& out);
+        // Red from occlusion, green times roughnessFactor and blue from metallicRoughness, and alpha 255. Both are scaled
+        // bilinearly to the largest width and height of the three images, and an image with a side of 0 gives its channels
+        // 255. normalMap gives only its size, so that every mip of the result has a mip of the normal map to match.
+        static void packOcclusionRoughnessMetallic(const ByteImage& occlusion, const ByteImage& metallicRoughness, const ByteImage& normalMap, float roughnessFactor, ByteImage& out);
 
         // Fills the format, the size and the full mip chain from 8-bit RGBA, and leaves the rest of out alone. Base color
         // and emissive are sRGB and filtered in linear light; a normal map's xyz is renormalized at every level.
         static void encode(const ByteImage& image, TexturePurpose purpose, Texture& out);
+
+        // As encode, for a packed ORM drawn with normalMap: every mip below the top is rougher by the bumps it averages
+        // away. A normal map with a side of 0 adds nothing.
+        static void encodeWithNormalMap(const ByteImage& packed, const ByteImage& normalMap, float normalScale, Texture& out);
+
+        // Raises the green of each level of packedChain by the spread of the normals under each of its texels. normals is
+        // the normal map at the size of the chain's source, with xyz in -1 to 1 and not yet scaled or normalized.
+        static void addLostNormalVariation(const FloatImage& normals, float normalScale, std::vector<FloatImage>& packedChain);
 
         // Every level after the source down to 1x1, largest first. The source is not copied into the list, so the chain
         // has Texture::mipCount - 1 entries. A source with a side of 0 gives none.
@@ -104,6 +114,8 @@ namespace TechEngine {
         static void toBytes(const FloatImage& image, TexturePurpose purpose, ByteImage& out);
 
         static void scaleBilinear(const ByteImage& image, std::uint32_t width, std::uint32_t height, ByteImage& out);
+
+        static void encodeLevels(const ByteImage& image, const std::vector<FloatImage>& chain, TexturePurpose purpose, Texture& out);
 
         static void encodeLevel(const ByteImage& level, TexturePurpose purpose, std::vector<std::byte>& out);
 
