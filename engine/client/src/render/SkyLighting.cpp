@@ -113,20 +113,21 @@ namespace TechEngine {
         irradiance.wrapV = GpuTextureWrap::Clamp;
         irradiance.filter = GpuTextureFilter::Nearest;
 
-        const auto create = [&](TextureDescription description, const int mipLevels, const char* name, TextureHandle& out) {
+        const auto create = [&](TextureDescription description, const int mipLevels, const std::string_view debugName, TextureHandle& out) {
             if (out.valid()) {
                 return true;
             }
             description.mipLevels = mipLevels;
+            description.debugName = debugName;
             const std::error_code createError = m_device->createTexture(description, out);
             if (createError) {
-                TE_LOGGER_ERROR("Failed to create the {0}, so the sky lights nothing: {1}", name, createError.message());
+                TE_LOGGER_ERROR("Failed to create the {0} texture, so the sky lights nothing: {1}", debugName, createError.message());
                 return false;
             }
             m_device->makeTextureResident(out);
             return true;
         };
-        return create(cube, CUBE_MIP_COUNT, "sky cube", m_cube) && create(cube, SOURCE_MIP_COUNT, "sky source cube", m_source) && create(irradiance, 1, "sky irradiance texture", m_irradiance);
+        return create(cube, CUBE_MIP_COUNT, "Sky prefiltered cube", m_cube) && create(cube, SOURCE_MIP_COUNT, "Sky source cube", m_source) && create(irradiance, 1, "Sky SH", m_irradiance);
     }
 
     void SkyLighting::bake(const GpuCopy& image) {

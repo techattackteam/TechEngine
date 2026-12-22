@@ -175,13 +175,13 @@ namespace TechEngine {
 
     std::error_code ViewTargets::createTarget(const std::uint64_t token, const RenderExtent& extent, const int samples, const bool display, ViewTarget& out) const {
         out = ViewTarget{};
-        const std::error_code hdrColorError = m_device->createTexture(TextureDescription{.width = extent.width, .height = extent.height, .format = GpuTextureFormat::Rgba16F, .samples = samples}, out.hdrColor);
+        const std::error_code hdrColorError = m_device->createTexture(TextureDescription{.width = extent.width, .height = extent.height, .format = GpuTextureFormat::Rgba16F, .samples = samples, .debugName = display ? "View HDR color" : "Window HDR color"}, out.hdrColor);
         if (hdrColorError) {
             return hdrColorError;
         }
         m_device->makeTextureResident(out.hdrColor);
 
-        const std::error_code depthError = m_device->createTexture(TextureDescription{.width = extent.width, .height = extent.height, .format = GpuTextureFormat::Depth32F, .samples = samples}, out.depth);
+        const std::error_code depthError = m_device->createTexture(TextureDescription{.width = extent.width, .height = extent.height, .format = GpuTextureFormat::Depth32F, .samples = samples, .debugName = display ? "View depth" : "Window depth"}, out.depth);
         if (depthError) {
             destroyTarget(out);
             return depthError;
@@ -192,7 +192,7 @@ namespace TechEngine {
             return hdrTargetError;
         }
         if (display) {
-            const std::error_code displayColorError = m_device->createTexture(TextureDescription{extent.width, extent.height, 1, GpuTextureFormat::Rgba8}, out.displayColor);
+            const std::error_code displayColorError = m_device->createTexture(TextureDescription{.width = extent.width, .height = extent.height, .format = GpuTextureFormat::Rgba8, .debugName = "View display color"}, out.displayColor);
             if (displayColorError) {
                 destroyTarget(out);
                 return displayColorError;

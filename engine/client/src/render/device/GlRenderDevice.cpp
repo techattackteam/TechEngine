@@ -90,6 +90,9 @@ namespace TechEngine {
             glTextureParameteri(id, GL_TEXTURE_MIN_FILTER, minFilter);
             glTextureParameteri(id, GL_TEXTURE_MAG_FILTER, nearest ? GL_NEAREST : GL_LINEAR);
         }
+        if (!description.debugName.empty()) {
+            glObjectLabel(GL_TEXTURE, id, static_cast<GLsizei>(description.debugName.size()), description.debugName.data());
+        }
         out = m_objects.addTexture(GpuTexture{id, {description.width, description.height}, description.format, description.type, description.mipLevels, description.samples});
         return {};
     }

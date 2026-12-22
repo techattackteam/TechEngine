@@ -595,6 +595,7 @@ namespace TechEngine {
             description.wrapU = GpuTextureWrap::Clamp;
             description.wrapV = GpuTextureWrap::Clamp;
             description.filter = GpuTextureFilter::Linear;
+            description.debugName = "DFG table";
             const std::error_code createError = m_device->createTexture(description, m_dfgTable);
             if (createError) {
                 TE_LOGGER_ERROR("Failed to create the DFG table texture: {0}", createError.message());
