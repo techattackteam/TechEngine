@@ -1,10 +1,12 @@
 #include <TechEngine/base/math/Math.hpp>
+#include <TechEngine/client/ClientError.hpp>
 #include <TechEngine/platform/window/Window.hpp>
 #include <TechEngine/testing/AssertCapture.hpp>
 #include <TechEngine/testing/WindowTerminateGuard.hpp>
 
 #include <render/MaterialBuffer.hpp>
 #include <render/device/GlRenderDevice.hpp>
+#include <render/device/NullRenderDevice.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <glad/gl.h>
@@ -191,4 +193,34 @@ TEST_CASE("initialize uploads record 0, and growing past the capacity replaces t
     }
     CHECK(defaultRecord == MaterialBuffer::getDefaultMaterial());
     CHECK(error == GL_NO_ERROR);
+}
+
+TEST_CASE("a record that fits the buffer is written in place after a growth fails, and the next record past its end grows it", "[client][render][material]") {
+    TechEngine::NullRenderDevice device;
+    MaterialBuffer materials{SMALL_CAPACITY};
+    REQUIRE(materials.initialize(device) == std::error_code{});
+    const TechEngine::BufferHandle firstBuffer = materials.getBuffer();
+    const std::size_t firstSize = materials.getBufferSize();
+    for (int i = 0; i < 3; i++) {
+        REQUIRE(materials.write(materials.allocate(), recordWithBaseColor(0.25F)) == std::error_code{});
+    }
+    const std::uint32_t pastTheEnd = materials.allocate();
+    device.failNextBuffer(TechEngine::ClientError::InvalidRenderDescription);
+    REQUIRE(materials.write(pastTheEnd, recordWithBaseColor(0.5F)) == TechEngine::ClientError::InvalidRenderDescription);
+    REQUIRE(materials.getBuffer() == firstBuffer);
+
+    device.failNextBuffer(TechEngine::ClientError::InvalidRenderDescription);
+    CHECK(materials.write(3, recordWithBaseColor(0.75F)) == std::error_code{});
+    CHECK(materials.getRecord(3) == recordWithBaseColor(0.75F));
+    CHECK(materials.getBuffer() == firstBuffer);
+    CHECK(materials.getBufferSize() == firstSize);
+
+    device.failNextBuffer({});
+    CHECK(materials.write(pastTheEnd, recordWithBaseColor(0.5F)) == std::error_code{});
+    CHECK(materials.getBuffer() != firstBuffer);
+    CHECK(materials.getBufferSize() == 2 * firstSize);
+    CHECK(device.getLiveObjectCount() == 1);
+
+    materials.shutdown();
+    device.shutdown();
 }

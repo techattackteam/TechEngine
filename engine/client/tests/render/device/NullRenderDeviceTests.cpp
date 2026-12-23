@@ -637,3 +637,18 @@ TEST_CASE("Updating, reading or building mips on a multisampled texture fires on
         return value == std::byte{0xFF};
     }));
 }
+
+TEST_CASE("failNextBuffer fails one createBuffer with the given error, and a refused description does not use it up", "[client][render]") {
+    TechEngine::NullRenderDevice device;
+    TechEngine::BufferHandle buffer;
+    device.failNextBuffer(TechEngine::ClientError::RendererStartFailed);
+
+    CHECK(device.createBuffer({0, TechEngine::BufferUsage::Dynamic}, buffer) == TechEngine::ClientError::InvalidRenderDescription);
+    CHECK(device.createBuffer({16, TechEngine::BufferUsage::Dynamic}, buffer) == TechEngine::ClientError::RendererStartFailed);
+    CHECK_FALSE(buffer.valid());
+    CHECK(device.getLiveObjectCount() == 0);
+
+    CHECK(device.createBuffer({16, TechEngine::BufferUsage::Dynamic}, buffer) == std::error_code{});
+    CHECK(buffer.valid());
+    device.destroyBuffer(buffer);
+}

@@ -145,6 +145,7 @@ namespace TechEngine {
         ResourceEntry* entry = m_slots->find(holder);
         TE_CHECK(entry != nullptr, "A dependency is added to a resource slot that no longer exists");
         TE_CHECK(entry->state == ResourceState::Ready, "Resource {0:#018x} gets a dependency before it is Ready", entry->id.value());
+        TE_CHECK(!isUploaded(entry->typeTag), "Resource {0:#018x} is of the uploaded type {1}, so its dependencies change only through replace", entry->id.value(), entry->typeTag);
         const std::error_code dependencyError = acquireDependency(holder, dependency, out);
         if (dependencyError) {
             return dependencyError;
@@ -276,7 +277,10 @@ namespace TechEngine {
 
         entry->loading = false;
         if (completion.reload) {
-            return publishReload(*entry, completion);
+            if (completion.error) {
+                return completion.error;
+            }
+            return replacePayload(completion.slot, *entry, completion.typeTag, completion.payload, completion.dependencies);
         }
 
         entry->error = completion.error;
@@ -290,47 +294,56 @@ namespace TechEngine {
         entry->state = ResourceState::Ready;
         for (const ResourceId dependency: completion.dependencies) {
             ResourceSlotId dependencySlot;
-            const std::error_code dependencyError = addEntryDependency(completion.slot, dependency, dependencySlot);
+            const std::error_code dependencyError = acquireDependency(completion.slot, dependency, dependencySlot);
             if (dependencyError) {
                 entry->state = ResourceState::Failed;
                 entry->error = dependencyError;
                 return dependencyError;
             }
+            entry->dependencies.push_back(dependencySlot);
         }
 
         recordUpload(completion.slot, *entry);
         return {};
     }
 
-    std::error_code ResourceCache::publishReload(ResourceEntry& entry, LoadCompletion& completion) {
-        if (completion.error) {
-            return completion.error;
+    std::error_code ResourceCache::replaceEntry(const ResourceId id, const StringId typeTag, std::unique_ptr<void, ResourcePayloadDeleter> payload, const std::span<const ResourceId> dependencies) {
+        const auto known = m_byId.find(id);
+        if (known == m_byId.end()) {
+            return ReadError::UnknownResource;
         }
+        ResourceEntry* entry = m_slots->find(known->second);
+        TE_ASSERT(entry != nullptr, "Resource {0:#018x} is indexed on a slot that no longer exists", id.value());
+        TE_CHECK(entry->state == ResourceState::Ready, "Resource {0:#018x} is not ready for replacement", id.value());
+        TE_CHECK(entry->typeTag == typeTag, "Resource {0:#018x} is replaced as {1}, but it was loaded as {2}", id.value(), typeTag, entry->typeTag);
+        return replacePayload(known->second, *entry, typeTag, payload, dependencies);
+    }
 
-        std::vector<ResourceSlotId> dependencies;
-        dependencies.reserve(completion.dependencies.size());
-        for (const ResourceId dependency: completion.dependencies) {
+    std::error_code ResourceCache::replacePayload(const ResourceSlotId slot, ResourceEntry& entry, const StringId typeTag, std::unique_ptr<void, ResourcePayloadDeleter>& payload, const std::span<const ResourceId> dependencies) {
+        std::vector<ResourceSlotId> dependencySlots;
+        dependencySlots.reserve(dependencies.size());
+        for (const ResourceId dependency: dependencies) {
             ResourceSlotId dependencySlot;
-            const std::error_code dependencyError = acquireDependency(completion.slot, dependency, dependencySlot);
+            const std::error_code dependencyError = acquireDependency(slot, dependency, dependencySlot);
             if (dependencyError) {
-                for (const ResourceSlotId acquired: dependencies) {
+                for (const ResourceSlotId acquired: dependencySlots) {
                     releaseEntry(acquired);
                 }
                 return dependencyError;
             }
-            dependencies.push_back(dependencySlot);
+            dependencySlots.push_back(dependencySlot);
         }
 
-        std::unique_ptr<void, ResourcePayloadDeleter> previous = std::exchange(entry.payload, std::move(completion.payload));
+        std::unique_ptr<void, ResourcePayloadDeleter> previous = std::exchange(entry.payload, std::move(payload));
         retirePayload(entry, std::move(previous));
-        entry.typeTag = completion.typeTag;
+        entry.typeTag = typeTag;
         entry.error = {};
         entry.state = ResourceState::Ready;
-        const std::vector<ResourceSlotId> previousDependencies = std::exchange(entry.dependencies, std::move(dependencies));
+        const std::vector<ResourceSlotId> previousDependencies = std::exchange(entry.dependencies, std::move(dependencySlots));
         for (const ResourceSlotId dependency: previousDependencies) {
             releaseEntry(dependency);
         }
-        recordUpload(completion.slot, entry);
+        recordUpload(slot, entry);
         return {};
     }
 

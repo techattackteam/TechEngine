@@ -322,6 +322,12 @@ public:
         return cache.reload(list);
     }
 
+    template<typename T>
+    std::error_code replace(const ResourceId id, T payload, const std::initializer_list<ResourceId> dependencies) {
+        const std::vector<ResourceId> list(dependencies);
+        return cache.replace(id, std::move(payload), list);
+    }
+
     std::vector<ResourceUploadRecord> takeUploads() {
         std::vector<ResourceUploadRecord> out;
         cache.takeUploads(out);
@@ -1791,4 +1797,215 @@ TEST_CASE("marking a type for upload is rejected before the type registers and o
     harness.cache.closeLoaders();
 
     REQUIRE_THROWS_AS(harness.cache.markUploaded<CacheResource>(), TechEngineTests::AssertFired);
+}
+
+TEST_CASE("a replaced payload shows behind the live handle, which keeps its slot, generation and count", "[core][resources][cache][replace]") {
+    CacheHarness harness;
+    harness.source.addAsset(ROOT_ID, "root", {});
+    const ResourceHandle<CacheResource> root = harness.request(ROOT_ID);
+    REQUIRE(harness.cache.runLoadingPhase() == std::error_code{});
+
+    REQUIRE(harness.replace(ROOT_ID, CacheResource{"edited"}, {}) == std::error_code{});
+
+    REQUIRE(harness.cache.resolve(root) != nullptr);
+    REQUIRE(harness.cache.resolve(root)->label == "edited");
+    REQUIRE(harness.state(root) == ResourceState::Ready);
+    REQUIRE(harness.acquireCount(root) == 1);
+    REQUIRE(harness.peek(ROOT_ID).slot() == root.slot());
+    REQUIRE(harness.takeUploads().empty());
+}
+
+TEST_CASE("a replacement sends its new dependencies in the order given, loads the new one, keeps the shared one and frees the dropped one", "[core][resources][cache][upload][replace]") {
+    CacheHarness harness;
+    harness.cache.markUploaded<CacheResource>();
+    harness.source.addAsset(ROOT_ID, "root", {DEPENDENCY_ID, LEAF_ID});
+    harness.source.addAsset(DEPENDENCY_ID, "dropped", {});
+    harness.source.addAsset(LEAF_ID, "shared", {});
+    harness.source.addAsset(SECOND_ROOT_ID, "added", {});
+    const ResourceHandle<CacheResource> root = harness.request(ROOT_ID);
+    REQUIRE(harness.cache.runLoadingPhase() == std::error_code{});
+    const ResourceHandle<CacheResource> dropped = harness.peek(DEPENDENCY_ID);
+    const ResourceHandle<CacheResource> shared = harness.peek(LEAF_ID);
+    const std::vector<ResourceUploadRecord> loads = harness.takeUploads();
+    REQUIRE(loads.size() == 3);
+    harness.finishUploads({loads[0], loads[1], loads[2]});
+
+    REQUIRE(harness.replace(ROOT_ID, CacheResource{"edited"}, {LEAF_ID, SECOND_ROOT_ID}) == std::error_code{});
+
+    const std::vector<ResourceUploadRecord> replacements = harness.takeUploads();
+    REQUIRE(replacements.size() == 1);
+    REQUIRE(replacements[0].kind == ResourceUploadKind::Upload);
+    REQUIRE(replacements[0].slot == root.slot());
+    REQUIRE(replacements[0].id == ROOT_ID);
+    REQUIRE(replacements[0].payload == harness.cache.resolve(root));
+    REQUIRE(replacements[0].token > loads[2].token);
+
+    REQUIRE(harness.cache.runLoadingPhase() == std::error_code{});
+
+    const ResourceHandle<CacheResource> added = harness.peek(SECOND_ROOT_ID);
+    REQUIRE(replacements[0].dependencies == std::vector<ResourceSlotId>{shared.slot(), added.slot()});
+    REQUIRE(harness.cache.resolve(added) != nullptr);
+    REQUIRE(harness.cache.resolve(added)->label == "added");
+    REQUIRE(harness.acquireCount(added) == 1);
+    REQUIRE(harness.acquireCount(shared) == 1);
+    REQUIRE_FALSE(harness.exists(dropped));
+}
+
+TEST_CASE("a payload replaced while its upload is in flight stays alive until its own token comes back", "[core][resources][cache][upload][replace]") {
+    CacheHarness harness;
+    harness.cache.markUploaded<WatchedResource>();
+    harness.source.addWatchedAsset(WATCHED_ID, "watched");
+    const ResourceHandle<WatchedResource> handle = harness.request<WatchedResource>(WATCHED_ID);
+    REQUIRE(harness.cache.runLoadingPhase() == std::error_code{});
+    const std::vector<ResourceUploadRecord> firstUploads = harness.takeUploads();
+    REQUIRE(firstUploads.size() == 1);
+    const std::weak_ptr<int> first = watch(firstUploads[0]);
+
+    REQUIRE(harness.replace(WATCHED_ID, WatchedResource{"second"}, {}) == std::error_code{});
+    const std::vector<ResourceUploadRecord> secondUploads = harness.takeUploads();
+    REQUIRE(secondUploads.size() == 1);
+    const std::weak_ptr<int> second = watch(secondUploads[0]);
+    REQUIRE(harness.replace(WATCHED_ID, WatchedResource{"third"}, {}) == std::error_code{});
+    const std::vector<ResourceUploadRecord> thirdUploads = harness.takeUploads();
+    REQUIRE(thirdUploads.size() == 1);
+    const std::weak_ptr<int> third = watch(thirdUploads[0]);
+
+    REQUIRE_FALSE(first.expired());
+    REQUIRE(static_cast<const WatchedResource*>(firstUploads[0].payload)->label == "watched");
+    REQUIRE_FALSE(second.expired());
+    REQUIRE(static_cast<const WatchedResource*>(secondUploads[0].payload)->label == "second");
+
+    harness.finishUploads({secondUploads[0]});
+    REQUIRE_FALSE(first.expired());
+    REQUIRE(second.expired());
+
+    harness.finishUploads({firstUploads[0]});
+    REQUIRE(first.expired());
+
+    harness.finishUploads({thirdUploads[0]});
+    REQUIRE_FALSE(third.expired());
+    REQUIRE(harness.cache.resolve(handle) == thirdUploads[0].payload);
+    REQUIRE(harness.cache.resolve(handle)->label == "third");
+
+    REQUIRE(harness.replace(WATCHED_ID, WatchedResource{"fourth"}, {}) == std::error_code{});
+    REQUIRE(third.expired());
+}
+
+TEST_CASE("a replacement that closes a cycle is refused, and the old payload, dependencies and counts stay", "[core][resources][cache][upload][replace]") {
+    CacheHarness harness;
+    harness.cache.markUploaded<CacheResource>();
+    harness.source.addAsset(ROOT_ID, "root", {DEPENDENCY_ID});
+    harness.source.addAsset(DEPENDENCY_ID, "dependency", {LEAF_ID});
+    harness.source.addAsset(LEAF_ID, "leaf", {});
+    harness.source.addAsset(SECOND_ROOT_ID, "second", {});
+    const ResourceHandle<CacheResource> root = harness.request(ROOT_ID);
+    const ResourceHandle<CacheResource> second = harness.request(SECOND_ROOT_ID);
+    REQUIRE(harness.cache.runLoadingPhase() == std::error_code{});
+    const ResourceHandle<CacheResource> dependency = harness.peek(DEPENDENCY_ID);
+    const ResourceHandle<CacheResource> leaf = harness.peek(LEAF_ID);
+    const CacheResource* payload = harness.cache.resolve(dependency);
+    REQUIRE(harness.takeUploads().size() == 4);
+
+    SECTION("through its holder, after another dependency was acquired") {
+        REQUIRE(harness.replace(DEPENDENCY_ID, CacheResource{"edited"}, {SECOND_ROOT_ID, ROOT_ID}) == ReadError::CyclicReference);
+    }
+
+    SECTION("through itself") {
+        REQUIRE(harness.replace(DEPENDENCY_ID, CacheResource{"edited"}, {DEPENDENCY_ID}) == ReadError::CyclicReference);
+    }
+
+    REQUIRE(harness.cache.runLoadingPhase() == std::error_code{});
+    REQUIRE(harness.takeUploads().empty());
+    REQUIRE(harness.state(dependency) == ResourceState::Ready);
+    REQUIRE(harness.error(dependency) == std::error_code{});
+    REQUIRE(harness.cache.resolve(dependency) == payload);
+    REQUIRE(payload->label == "dependency");
+    REQUIRE(harness.acquireCount(root) == 1);
+    REQUIRE(harness.acquireCount(second) == 1);
+    REQUIRE(harness.acquireCount(dependency) == 1);
+    REQUIRE(harness.acquireCount(leaf) == 1);
+}
+
+TEST_CASE("a replacement of an id the cache does not hold returns UnknownResource and acquires nothing", "[core][resources][cache][upload][replace]") {
+    CacheHarness harness;
+    harness.cache.markUploaded<CacheResource>();
+    harness.source.addAsset(ROOT_ID, "root", {});
+    harness.source.addAsset(DEPENDENCY_ID, "dependency", {});
+    const ResourceHandle<CacheResource> dependency = harness.request(DEPENDENCY_ID);
+    REQUIRE(harness.cache.runLoadingPhase() == std::error_code{});
+    REQUIRE(harness.takeUploads().size() == 1);
+
+    REQUIRE(harness.replace(ROOT_ID, CacheResource{"edited"}, {DEPENDENCY_ID}) == ReadError::UnknownResource);
+
+    REQUIRE(harness.takeUploads().empty());
+    REQUIRE(harness.acquireCount(dependency) == 1);
+}
+
+TEST_CASE("replacing an entry that is not Ready, or as another type, is a programmer error and changes nothing", "[core][resources][cache][upload][replace]") {
+    const TechEngineTests::FatalAssertGuard guard;
+    CacheHarness harness;
+    harness.cache.markUploaded<CacheResource>();
+    harness.source.addAsset(DEPENDENCY_ID, "dependency", {});
+    const ResourceHandle<CacheResource> dependency = harness.request(DEPENDENCY_ID);
+    REQUIRE(harness.cache.runLoadingPhase() == std::error_code{});
+    REQUIRE(harness.takeUploads().size() == 1);
+
+    SECTION("a pending entry, which still loads its file") {
+        harness.source.addAsset(ROOT_ID, "root", {});
+        const ResourceHandle<CacheResource> pending = harness.request(ROOT_ID);
+
+        REQUIRE_THROWS_AS(harness.replace(ROOT_ID, CacheResource{"edited"}, {DEPENDENCY_ID}), TechEngineTests::AssertFired);
+
+        REQUIRE(harness.state(pending) == ResourceState::Pending);
+        REQUIRE(harness.takeUploads().empty());
+        REQUIRE(harness.cache.runLoadingPhase() == std::error_code{});
+        REQUIRE(harness.cache.resolve(pending) != nullptr);
+        REQUIRE(harness.cache.resolve(pending)->label == "root");
+        REQUIRE(harness.takeUploads().size() == 1);
+    }
+
+    SECTION("a failed entry, which keeps its error") {
+        harness.source.addTruncatedAsset(ROOT_ID);
+        const ResourceHandle<CacheResource> failed = harness.request(ROOT_ID);
+        const std::error_code loadError = harness.cache.runLoadingPhase();
+        REQUIRE(loadError != std::error_code{});
+
+        REQUIRE_THROWS_AS(harness.replace(ROOT_ID, CacheResource{"edited"}, {DEPENDENCY_ID}), TechEngineTests::AssertFired);
+
+        REQUIRE(harness.state(failed) == ResourceState::Failed);
+        REQUIRE(harness.error(failed) == loadError);
+        REQUIRE(harness.cache.resolve(failed) == nullptr);
+    }
+
+    SECTION("a Ready entry of another type, which keeps its payload") {
+        harness.source.addAsset(ROOT_ID, "root", {});
+        const ResourceHandle<CacheResource> root = harness.request(ROOT_ID);
+        REQUIRE(harness.cache.runLoadingPhase() == std::error_code{});
+        REQUIRE(harness.takeUploads().size() == 1);
+
+        REQUIRE_THROWS_AS(harness.replace(ROOT_ID, WatchedResource{"edited"}, {DEPENDENCY_ID}), TechEngineTests::AssertFired);
+
+        REQUIRE(harness.cache.resolve(root) != nullptr);
+        REQUIRE(harness.cache.resolve(root)->label == "root");
+    }
+
+    REQUIRE(harness.takeUploads().empty());
+    REQUIRE(harness.acquireCount(dependency) == 1);
+}
+
+TEST_CASE("adding a dependency to an entry of an uploaded type is a programmer error and acquires nothing", "[core][resources][cache][upload]") {
+    const TechEngineTests::FatalAssertGuard guard;
+    CacheHarness harness;
+    harness.cache.markUploaded<CacheResource>();
+    harness.source.addAsset(ROOT_ID, "root", {});
+    harness.source.addAsset(DEPENDENCY_ID, "dependency", {});
+    const ResourceHandle<CacheResource> root = harness.request(ROOT_ID);
+    const ResourceHandle<CacheResource> dependency = harness.request(DEPENDENCY_ID);
+    REQUIRE(harness.cache.runLoadingPhase() == std::error_code{});
+    ResourceSlotId added;
+
+    REQUIRE_THROWS_AS(harness.cache.addDependency(root, DEPENDENCY_ID, added), TechEngineTests::AssertFired);
+
+    REQUIRE(harness.acquireCount(dependency) == 1);
+    REQUIRE_FALSE(added.valid());
 }

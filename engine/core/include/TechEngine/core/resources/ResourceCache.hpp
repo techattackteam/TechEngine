@@ -154,6 +154,13 @@ namespace TechEngine {
             return true;
         }
 
+        // Render finds a payload's dependencies by position, so they are listed in the order the type's loader lists them.
+        // One the cache does not hold yet loads in the next loading phase.
+        template<typename T>
+        std::error_code replace(const ResourceId id, T payload, const std::span<const ResourceId> dependencies) {
+            return replaceEntry(id, resourceTypeTag<T>(), std::unique_ptr<void, ResourcePayloadDeleter>{new T(std::move(payload)), &destroyResourcePayload<T>}, dependencies);
+        }
+
         void submitLoads();
 
         std::error_code removeCompletions();
@@ -228,7 +235,10 @@ namespace TechEngine {
 
         std::error_code publishCompletion(LoadCompletion& completion);
 
-        std::error_code publishReload(ResourceEntry& entry, LoadCompletion& completion);
+        std::error_code replaceEntry(ResourceId id, StringId typeTag, std::unique_ptr<void, ResourcePayloadDeleter> payload, std::span<const ResourceId> dependencies);
+
+        // Moves from `payload` only on success, because a reload refused as a cycle is published again.
+        std::error_code replacePayload(ResourceSlotId slot, ResourceEntry& entry, StringId typeTag, std::unique_ptr<void, ResourcePayloadDeleter>& payload, std::span<const ResourceId> dependencies);
 
         void freeEntry(ResourceSlotId slot);
 

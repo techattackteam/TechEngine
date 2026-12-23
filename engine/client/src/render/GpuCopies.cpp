@@ -33,24 +33,15 @@ namespace TechEngine {
                 copy.typeTag = record.typeTag;
                 copy.id = record.id;
                 copy.dependencies = record.dependencies;
-                if (record.typeTag == MESH_TYPE_TAG) {
-                    uploadMesh(record, copy);
-                } else if (record.typeTag == TEXTURE_TYPE_TAG) {
-                    uploadTexture(record, copy);
-                } else if (record.typeTag == MATERIAL_TYPE_TAG) {
-                    uploadMaterial(record, copy);
-                } else if (record.typeTag == SHADER_TYPE_TAG) {
-                    uploadShader(record, copy);
-                } else if (record.typeTag == RENDERER_SETTINGS_TYPE_TAG) {
-                    uploadRendererSettings(record, copy);
-                } else {
-                    TE_LOGGER_WARN("GpuCopies: no upload handler for {0}", record.typeTag);
+                const std::error_code uploadError = upload(record, copy);
+                if (uploadError) {
+                    TE_LOGGER_ERROR("GpuCopies: {0} {1:#018x} was not uploaded: {2}", record.typeTag, record.id.value(), uploadError.message());
                 }
                 // Only after the handler: a material reload reads the copy it replaces to keep its record.
                 const auto existing = m_copies.find(record.slot);
                 if (existing == m_copies.end()) {
                     m_copies.emplace(record.slot, std::move(copy));
-                } else {
+                } else if (!uploadError) {
                     GpuCopy replaced = std::exchange(existing->second, std::move(copy));
                     if (replaced.typeTag == MATERIAL_TYPE_TAG) {
                         replaced.materialRecord = DEFAULT_MATERIAL_RECORD;
@@ -213,24 +204,40 @@ namespace TechEngine {
         m_retired.clear();
     }
 
-    void GpuCopies::uploadMesh(const ResourceUploadRecord& record, GpuCopy& copy) {
-        const Mesh& mesh = *static_cast<const Mesh*>(record.payload);
-        const std::error_code error = m_geometry.place(mesh, copy.geometry);
-        if (error) {
-            TE_LOGGER_ERROR("GpuCopies: mesh {0:#018x} was not placed in the geometry buffers: {1}", record.id.value(), error.message());
+    std::error_code GpuCopies::upload(const ResourceUploadRecord& record, GpuCopy& copy) {
+        if (record.typeTag == MESH_TYPE_TAG) {
+            return uploadMesh(record, copy);
         }
-        resolveMeshSlots(mesh, record.dependencies, copy.meshSlots);
+        if (record.typeTag == TEXTURE_TYPE_TAG) {
+            return uploadTexture(record, copy);
+        }
+        if (record.typeTag == MATERIAL_TYPE_TAG) {
+            return uploadMaterial(record, copy);
+        }
+        if (record.typeTag == SHADER_TYPE_TAG) {
+            return uploadShader(record, copy);
+        }
+        if (record.typeTag == RENDERER_SETTINGS_TYPE_TAG) {
+            return uploadRendererSettings(record, copy);
+        }
+        TE_LOGGER_WARN("GpuCopies: no upload handler for {0}", record.typeTag);
+        return {};
     }
 
-    void GpuCopies::uploadTexture(const ResourceUploadRecord& record, GpuCopy& copy) {
+    std::error_code GpuCopies::uploadMesh(const ResourceUploadRecord& record, GpuCopy& copy) {
+        const Mesh& mesh = *static_cast<const Mesh*>(record.payload);
+        resolveMeshSlots(mesh, record.dependencies, copy.meshSlots);
+        return m_geometry.place(mesh, copy.geometry);
+    }
+
+    std::error_code GpuCopies::uploadTexture(const ResourceUploadRecord& record, GpuCopy& copy) {
         const Texture& texture = *static_cast<const Texture*>(record.payload);
         const std::string debugName = std::format("Texture {0:#018x}", record.id.value());
         TextureDescription description = describeTexture(texture);
         description.debugName = debugName;
         const std::error_code createError = m_device->createTexture(description, copy.texture);
         if (createError) {
-            TE_LOGGER_ERROR("GpuCopies: texture {0:#018x} was not created: {1}", record.id.value(), createError.message());
-            return;
+            return createError;
         }
         for (std::size_t level = 0; level < texture.mips.size(); level++) {
             m_device->updateTexture(copy.texture, static_cast<std::uint32_t>(level), texture.mips[level]);
@@ -238,9 +245,10 @@ namespace TechEngine {
         copy.textureHeight = texture.height;
         m_device->makeTextureResident(copy.texture);
         refreshMaterialsNaming(record.slot, m_device->getBindlessHandle(copy.texture));
+        return {};
     }
 
-    void GpuCopies::uploadMaterial(const ResourceUploadRecord& record, GpuCopy& copy) {
+    std::error_code GpuCopies::uploadMaterial(const ResourceUploadRecord& record, GpuCopy& copy) {
         const Material& material = *static_cast<const Material*>(record.payload);
         GpuMaterial gpuMaterial;
         gpuMaterial.albedo = material.baseColorFactor;
@@ -267,23 +275,24 @@ namespace TechEngine {
         const bool reload = previous != nullptr && previous->materialRecord != DEFAULT_MATERIAL_RECORD;
         copy.materialRecord = reload ? previous->materialRecord : m_materials.allocate();
         const std::error_code writeError = m_materials.write(copy.materialRecord, gpuMaterial);
-        if (writeError) {
-            TE_LOGGER_ERROR("GpuCopies: material {0:#018x} was not written to record {1}: {2}", record.id.value(), copy.materialRecord, writeError.message());
+        if (writeError && !reload) {
             m_materials.free(copy.materialRecord);
             copy.materialRecord = DEFAULT_MATERIAL_RECORD;
         }
+        return writeError;
     }
 
-    void GpuCopies::uploadShader(const ResourceUploadRecord& record, GpuCopy& copy) {
+    std::error_code GpuCopies::uploadShader(const ResourceUploadRecord& record, GpuCopy& copy) {
         const Shader& shader = *static_cast<const Shader*>(record.payload);
         const ShaderStageSource* vertex = shader.findStage(ShaderStage::Vertex);
         const ShaderStageSource* fragment = shader.findStage(ShaderStage::Fragment);
         copy.vertexShaderSource = vertex != nullptr ? vertex->source : std::string();
         copy.fragmentShaderSource = fragment != nullptr ? fragment->source : std::string();
         m_shaderGeneration++;
+        return {};
     }
 
-    void GpuCopies::uploadRendererSettings(const ResourceUploadRecord& record, GpuCopy& copy) {
+    std::error_code GpuCopies::uploadRendererSettings(const ResourceUploadRecord& record, GpuCopy& copy) {
         const RendererSettings& settings = *static_cast<const RendererSettings*>(record.payload);
         copy.forwardShader = {};
         copy.shapeShader = {};
@@ -318,6 +327,7 @@ namespace TechEngine {
         takeSlot(settings.skyPrefilterShader, copy.skyPrefilterShader);
         takeSlot(settings.skyShShader, copy.skyShShader);
         m_shaderGeneration++;
+        return {};
     }
 
     void GpuCopies::refreshMaterialsNaming(const ResourceSlotId texture, const std::uint64_t bindlessHandle) {

@@ -28,6 +28,8 @@ namespace TechEngine {
         std::chrono::steady_clock::time_point m_lastPresent;
         Window* m_window = nullptr;
 
+        std::error_code m_nextBufferError;
+
     public:
         NullRenderDevice() = default;
 
@@ -47,6 +49,9 @@ namespace TechEngine {
         void updateBuffer(BufferHandle buffer, std::size_t offset, std::span<const std::byte> data) override;
 
         void destroyBuffer(BufferHandle buffer) override;
+
+        // The next createBuffer with a valid description creates nothing and returns `error`, once.
+        void failNextBuffer(std::error_code error);
 #pragma endregion
 
 #pragma region Textures

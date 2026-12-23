@@ -31,7 +31,7 @@ namespace TechEngine {
 
     std::error_code MaterialBuffer::write(const std::uint32_t record, const GpuMaterial& material) {
         m_records[record] = material;
-        if (m_bufferCapacity < m_records.size()) {
+        if (record >= m_bufferCapacity) {
             return growBuffer();
         }
         const std::size_t offset = static_cast<std::size_t>(record) * sizeof(GpuMaterial);

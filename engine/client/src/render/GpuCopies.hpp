@@ -132,15 +132,18 @@ namespace TechEngine {
 
         void destroyTexture(GpuCopy& copy);
 
-        void uploadMesh(const ResourceUploadRecord& record, GpuCopy& copy);
+        // A handler that fails leaves nothing in `copy` that has to be freed.
+        std::error_code upload(const ResourceUploadRecord& record, GpuCopy& copy);
 
-        void uploadTexture(const ResourceUploadRecord& record, GpuCopy& copy);
+        std::error_code uploadMesh(const ResourceUploadRecord& record, GpuCopy& copy);
 
-        void uploadMaterial(const ResourceUploadRecord& record, GpuCopy& copy);
+        std::error_code uploadTexture(const ResourceUploadRecord& record, GpuCopy& copy);
 
-        void uploadShader(const ResourceUploadRecord& record, GpuCopy& copy);
+        std::error_code uploadMaterial(const ResourceUploadRecord& record, GpuCopy& copy);
 
-        void uploadRendererSettings(const ResourceUploadRecord& record, GpuCopy& copy);
+        std::error_code uploadShader(const ResourceUploadRecord& record, GpuCopy& copy);
+
+        std::error_code uploadRendererSettings(const ResourceUploadRecord& record, GpuCopy& copy);
 
         void refreshMaterialsNaming(ResourceSlotId texture, std::uint64_t bindlessHandle);
 
