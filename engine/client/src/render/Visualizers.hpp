@@ -11,6 +11,7 @@ namespace TechEngine {
     struct FramePacket;
     struct PacketCameraPath;
     struct PacketSceneCamera;
+    struct SpotCone;
 
     struct ShapeVertex {
         Vec3 position = Vec3(0.0f);
@@ -65,7 +66,7 @@ namespace TechEngine {
 
         void addPointLight(const Mat4& world, float range, const Vec4& color);
 
-        void addSpotLight(const Mat4& world, float range, float innerConeAngle, float outerConeAngle, const Vec4& color);
+        void addSpotLight(const Mat4& world, float range, const SpotCone& cone, const Vec4& color);
 
         void addSun(const Mat4& world, const Vec4& color);
 

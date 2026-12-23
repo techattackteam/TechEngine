@@ -128,6 +128,26 @@ TEST_CASE("a camera's frustum joins its near and far rectangles with twelve line
     }
 }
 
+TEST_CASE("a camera whose far plane is before its near one draws the frustum it projects with", "[client][render][visualizers]") {
+    Visualizers visualizers;
+    FramePacket packet;
+    packet.cameras.push_back(cameraAt(Entity{0, 0}, Mat4(1.0f), 90.0f, 10.0f, 1.0f));
+    visualizers.build(packet, {});
+
+    const TechEngine::ClipPlanes planes = packet.cameras[0].camera.settings.getClipPlanes();
+    const std::vector<ShapeVertex>& vertices = visualizers.getVertices();
+    REQUIRE(vertices.size() == FRUSTUM_VERTICES);
+    float nearest = -vertices[0].position.z;
+    float farthest = nearest;
+    for (const ShapeVertex& vertex: vertices) {
+        nearest = std::min(nearest, -vertex.position.z);
+        farthest = std::max(farthest, -vertex.position.z);
+    }
+    CHECK(nearest == Approx(10.0f));
+    CHECK(farthest == Approx(planes.farPlane));
+    CHECK(farthest > nearest);
+}
+
 TEST_CASE("a turned camera's frustum opens along its local -Z", "[client][render][visualizers]") {
     Visualizers visualizers;
     FramePacket packet;
@@ -186,7 +206,7 @@ TEST_CASE("a spot light's cone runs from its position along its local -Z and its
     CHECK(countNear(vertices, position) == 4);
 }
 
-TEST_CASE("a spot light draws its inner cone only when it is narrower than the outer one, and clamps its angles to 90 degrees", "[client][render][visualizers]") {
+TEST_CASE("a spot light draws the cone it lights: its inner circle inside the outer one, and its angles in range", "[client][render][visualizers]") {
     Visualizers visualizers;
     FramePacket packet;
 
@@ -196,11 +216,16 @@ TEST_CASE("a spot light draws its inner cone only when it is narrower than the o
         CHECK(visualizers.getVertices().size() == CONE_VERTICES + CIRCLE_VERTICES);
     }
 
-    SECTION("an inner angle equal to or over the outer one adds nothing") {
+    SECTION("an inner angle equal to or over the outer one adds its circle just inside the outer one") {
         packet.spotLights.push_back(spotLightAt(Entity{0, 0}, Mat4(1.0f), 4.0f, 40.0f, 40.0f));
         packet.spotLights.push_back(spotLightAt(Entity{1, 0}, Mat4(1.0f), 4.0f, 60.0f, 40.0f));
         visualizers.build(packet, {});
-        CHECK(visualizers.getVertices().size() == 2 * CONE_VERTICES);
+        const std::vector<ShapeVertex>& vertices = visualizers.getVertices();
+        REQUIRE(vertices.size() == 2 * (CONE_VERTICES + CIRCLE_VERTICES));
+        const float rimRadius = 4.0f * std::sin(glm::radians(40.0f));
+        for (const ShapeVertex& vertex: vertices) {
+            CHECK(glm::length(TechEngine::Vec2(vertex.position)) <= rimRadius + TOLERANCE);
+        }
     }
 
     SECTION("an outer angle past 90 degrees opens to a flat disc of the range") {
@@ -215,14 +240,15 @@ TEST_CASE("a spot light draws its inner cone only when it is narrower than the o
         }
     }
 
-    SECTION("a negative outer angle closes to a line along the axis") {
+    SECTION("an outer angle under the narrowest one is drawn at the narrowest one") {
         packet.spotLights.push_back(spotLightAt(Entity{0, 0}, Mat4(1.0f), 4.0f, -10.0f, -5.0f));
         visualizers.build(packet, {});
         const std::vector<ShapeVertex>& vertices = visualizers.getVertices();
         REQUIRE(vertices.size() == CONE_VERTICES);
+        const float rimRadius = 4.0f * std::sin(glm::radians(SpotLight::MIN_OUTER_CONE_ANGLE));
         for (const ShapeVertex& vertex: vertices) {
-            CHECK(vertex.position.x == Approx(0.0f).margin(TOLERANCE));
-            CHECK(vertex.position.y == Approx(0.0f).margin(TOLERANCE));
+            const float radius = glm::length(TechEngine::Vec2(vertex.position));
+            CHECK((radius < TOLERANCE || radius == Approx(rimRadius)));
         }
     }
 }

@@ -38,7 +38,7 @@ namespace TechEngine {
         }
         for (const PacketLight<SpotLight>& light: packet.spotLights) {
             const Vec4& color = isSelected(light.entity) ? SELECTED_LIGHT_VISUALIZER_COLOR : LIGHT_VISUALIZER_COLOR;
-            addSpotLight(light.world, light.light.range, light.light.innerConeAngle, light.light.outerConeAngle, color);
+            addSpotLight(light.world, light.light.range, light.light.getCone(), color);
         }
         for (const PacketLight<DirectionalLight>& light: packet.directionalLights) {
             addSun(light.world, isSelected(light.entity) ? SELECTED_LIGHT_VISUALIZER_COLOR : LIGHT_VISUALIZER_COLOR);
@@ -70,7 +70,8 @@ namespace TechEngine {
         const Camera& settings = camera.camera.settings;
         const float slope = std::tan(glm::radians(settings.verticalFieldOfView) * 0.5f);
         std::array<Vec3, 8> corners{};
-        const std::array<float, 2> distances{settings.nearPlane, settings.farPlane};
+        const ClipPlanes planes = settings.getClipPlanes();
+        const std::array<float, 2> distances{planes.nearPlane, planes.farPlane};
         for (std::size_t plane = 0; plane < distances.size(); plane++) {
             const float halfHeight = slope * distances[plane];
             const float halfWidth = halfHeight * CAMERA_VISUALIZER_ASPECT;
@@ -187,13 +188,13 @@ namespace TechEngine {
         addCircle(center, Vec3(0.0f, 1.0f, 0.0f), Vec3(0.0f, 0.0f, 1.0f), range, color);
     }
 
-    void Visualizers::addSpotLight(const Mat4& world, const float range, const float innerConeAngle, const float outerConeAngle, const Vec4& color) {
+    void Visualizers::addSpotLight(const Mat4& world, const float range, const SpotCone& cone, const Vec4& color) {
         const Vec3 apex = Vec3(world[3]);
         const Vec3 right = getAxis(world, 0, Vec3(1.0f, 0.0f, 0.0f));
         const Vec3 up = getAxis(world, 1, Vec3(0.0f, 1.0f, 0.0f));
         const Vec3 forward = -getAxis(world, 2, Vec3(0.0f, 0.0f, 1.0f));
 
-        const float outer = glm::radians(std::clamp(outerConeAngle, 0.0f, 90.0f));
+        const float outer = glm::radians(cone.outerAngle);
         const Vec3 rimCenter = apex + forward * (range * std::cos(outer));
         const float rimRadius = range * std::sin(outer);
         addCircle(rimCenter, right, up, rimRadius, color);
@@ -201,8 +202,8 @@ namespace TechEngine {
             addLine(apex, rimCenter + edge * rimRadius, color);
         }
 
-        const float inner = glm::radians(std::clamp(innerConeAngle, 0.0f, 90.0f));
-        if (inner > 0.0f && inner < outer) {
+        const float inner = glm::radians(cone.innerAngle);
+        if (inner > 0.0f) {
             addCircle(apex + forward * (range * std::cos(inner)), right, up, range * std::sin(inner), color);
         }
     }

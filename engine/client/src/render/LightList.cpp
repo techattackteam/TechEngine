@@ -43,9 +43,10 @@ namespace TechEngine {
             gpuLight.position = Vec3(world[3]);
             gpuLight.inverseRangeSquared = 1.0f / (light.range * light.range);
             gpuLight.direction = -glm::normalize(axis);
-            gpuLight.intensity = getSpotIntensity(light.luminousPower, light.outerConeAngle) * light.color;
-            gpuLight.coneScale = getConeScale(light.innerConeAngle, light.outerConeAngle);
-            gpuLight.coneOffset = getConeOffset(light.outerConeAngle, gpuLight.coneScale);
+            const SpotCone cone = light.getCone();
+            gpuLight.intensity = getSpotIntensity(light.luminousPower, cone) * light.color;
+            gpuLight.coneScale = getConeScale(cone);
+            gpuLight.coneOffset = getConeOffset(cone, gpuLight.coneScale);
             m_lights.push_back(gpuLight);
         }
     }
@@ -58,16 +59,15 @@ namespace TechEngine {
         return luminousPower / (4.0f * glm::pi<float>());
     }
 
-    float LightList::getSpotIntensity(const float luminousPower, const float outerConeAngle) {
-        const float outer = glm::radians(glm::max(outerConeAngle, MIN_SPOT_OUTER_ANGLE));
-        return luminousPower / (2.0f * glm::pi<float>() * (1.0f - glm::cos(outer)));
+    float LightList::getSpotIntensity(const float luminousPower, const SpotCone& cone) {
+        return luminousPower / (2.0f * glm::pi<float>() * (1.0f - glm::cos(glm::radians(cone.outerAngle))));
     }
 
-    float LightList::getConeScale(const float innerConeAngle, const float outerConeAngle) {
-        return 1.0f / glm::max(glm::cos(glm::radians(innerConeAngle)) - glm::cos(glm::radians(outerConeAngle)), 0.001f);
+    float LightList::getConeScale(const SpotCone& cone) {
+        return 1.0f / (glm::cos(glm::radians(cone.innerAngle)) - glm::cos(glm::radians(cone.outerAngle)));
     }
 
-    float LightList::getConeOffset(const float outerConeAngle, const float coneScale) {
-        return -glm::cos(glm::radians(outerConeAngle)) * coneScale;
+    float LightList::getConeOffset(const SpotCone& cone, const float coneScale) {
+        return -glm::cos(glm::radians(cone.outerAngle)) * coneScale;
     }
 }

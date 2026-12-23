@@ -6,6 +6,7 @@
 
 namespace TechEngine {
     struct FrameView;
+    struct SpotCone;
 
     struct GpuLight {
         // 1. block --- 16 bytes ---
@@ -22,14 +23,11 @@ namespace TechEngine {
 
     static_assert(sizeof(GpuLight) == 48, "a light is three vec4s in the shader's std430 buffer");
 
-    // Angles are in degrees, as the light components hold them.
     class LightList {
     private:
         std::vector<GpuLight> m_lights;
 
     public:
-        static constexpr float MIN_SPOT_OUTER_ANGLE = 0.5f;
-
         // Point lights first, then spot lights. A light whose range is 0 reaches nothing and is left out, and so is a spot
         // light whose entity is scaled to 0 along Z.
         void build(const FrameView& frame);
@@ -38,11 +36,11 @@ namespace TechEngine {
 
         static float getPointIntensity(float luminousPower);
 
-        // An outer angle under MIN_SPOT_OUTER_ANGLE counts as that angle.
-        static float getSpotIntensity(float luminousPower, float outerConeAngle);
+        // A cone with no width divides by zero here, so it must come from SpotLight::getCone().
+        static float getSpotIntensity(float luminousPower, const SpotCone& cone);
 
-        static float getConeScale(float innerConeAngle, float outerConeAngle);
+        static float getConeScale(const SpotCone& cone);
 
-        static float getConeOffset(float outerConeAngle, float coneScale);
+        static float getConeOffset(const SpotCone& cone, float coneScale);
     };
 }

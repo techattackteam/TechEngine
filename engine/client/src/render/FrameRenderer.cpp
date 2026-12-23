@@ -277,7 +277,7 @@ namespace TechEngine {
         ForwardFrameUniforms uniforms;
         uniforms.viewProjection = getViewProjection(camera, view.extent);
         uniforms.cameraPosition = Vec3(camera.world[3]);
-        uniforms.farPlane = camera.settings.farPlane;
+        uniforms.farPlane = camera.settings.getClipPlanes().farPlane;
         uniforms.viewMode = static_cast<std::uint32_t>(view.viewMode);
         uniforms.exposure = view.viewMode == ViewMode::Lit ? getExposure(camera.settings.exposure) : 1.0F;
         uniforms.dfgTable = m_dfgTable.valid() ? m_device->getBindlessHandle(m_dfgTable) : 0;

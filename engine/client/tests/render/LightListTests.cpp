@@ -11,9 +11,11 @@
 #include <catch2/catch_test_macros.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <numbers>
+#include <vector>
 
 using TechEngine::Entity;
 using TechEngine::FramePacket;
@@ -21,6 +23,8 @@ using TechEngine::FrameView;
 using TechEngine::GpuLight;
 using TechEngine::LightList;
 using TechEngine::Mat4;
+using TechEngine::SpotCone;
+using TechEngine::SpotLight;
 using TechEngine::Vec3;
 
 static constexpr double PI = std::numbers::pi;
@@ -49,6 +53,24 @@ static void addSpotLight(FramePacket& packet, FrameView& view, const Mat4& world
     view.spotLightWorlds.push_back(world);
 }
 
+static GpuLight buildSpotLight(const float innerConeAngle, const float outerConeAngle) {
+    FramePacket packet;
+    FrameView view;
+    view.packet = &packet;
+    addSpotLight(packet, view, Mat4(1.0f), innerConeAngle, outerConeAngle);
+    LightList list;
+    list.build(view);
+    REQUIRE(list.getLights().size() == 1);
+    return list.getLights()[0];
+}
+
+// The cone term of lightLocal in Forward.frag.glsl, in floats as the shader computes it.
+static float coneAttenuationAt(const GpuLight& light, const float degreesFromAxis) {
+    const float cosine = std::cos(glm::radians(degreesFromAxis));
+    const float cone = std::clamp(cosine * light.coneScale + light.coneOffset, 0.0f, 1.0f);
+    return cone * cone;
+}
+
 static float lengthOf(const Vec3& vector) {
     return glm::length(vector);
 }
@@ -60,23 +82,21 @@ TEST_CASE("a point light's intensity is its lumens over 4 pi, and no lumens give
 }
 
 TEST_CASE("a spot light's intensity is its lumens over its cone's solid angle, so a narrower cone is brighter", "[client][lights]") {
-    CHECK(LightList::getSpotIntensity(800.0f, 90.0f) == Catch::Approx(800.0 / (2.0 * PI)));
-    CHECK(LightList::getSpotIntensity(800.0f, 60.0f) == Catch::Approx(800.0 / PI));
-    CHECK(LightList::getSpotIntensity(800.0f, 45.0f) == Catch::Approx(800.0 / (2.0 * PI * (1.0 - cosineOfDegrees(45.0)))));
-    CHECK(LightList::getSpotIntensity(800.0f, 20.0f) > LightList::getSpotIntensity(800.0f, 45.0f));
-    CHECK(LightList::getSpotIntensity(0.0f, 45.0f) == 0.0f);
-}
-
-TEST_CASE("a spot light whose outer angle is under the minimum is as bright as one at the minimum, and finite at 0", "[client][lights]") {
-    const float atMinimum = LightList::getSpotIntensity(800.0f, LightList::MIN_SPOT_OUTER_ANGLE);
-    CHECK(std::isfinite(atMinimum));
-    CHECK(LightList::getSpotIntensity(800.0f, 0.0f) == Catch::Approx(atMinimum));
-    CHECK(LightList::getSpotIntensity(800.0f, LightList::MIN_SPOT_OUTER_ANGLE / 2.0f) == Catch::Approx(atMinimum));
+    CHECK(LightList::getSpotIntensity(800.0f, SpotCone{0.0f, 90.0f}) == Catch::Approx(800.0 / (2.0 * PI)));
+    CHECK(LightList::getSpotIntensity(800.0f, SpotCone{0.0f, 60.0f}) == Catch::Approx(800.0 / PI));
+    CHECK(LightList::getSpotIntensity(800.0f, SpotCone{0.0f, 45.0f}) == Catch::Approx(800.0 / (2.0 * PI * (1.0 - cosineOfDegrees(45.0)))));
+    // 32-bit rounding in 1 - cos alone is up to 0.03% off at these angles.
+    CHECK(LightList::getSpotIntensity(800.0f, SpotCone{0.0f, 1.0f}) == Catch::Approx(800.0 / (2.0 * PI * (1.0 - cosineOfDegrees(1.0)))).epsilon(0.001));
+    CHECK(LightList::getSpotIntensity(800.0f, SpotCone{0.0f, 0.5f}) == Catch::Approx(800.0 / (2.0 * PI * (1.0 - cosineOfDegrees(0.5)))).epsilon(0.001));
+    CHECK(LightList::getSpotIntensity(800.0f, SpotCone{0.0f, 20.0f}) > LightList::getSpotIntensity(800.0f, SpotCone{0.0f, 45.0f}));
+    CHECK(LightList::getSpotIntensity(800.0f, SpotCone{30.0f, 45.0f}) == LightList::getSpotIntensity(800.0f, SpotCone{0.0f, 45.0f}));
+    CHECK(LightList::getSpotIntensity(0.0f, SpotCone{0.0f, 45.0f}) == 0.0f);
 }
 
 TEST_CASE("the cone's scale and offset make its term 1 at the inner angle and 0 at the outer", "[client][lights]") {
-    const float scale = LightList::getConeScale(20.0f, 45.0f);
-    const float offset = LightList::getConeOffset(45.0f, scale);
+    const SpotCone cone{20.0f, 45.0f};
+    const float scale = LightList::getConeScale(cone);
+    const float offset = LightList::getConeOffset(cone, scale);
     CHECK(scale == Catch::Approx(1.0 / (cosineOfDegrees(20.0) - cosineOfDegrees(45.0))));
     CHECK(offset == Catch::Approx(-cosineOfDegrees(45.0) * scale));
     CHECK(cosineOfDegrees(20.0) * scale + offset == Catch::Approx(1.0));
@@ -85,10 +105,65 @@ TEST_CASE("the cone's scale and offset make its term 1 at the inner angle and 0 
     CHECK(cosineOfDegrees(32.5) * scale + offset < 1.0);
 }
 
-TEST_CASE("a cone whose inner angle meets or passes its outer angle has a hard edge, not a division by zero", "[client][lights]") {
-    CHECK(LightList::getConeScale(45.0f, 45.0f) == Catch::Approx(1000.0));
-    CHECK(LightList::getConeScale(60.0f, 45.0f) == Catch::Approx(1000.0));
-    CHECK(std::isfinite(LightList::getConeOffset(45.0f, LightList::getConeScale(45.0f, 45.0f))));
+TEST_CASE("a spot light with a zero or tiny outer angle is the same light as one at the narrowest angle, and is finite", "[client][lights][cone]") {
+    const GpuLight narrowest = buildSpotLight(0.0f, SpotLight::MIN_OUTER_CONE_ANGLE);
+    REQUIRE(std::isfinite(narrowest.intensity.x));
+    REQUIRE(narrowest.intensity.x > 0.0f);
+    for (const float outer: {0.0f, 0.25f, -5.0f}) {
+        INFO("outer " << outer);
+        const GpuLight light = buildSpotLight(0.0f, outer);
+        CHECK(light.intensity.x == narrowest.intensity.x);
+        CHECK(light.coneScale == narrowest.coneScale);
+        CHECK(light.coneOffset == narrowest.coneOffset);
+    }
+}
+
+TEST_CASE("every spot light is full on its axis and dark at its outer angle, however narrow its cone", "[client][lights][cone]") {
+    struct Case {
+        float inner;
+        float outer;
+        float litOuter;
+    };
+    const std::vector<Case> cases{
+        {0.0f, 0.0f, 0.5f},
+        {0.0f, 0.5f, 0.5f},
+        {0.5f, 0.5f, 0.5f},
+        {0.0f, 1.0f, 1.0f},
+        {1.0f, 1.0f, 1.0f},
+        {0.0f, 2.5f, 2.5f},
+        {0.0f, 45.0f, 45.0f},
+        {20.0f, 45.0f, 45.0f},
+        {45.0f, 45.0f, 45.0f},
+        {60.0f, 45.0f, 45.0f},
+        {90.0f, 90.0f, 90.0f},
+    };
+    for (const Case& angles: cases) {
+        INFO("inner " << angles.inner << ", outer " << angles.outer);
+        const GpuLight light = buildSpotLight(angles.inner, angles.outer);
+        CHECK(coneAttenuationAt(light, 0.0f) == Catch::Approx(1.0f).margin(0.01));
+        CHECK(coneAttenuationAt(light, angles.litOuter) == Catch::Approx(0.0f).margin(0.001));
+        CHECK(coneAttenuationAt(light, angles.litOuter * 1.5f) == 0.0f);
+    }
+}
+
+TEST_CASE("a narrow cone still fades between its axis and its outer angle", "[client][lights][cone]") {
+    const GpuLight light = buildSpotLight(0.0f, 1.0f);
+    const float nearAxis = coneAttenuationAt(light, 0.25f);
+    const float nearEdge = coneAttenuationAt(light, 0.75f);
+    CHECK(nearAxis < 1.0f);
+    CHECK(nearAxis > nearEdge);
+    CHECK(nearEdge > 0.0f);
+}
+
+TEST_CASE("a cone whose inner angle meets or passes its outer angle has a hard edge at the outer angle", "[client][lights][cone]") {
+    for (const float inner: {45.0f, 60.0f, 90.0f}) {
+        INFO("inner " << inner);
+        const GpuLight light = buildSpotLight(inner, 45.0f);
+        REQUIRE(std::isfinite(light.coneScale));
+        REQUIRE(std::isfinite(light.coneOffset));
+        CHECK(coneAttenuationAt(light, 44.8f) == Catch::Approx(1.0f));
+        CHECK(coneAttenuationAt(light, 45.01f) == 0.0f);
+    }
 }
 
 TEST_CASE("a frame with no packet builds no lights, and a rebuild drops the previous frame's", "[client][lights]") {
@@ -127,9 +202,9 @@ TEST_CASE("the list holds the point lights, then the spot lights, each at its in
     CHECK(second.position.x == Catch::Approx(-4.0f));
     CHECK(second.inverseRangeSquared == Catch::Approx(1.0 / 25.0));
     CHECK(spot.position.y == Catch::Approx(5.0f));
-    CHECK(spot.intensity.x == Catch::Approx(LightList::getSpotIntensity(800.0f, 30.0f)));
-    CHECK(spot.coneScale == Catch::Approx(LightList::getConeScale(10.0f, 30.0f)));
-    CHECK(spot.coneOffset == Catch::Approx(LightList::getConeOffset(30.0f, spot.coneScale)));
+    CHECK(spot.intensity.x == Catch::Approx(LightList::getSpotIntensity(800.0f, SpotCone{10.0f, 30.0f})));
+    CHECK(spot.coneScale == Catch::Approx(LightList::getConeScale(SpotCone{10.0f, 30.0f})));
+    CHECK(spot.coneOffset == Catch::Approx(LightList::getConeOffset(SpotCone{10.0f, 30.0f}, spot.coneScale)));
 }
 
 TEST_CASE("a light's intensity is its colour times its candela", "[client][lights]") {
