@@ -1,9 +1,11 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/base/stringid/StringId.hpp>
+#include <TechEngine/core/components/Camera.hpp>
 #include <TechEngine/core/components/Hierarchy.hpp>
 #include <TechEngine/core/components/MeshRenderer.hpp>
 #include <TechEngine/core/components/Name.hpp>
 #include <TechEngine/core/components/Transform.hpp>
+#include <TechEngine/core/components/light/SpotLight.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
 #include <TechEngine/core/resources/ResourceCache.hpp>
 #include <TechEngine/core/resources/ResourceHandle.hpp>
@@ -11,12 +13,14 @@
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
 #include <TechEngine/core/scene/ComponentTypeId.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
+#include <TechEngine/core/scene/Scene.hpp>
 #include <TechEngine/core/serialization/Writer.hpp>
 
 #include <edit/fields/FieldValue.hpp>
 #include <edit/scene/AssetEditHarness.hpp>
 #include <edit/scene/InspectorCommands.hpp>
 #include <edit/session/EditRecord.hpp>
+#include <edit/session/EditSession.hpp>
 #include <edit/session/EditTestScene.hpp>
 #include <edit/snapshot/EditorSnapshot.hpp>
 
@@ -35,6 +39,7 @@
 #include <vector>
 
 using TechEngine::AddComponentCommand;
+using TechEngine::Camera;
 using TechEngine::ComponentAddedRecord;
 using TechEngine::ComponentRemovedRecord;
 using TechEngine::ComponentRow;
@@ -56,6 +61,7 @@ using TechEngine::SetAssetFieldCommand;
 using TechEngine::SetFieldCommand;
 using TechEngine::SetRotationAxisCommand;
 using TechEngine::SetWorldAxisCommand;
+using TechEngine::SpotLight;
 using TechEngine::Transform;
 using TechEngine::TransformPart;
 using TechEngine::TransformValues;
@@ -189,7 +195,7 @@ TEST_CASE("set field writes every editable kind, including the fields after the 
     };
     const std::vector<FieldEdit> edits = {
         {SAMPLE_ENABLED_FIELD, FieldValue{false}, FieldValue{true}},
-        {SAMPLE_COUNT_FIELD, FieldValue{std::numeric_limits<std::int32_t>::min()}, FieldValue{std::int32_t{3}}},
+        {SAMPLE_COUNT_FIELD, FieldValue{std::int32_t{10}}, FieldValue{std::int32_t{3}}},
         {SAMPLE_LAYER_FIELD, FieldValue{std::numeric_limits<std::uint8_t>::max()}, FieldValue{std::uint8_t{1}}},
         {SAMPLE_WEIGHT_FIELD, FieldValue{-2.25}, FieldValue{0.5}},
         {SAMPLE_LABEL_FIELD, FieldValue{std::string("Changed")}, FieldValue{std::string("Sample")}},
@@ -209,7 +215,7 @@ TEST_CASE("set field writes every editable kind, including the fields after the 
 
     const InspectedSample& sample = edit.scene.getComponent<InspectedSample>(entity);
     CHECK_FALSE(sample.enabled);
-    CHECK(sample.count == std::numeric_limits<std::int32_t>::min());
+    CHECK(sample.count == 10);
     CHECK(sample.layer == std::numeric_limits<std::uint8_t>::max());
     CHECK(sample.weight == -2.25);
     CHECK(sample.label == "Changed");
@@ -233,6 +239,209 @@ TEST_CASE("set field writes every editable kind, including the fields after the 
         CHECK(record->oldValue == edits[i].oldValue);
         CHECK(row.fields[edits[i].field].value == edits[i].value);
     }
+}
+
+TEST_CASE("set field stops a number at its field's range, and records only a change to what the field holds", "[editor][edit][commands][range]") {
+    EditTestScene edit;
+    const Entity entity = edit.createNamed("A");
+    edit.scene.addComponent<InspectedSample>(entity);
+    const InspectedSample& sample = edit.scene.getComponent<InspectedSample>(entity);
+
+    applySetField(edit, entity, sampleType(), SAMPLE_COUNT_FIELD, FieldValue{std::numeric_limits<std::int32_t>::max()});
+    CHECK(sample.count == 10);
+    REQUIRE(edit.session.getRecords().size() == 1);
+    CHECK(std::get<FieldEditRecord>(edit.session.getRecords().back()).oldValue == FieldValue{std::int32_t{3}});
+
+    const std::uint64_t revision = edit.snapshot().editRevision;
+    applySetField(edit, entity, sampleType(), SAMPLE_COUNT_FIELD, FieldValue{std::int32_t{11}});
+    CHECK(sample.count == 10);
+    CHECK(edit.session.getRecords().size() == 1);
+    CHECK(edit.snapshot().editRevision == revision);
+
+    applySetField(edit, entity, sampleType(), SAMPLE_COUNT_FIELD, FieldValue{std::numeric_limits<std::int32_t>::min()});
+    CHECK(sample.count == 0);
+    REQUIRE(edit.session.getRecords().size() == 2);
+    CHECK(std::get<FieldEditRecord>(edit.session.getRecords().back()).oldValue == FieldValue{std::int32_t{10}});
+}
+
+// Positions in Camera's and SpotLight's visit.
+static constexpr std::uint32_t CAMERA_NEAR_FIELD = 1;
+static constexpr std::uint32_t CAMERA_FAR_FIELD = 2;
+static constexpr std::uint32_t CAMERA_EXPOSURE_FIELD = 3;
+static constexpr std::uint32_t SPOT_COLOR_FIELD = 0;
+static constexpr std::uint32_t SPOT_INNER_FIELD = 3;
+static constexpr std::uint32_t SPOT_OUTER_FIELD = 4;
+
+static TechEngine::ComponentRegistry& registerRangedComponents(TechEngine::ComponentRegistry& registry) {
+    TechEngineTests::registerEditComponents(registry);
+    registry.registerComponent<Camera, &Camera::main>(Camera::tag);
+    registry.registerComponent<SpotLight>(SpotLight::tag);
+    return registry;
+}
+
+struct RangedEditScene {
+    TechEngine::ComponentRegistry registry;
+    TechEngine::Scene scene;
+    TechEngine::EditSession session;
+
+    RangedEditScene() : scene(registerRangedComponents(registry)) {
+    }
+
+    Entity addCamera(const float nearPlane, const float farPlane) {
+        Camera camera;
+        camera.nearPlane = nearPlane;
+        camera.farPlane = farPlane;
+        const Entity entity = scene.createEntity();
+        scene.addComponent<Camera>(entity, camera);
+        return entity;
+    }
+
+    Entity addSpotLight(const float innerConeAngle, const float outerConeAngle) {
+        SpotLight light;
+        light.innerConeAngle = innerConeAngle;
+        light.outerConeAngle = outerConeAngle;
+        const Entity entity = scene.createEntity();
+        scene.addComponent<SpotLight>(entity, light);
+        return entity;
+    }
+
+    template<typename Component>
+    void set(std::vector<Entity> entities, const std::uint32_t field, FieldValue value) {
+        SetFieldCommand command{session, registry, std::move(entities), TechEngine::componentTypeId<Component>(), field, std::move(value)};
+        command.apply(scene);
+    }
+
+    const Camera& cameraOf(const Entity entity) {
+        return scene.getComponent<Camera>(entity);
+    }
+
+    const SpotLight& spotLightOf(const Entity entity) {
+        return scene.getComponent<SpotLight>(entity);
+    }
+};
+
+TEST_CASE("an edit cannot put a camera's near plane past its far one, or its far plane before its near one", "[editor][edit][commands][range]") {
+    RangedEditScene edit;
+    const Entity entity = edit.addCamera(0.1f, 70.0f);
+
+    edit.set<Camera>({entity}, CAMERA_NEAR_FIELD, 80.0f);
+    CHECK(edit.cameraOf(entity).nearPlane == Catch::Approx(70.0f / Camera::MIN_FAR_TO_NEAR_RATIO));
+    CHECK(edit.cameraOf(entity).farPlane == 70.0f);
+
+    edit.set<Camera>({entity}, CAMERA_FAR_FIELD, 100.0f);
+    edit.set<Camera>({entity}, CAMERA_NEAR_FIELD, 80.0f);
+    CHECK(edit.cameraOf(entity).nearPlane == 80.0f);
+    CHECK(edit.cameraOf(entity).farPlane == 100.0f);
+
+    edit.set<Camera>({entity}, CAMERA_FAR_FIELD, 5.0f);
+    CHECK(edit.cameraOf(entity).nearPlane == 80.0f);
+    CHECK(edit.cameraOf(entity).farPlane == Catch::Approx(80.0f * Camera::MIN_FAR_TO_NEAR_RATIO));
+}
+
+TEST_CASE("an edit cannot put a spot light's inner angle past its outer one, or its outer angle inside its inner one", "[editor][edit][commands][range]") {
+    RangedEditScene edit;
+    const Entity entity = edit.addSpotLight(0.0f, 45.0f);
+
+    edit.set<SpotLight>({entity}, SPOT_INNER_FIELD, 60.0f);
+    CHECK(edit.spotLightOf(entity).innerConeAngle == Catch::Approx(45.0f - SpotLight::MIN_CONE_FADE_ANGLE));
+    CHECK(edit.spotLightOf(entity).outerConeAngle == 45.0f);
+
+    edit.set<SpotLight>({entity}, SPOT_INNER_FIELD, 30.0f);
+    edit.set<SpotLight>({entity}, SPOT_OUTER_FIELD, 10.0f);
+    CHECK(edit.spotLightOf(entity).innerConeAngle == 30.0f);
+    CHECK(edit.spotLightOf(entity).outerConeAngle == Catch::Approx(30.0f + SpotLight::MIN_CONE_FADE_ANGLE));
+}
+
+TEST_CASE("no order of edits reverses a camera's planes or a spot light's angles, even with one pushed to its end", "[editor][edit][commands][range]") {
+    RangedEditScene edit;
+    const Entity camera = edit.addCamera(0.1f, 1000.0f);
+    const Entity spot = edit.addSpotLight(0.0f, 45.0f);
+    const std::vector<float> values{0.0f, 1e6f, -5.0f, 0.01f, 89.95f, 0.5f, 1e6f, 0.0f};
+
+    for (const float first: values) {
+        for (const float second: values) {
+            INFO("first " << first << ", second " << second);
+            edit.set<Camera>({camera}, CAMERA_FAR_FIELD, first);
+            edit.set<Camera>({camera}, CAMERA_NEAR_FIELD, second);
+            CHECK(edit.cameraOf(camera).nearPlane >= Camera::MIN_NEAR_PLANE);
+            CHECK(edit.cameraOf(camera).farPlane > edit.cameraOf(camera).nearPlane * 1.0099f);
+            edit.set<Camera>({camera}, CAMERA_FAR_FIELD, second);
+            CHECK(edit.cameraOf(camera).farPlane > edit.cameraOf(camera).nearPlane * 1.0099f);
+
+            edit.set<SpotLight>({spot}, SPOT_OUTER_FIELD, first);
+            edit.set<SpotLight>({spot}, SPOT_INNER_FIELD, second);
+            CHECK(edit.spotLightOf(spot).innerConeAngle >= 0.0f);
+            CHECK(edit.spotLightOf(spot).outerConeAngle <= SpotLight::MAX_OUTER_CONE_ANGLE);
+            CHECK(edit.spotLightOf(spot).outerConeAngle - edit.spotLightOf(spot).innerConeAngle > 0.099f);
+            edit.set<SpotLight>({spot}, SPOT_OUTER_FIELD, second);
+            CHECK(edit.spotLightOf(spot).outerConeAngle - edit.spotLightOf(spot).innerConeAngle > 0.099f);
+        }
+    }
+}
+
+TEST_CASE("one edit of a camera loaded with reversed planes puts them in order", "[editor][edit][commands][range]") {
+    RangedEditScene edit;
+
+    SECTION("an edit of the far plane") {
+        const Entity entity = edit.addCamera(80.0f, 70.01f);
+        edit.set<Camera>({entity}, CAMERA_FAR_FIELD, 75.0f);
+        CHECK(edit.cameraOf(entity).nearPlane == 80.0f);
+        CHECK(edit.cameraOf(entity).farPlane == Catch::Approx(80.0f * Camera::MIN_FAR_TO_NEAR_RATIO));
+    }
+
+    SECTION("an edit of the near plane, even to the value it holds") {
+        const Entity entity = edit.addCamera(80.0f, 70.01f);
+        edit.set<Camera>({entity}, CAMERA_NEAR_FIELD, 80.0f);
+        CHECK(edit.cameraOf(entity).nearPlane == Catch::Approx(70.01f / Camera::MIN_FAR_TO_NEAR_RATIO));
+        CHECK(edit.cameraOf(entity).farPlane == 70.01f);
+        CHECK(edit.session.getRecords().size() == 1);
+    }
+}
+
+TEST_CASE("an edit over several cameras stops each one at its own far plane", "[editor][edit][commands][range]") {
+    RangedEditScene edit;
+    const Entity shortSighted = edit.addCamera(0.1f, 50.0f);
+    const Entity farSighted = edit.addCamera(0.1f, 1000.0f);
+
+    edit.set<Camera>({farSighted, shortSighted}, CAMERA_NEAR_FIELD, 80.0f);
+
+    CHECK(edit.cameraOf(shortSighted).nearPlane == Catch::Approx(50.0f / Camera::MIN_FAR_TO_NEAR_RATIO));
+    CHECK(edit.cameraOf(farSighted).nearPlane == 80.0f);
+}
+
+TEST_CASE("an edit keeps each channel of a light's colour between zero and one, and leaves the others alone", "[editor][edit][commands][range]") {
+    RangedEditScene edit;
+    const Entity entity = edit.addSpotLight(0.0f, 45.0f);
+
+    edit.set<SpotLight>({entity}, SPOT_COLOR_FIELD, Vec3(-1.0f, 0.5f, 3.0f));
+    CHECK(edit.spotLightOf(entity).color == Vec3(0.0f, 0.5f, 1.0f));
+    CHECK(edit.session.getRecords().size() == 1);
+
+    edit.set<SpotLight>({entity}, SPOT_COLOR_FIELD, Vec3(-2.0f, 0.5f, 1.0f));
+    CHECK(edit.spotLightOf(entity).color == Vec3(0.0f, 0.5f, 1.0f));
+    CHECK(edit.session.getRecords().size() == 1);
+}
+
+TEST_CASE("set field leaves a Vec3 with no range as it was sent", "[editor][edit][commands][range]") {
+    EditTestScene edit;
+    const Entity entity = edit.createNamed("A");
+    edit.scene.addComponent<InspectedSample>(entity);
+
+    applySetField(edit, entity, sampleType(), SAMPLE_TINT_FIELD, FieldValue{Vec3(-1.0f, 0.5f, 3.0f)});
+
+    CHECK(edit.scene.getComponent<InspectedSample>(entity).tint == Vec3(-1.0f, 0.5f, 3.0f));
+}
+
+TEST_CASE("a camera's exposure can be set below zero, down to the end of its range", "[editor][edit][commands][range]") {
+    RangedEditScene edit;
+    const Entity entity = edit.addCamera(0.1f, 1000.0f);
+
+    edit.set<Camera>({entity}, CAMERA_EXPOSURE_FIELD, -4.0f);
+    CHECK(edit.cameraOf(entity).exposure == -4.0f);
+    edit.set<Camera>({entity}, CAMERA_EXPOSURE_FIELD, -50.0f);
+    CHECK(edit.cameraOf(entity).exposure == -10.0f);
+    edit.set<Camera>({entity}, CAMERA_EXPOSURE_FIELD, 50.0f);
+    CHECK(edit.cameraOf(entity).exposure == 20.0f);
 }
 
 TEST_CASE("set field writes an Entity field on every selected entity and records each old target", "[editor][edit][commands]") {

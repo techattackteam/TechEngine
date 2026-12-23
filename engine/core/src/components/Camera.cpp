@@ -5,9 +5,18 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
+
 namespace TechEngine {
+    ClipPlanes Camera::getClipPlanes() const {
+        const float validNear = std::max(nearPlane, MIN_NEAR_PLANE);
+        const float validFar = std::max(farPlane, validNear * MIN_FAR_TO_NEAR_RATIO);
+        return ClipPlanes{validNear, validFar};
+    }
+
     Mat4 Camera::getProjection(const float aspect) const {
-        return glm::perspective(glm::radians(verticalFieldOfView), aspect, nearPlane, farPlane);
+        const ClipPlanes planes = getClipPlanes();
+        return glm::perspective(glm::radians(verticalFieldOfView), aspect, planes.nearPlane, planes.farPlane);
     }
 
     bool Camera::findMainCamera(const Scene& scene, Entity& camera, bool& warnedNone) {

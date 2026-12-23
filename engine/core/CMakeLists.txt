@@ -7,6 +7,7 @@ techengine_module(core
           src/components/CameraPath.cpp
           src/components/MeshRenderer.cpp
           src/components/Transform.cpp
+          src/components/light/SpotLight.cpp
           src/events/EventRegistry.cpp
           src/events/EventStream.cpp
           src/events/EventStreamManager.cpp

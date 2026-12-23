@@ -14,12 +14,14 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <cstddef>
 #include <string>
 #include <system_error>
 #include <vector>
 
 using TechEngine::Camera;
+using TechEngine::ClipPlanes;
 using TechEngine::ComponentFlag;
 using TechEngine::ComponentRegistry;
 using TechEngine::Entity;
@@ -365,6 +367,108 @@ TEST_CASE("a camera's projection puts its near plane at depth -1 and its field o
     CHECK(nearTopRight.z / nearTopRight.w == Catch::Approx(-1.0f));
     const TechEngine::Vec4 farCentre = projection * TechEngine::Vec4(0.0f, 0.0f, -100.0f, 1.0f);
     CHECK(farCentre.z / farCentre.w == Catch::Approx(1.0f));
+}
+
+static Camera cameraWithPlanes(const float nearPlane, const float farPlane) {
+    Camera camera;
+    camera.nearPlane = nearPlane;
+    camera.farPlane = farPlane;
+    return camera;
+}
+
+static float depthAt(const TechEngine::Mat4& projection, const float distance) {
+    const TechEngine::Vec4 clip = projection * TechEngine::Vec4(0.0f, 0.0f, -distance, 1.0f);
+    return clip.z / clip.w;
+}
+
+TEST_CASE("a camera's clip planes are its own when the far one is already beyond the near one", "[core][camera][planes]") {
+    const ClipPlanes usual = cameraWithPlanes(0.1f, 1000.0f).getClipPlanes();
+    CHECK(usual.nearPlane == 0.1f);
+    CHECK(usual.farPlane == 1000.0f);
+
+    const ClipPlanes nearest = cameraWithPlanes(Camera::MIN_NEAR_PLANE, 0.5f).getClipPlanes();
+    CHECK(nearest.nearPlane == Camera::MIN_NEAR_PLANE);
+    CHECK(nearest.farPlane == 0.5f);
+}
+
+TEST_CASE("a camera's far plane at or before its near plane moves just beyond it, and the near plane does not move", "[core][camera][planes]") {
+    for (const float farPlane: {5.0f, 5.01f, 1.0f, 0.0f, -10.0f}) {
+        INFO("far " << farPlane);
+        const ClipPlanes planes = cameraWithPlanes(5.0f, farPlane).getClipPlanes();
+        CHECK(planes.nearPlane == 5.0f);
+        CHECK(planes.farPlane == Catch::Approx(5.0f * Camera::MIN_FAR_TO_NEAR_RATIO));
+    }
+}
+
+TEST_CASE("a camera's near plane at zero or behind the camera counts as the nearest one allowed", "[core][camera][planes]") {
+    for (const float nearPlane: {0.0f, -1.0f, 0.001f}) {
+        INFO("near " << nearPlane);
+        const ClipPlanes planes = cameraWithPlanes(nearPlane, 100.0f).getClipPlanes();
+        CHECK(planes.nearPlane == Camera::MIN_NEAR_PLANE);
+        CHECK(planes.farPlane == 100.0f);
+    }
+}
+
+TEST_CASE("whatever a camera's two planes hold, its projection is finite and depth grows from the near plane to the far one", "[core][camera][planes]") {
+    const std::vector<float> distances{-10.0f, 0.0f, 0.01f, 0.1f, 5.0f, 1000.0f, 1e6f};
+    for (const float nearPlane: distances) {
+        for (const float farPlane: distances) {
+            INFO("near " << nearPlane << ", far " << farPlane);
+            const Camera camera = cameraWithPlanes(nearPlane, farPlane);
+            const ClipPlanes planes = camera.getClipPlanes();
+            const TechEngine::Mat4 projection = camera.getProjection(1.0f);
+
+            CHECK(planes.nearPlane > 0.0f);
+            CHECK(planes.farPlane > planes.nearPlane);
+            CHECK(std::isfinite(projection[2][2]));
+            CHECK(std::isfinite(projection[3][2]));
+            CHECK(depthAt(projection, planes.nearPlane) == Catch::Approx(-1.0f).margin(0.001));
+            CHECK(depthAt(projection, planes.farPlane) == Catch::Approx(1.0f).margin(0.001));
+        }
+    }
+}
+
+TEST_CASE("a scene keeps a camera's reversed planes as written, and the loaded camera still projects", "[core][camera][planes][scene]") {
+    std::vector<std::byte> bytes;
+    {
+        ComponentRegistry registry;
+        Scene source(registerCameraComponents(registry));
+        source.addComponent<Camera>(source.createEntity(), cameraWithPlanes(10.0f, 1.0f));
+        SceneAsset{CAMERA_SCENE_ID}.write(source, bytes);
+    }
+
+    ComponentRegistry registry;
+    Scene loaded(registerCameraComponents(registry));
+    SceneAsset asset;
+    const std::error_code readError = asset.read(bytes, loaded);
+    REQUIRE(!readError);
+    const std::vector<Entity> roots = loaded.getRoots();
+    REQUIRE(roots.size() == 1);
+    const Camera& camera = loaded.getComponent<Camera>(roots[0]);
+    CHECK(camera.nearPlane == 10.0f);
+    CHECK(camera.farPlane == 1.0f);
+    CHECK(depthAt(camera.getProjection(1.0f), 10.0f) == Catch::Approx(-1.0f).margin(0.001));
+}
+
+TEST_CASE("a camera's near and far ranges stop at each other, and never close whatever the two planes hold", "[core][camera][planes][labels]") {
+    Camera camera = cameraWithPlanes(10.0f, 70.0f);
+    FieldRecorder recorder;
+    visit(recorder, camera);
+    REQUIRE(recorder.recordedLabels.size() == 5);
+    CHECK(recorder.recordedLabels[1].max == Catch::Approx(70.0f / Camera::MIN_FAR_TO_NEAR_RATIO));
+    CHECK(recorder.recordedLabels[2].min == Catch::Approx(10.0f * Camera::MIN_FAR_TO_NEAR_RATIO));
+
+    const std::vector<float> distances{-10.0f, 0.0f, 0.01f, 0.02f, 1000.0f, 1e6f};
+    for (const float nearPlane: distances) {
+        for (const float farPlane: distances) {
+            INFO("near " << nearPlane << ", far " << farPlane);
+            Camera extreme = cameraWithPlanes(nearPlane, farPlane);
+            FieldRecorder extremeRecorder;
+            visit(extremeRecorder, extreme);
+            CHECK(extremeRecorder.recordedLabels[1].min < extremeRecorder.recordedLabels[1].max);
+            CHECK(extremeRecorder.recordedLabels[2].min < extremeRecorder.recordedLabels[2].max);
+        }
+    }
 }
 
 TEST_CASE("a camera's labels keep its field of view inside a half turn and its near plane above zero", "[core][camera][labels]") {

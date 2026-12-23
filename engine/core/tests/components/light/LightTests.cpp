@@ -17,6 +17,7 @@
 #include <scene/SceneTestRegistry.hpp>
 #include <serialization/FieldRecorder.hpp>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
@@ -34,6 +35,7 @@ using TechEngine::ResourceId;
 using TechEngine::Scene;
 using TechEngine::SceneAsset;
 using TechEngine::SkyLight;
+using TechEngine::SpotCone;
 using TechEngine::SpotLight;
 using TechEngine::Vec3;
 using TechEngine::Writer;
@@ -297,6 +299,8 @@ static void checkColorFieldFirst() {
     REQUIRE(!recorder.fields.empty());
     CHECK(recorder.fields[0] == RecordedField{"color", "vec3"});
     CHECK(recorder.recordedLabels[0].color);
+    CHECK(recorder.recordedLabels[0].min == 0.0f);
+    CHECK(recorder.recordedLabels[0].max == 1.0f);
     for (std::size_t i = 1; i < recorder.fields.size(); i++) {
         CHECK(recorder.fields[i].name.find("color") == std::string::npos);
         CHECK_FALSE(recorder.recordedLabels[i].color);
@@ -328,6 +332,99 @@ static void checkEveryFieldHasTooltip() {
         INFO(recorder.fields[i].name);
         CHECK_FALSE(recorder.recordedLabels[i].tooltip.empty());
     }
+}
+
+static SpotCone coneOf(const float innerConeAngle, const float outerConeAngle) {
+    SpotLight light;
+    light.innerConeAngle = innerConeAngle;
+    light.outerConeAngle = outerConeAngle;
+    return light.getCone();
+}
+
+TEST_CASE("a spot light's cone is its own angles when they already make one", "[core][light][cone]") {
+    const std::vector<SpotCone> valid{{0.0f, 45.0f}, {20.0f, 45.0f}, {0.0f, 1.0f}, {0.0f, SpotLight::MIN_OUTER_CONE_ANGLE}, {80.0f, SpotLight::MAX_OUTER_CONE_ANGLE}};
+    for (const SpotCone& angles: valid) {
+        INFO("inner " << angles.innerAngle << ", outer " << angles.outerAngle);
+        const SpotCone cone = coneOf(angles.innerAngle, angles.outerAngle);
+        CHECK(cone.innerAngle == angles.innerAngle);
+        CHECK(cone.outerAngle == angles.outerAngle);
+    }
+}
+
+TEST_CASE("a zero, tiny or negative outer angle is the narrowest cone, and one past 90 degrees is the widest", "[core][light][cone]") {
+    for (const float outer: {0.0f, 0.25f, -5.0f, -1000.0f}) {
+        INFO("outer " << outer);
+        const SpotCone cone = coneOf(0.0f, outer);
+        CHECK(cone.outerAngle == SpotLight::MIN_OUTER_CONE_ANGLE);
+        CHECK(cone.innerAngle == 0.0f);
+    }
+
+    const SpotCone widest = coneOf(10.0f, 170.0f);
+    CHECK(widest.outerAngle == SpotLight::MAX_OUTER_CONE_ANGLE);
+    CHECK(widest.innerAngle == 10.0f);
+}
+
+TEST_CASE("an inner angle that meets or passes the outer one stops just inside it, and the outer angle does not move", "[core][light][cone]") {
+    const std::vector<SpotCone> reversed{{45.0f, 45.0f}, {60.0f, 45.0f}, {44.95f, 45.0f}, {90.0f, 90.0f}, {1.0f, 1.0f}, {90.0f, 0.5f}};
+    for (const SpotCone& angles: reversed) {
+        INFO("inner " << angles.innerAngle << ", outer " << angles.outerAngle);
+        const SpotCone cone = coneOf(angles.innerAngle, angles.outerAngle);
+        CHECK(cone.outerAngle == angles.outerAngle);
+        CHECK(cone.innerAngle == Catch::Approx(angles.outerAngle - SpotLight::MIN_CONE_FADE_ANGLE));
+    }
+}
+
+TEST_CASE("whatever a spot light's two angles hold, its cone fades from an inner angle to a wider outer one", "[core][light][cone]") {
+    const std::vector<float> angles{-1000.0f, -5.0f, 0.0f, 0.05f, 0.45f, 0.5f, 0.55f, 1.0f, 45.0f, 89.95f, 90.0f, 170.0f, 1e6f};
+    for (const float inner: angles) {
+        for (const float outer: angles) {
+            INFO("inner " << inner << ", outer " << outer);
+            const SpotCone cone = coneOf(inner, outer);
+            CHECK(cone.innerAngle >= 0.0f);
+            CHECK(cone.outerAngle >= SpotLight::MIN_OUTER_CONE_ANGLE);
+            CHECK(cone.outerAngle <= SpotLight::MAX_OUTER_CONE_ANGLE);
+            CHECK(cone.outerAngle - cone.innerAngle > SpotLight::MIN_CONE_FADE_ANGLE * 0.99f);
+        }
+    }
+}
+
+TEST_CASE("a spot light's two angle ranges stop at each other, and never close whatever the angles hold", "[core][light][cone][labels]") {
+    SpotLight light;
+    light.innerConeAngle = 20.0f;
+    light.outerConeAngle = 45.0f;
+    FieldRecorder recorder;
+    visit(recorder, light);
+    REQUIRE(recorder.recordedLabels.size() == 5);
+    CHECK(recorder.recordedLabels[3].max == Catch::Approx(45.0f - SpotLight::MIN_CONE_FADE_ANGLE));
+    CHECK(recorder.recordedLabels[4].min == Catch::Approx(20.0f + SpotLight::MIN_CONE_FADE_ANGLE));
+
+    const std::vector<float> angles{-5.0f, 0.0f, 0.5f, 89.9f, 90.0f, 170.0f};
+    for (const float inner: angles) {
+        for (const float outer: angles) {
+            INFO("inner " << inner << ", outer " << outer);
+            SpotLight extreme;
+            extreme.innerConeAngle = inner;
+            extreme.outerConeAngle = outer;
+            FieldRecorder extremeRecorder;
+            visit(extremeRecorder, extreme);
+            CHECK(extremeRecorder.recordedLabels[3].min < extremeRecorder.recordedLabels[3].max);
+            CHECK(extremeRecorder.recordedLabels[4].min < extremeRecorder.recordedLabels[4].max);
+        }
+    }
+}
+
+TEST_CASE("a scene keeps a spot light's reversed angles as written, and the loaded light still has a cone", "[core][light][cone][scene]") {
+    SpotLight saved;
+    saved.innerConeAngle = 60.0f;
+    saved.outerConeAngle = 45.0f;
+
+    const SpotLight light = saveAndLoad(saved);
+
+    CHECK(light.innerConeAngle == 60.0f);
+    CHECK(light.outerConeAngle == 45.0f);
+    const SpotCone cone = light.getCone();
+    CHECK(cone.outerAngle == 45.0f);
+    CHECK(cone.innerAngle < cone.outerAngle);
 }
 
 TEST_CASE("every field of a light explains itself in a tooltip", "[core][light][labels]") {
