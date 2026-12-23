@@ -67,7 +67,5 @@ namespace TechEngine {
             std::vector<std::vector<std::byte>>& payloads) const;
 
         std::error_code replaceRuntime(FileAccess& output, const std::string& projectFolder, const std::string& runtimeName) const;
-
-        bool parseResourceId(std::string_view text, ResourceId& out) const;
     };
 }

@@ -21,7 +21,6 @@
 
 #include <imgui.h>
 
-#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -56,13 +55,17 @@ namespace TechEngine {
         bool m_sceneViewDrawn = false;
         bool m_rendererDrawn = false;
         bool m_timelineDrawn = false;
-        std::uint64_t m_sceneRevision = 0;
 
     public:
         PanelsManager(EditorCommands& commands, ConsoleHistory& consoleHistory, TaskList& taskList, std::function<void()> exportProject, std::function<void()> runProject, std::function<void(ResourceId scene, std::string path)> openScene);
 
         // Call right after the ImGui context is created, before the layout loads.
         void registerSettings();
+
+        // Drops what the panels hold about the scene the editor leaves. The scene view's camera stays where it is.
+        void resetForScene();
+
+        FlyCamera& getSceneCamera();
 
         // Fills `views` with one request per view panel, hidden or not.
         void draw(const EditorSnapshot& snapshot, const RenderTiming& renderTiming, bool canRun, std::vector<ViewRequest>& views);

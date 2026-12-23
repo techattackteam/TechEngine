@@ -560,3 +560,59 @@ TEST_CASE("setPose clamps a pitch beyond the limit, and a rotation straight down
     CHECK(camera.getPitch() == Approx(-glm::radians(FlyCamera::MAX_PITCH_DEGREES)).margin(TOLERANCE));
     CHECK(camera.getYaw() == Approx(glm::radians(70.0f)).margin(TOLERANCE));
 }
+
+TEST_CASE("a pose taken from one camera places another exactly there and keeps that one's lens", "[editor][edit][remembered]") {
+    FlyCamera source;
+    turnTo(source, 400.0f);
+    source.update(zooming(3.0f), FRAME);
+    run(source, FlyCameraInput{}, 2.0f);
+    FlyCamera target;
+    target.setPose(Vec3(0.0f), yawPitch(0.0f, 0.0f), 35.0f, 12.0f);
+
+    target.setPose(source.getPose());
+
+    CHECK(target.getPosition() == source.getPosition());
+    CHECK(target.getYaw() == source.getYaw());
+    CHECK(target.getPitch() == source.getPitch());
+    CHECK(target.getSettings().verticalFieldOfView == 35.0f);
+    CHECK(target.getSettings().exposure == 12.0f);
+    CHECK_FALSE(target.isMoving());
+}
+
+TEST_CASE("setting a camera's own pose stops every ease where it is", "[editor][edit][remembered]") {
+    FlyCamera camera;
+    FlyCameraInput turn = looking();
+    turn.lookDelta = Vec2(300.0f, 100.0f);
+
+    SECTION("a rotation, a zoom and a pan") {
+        camera.update(turn, FRAME);
+        camera.update(zooming(5.0f), FRAME);
+        camera.update(panning(Vec2(200.0f, 0.0f)), FRAME);
+    }
+
+    SECTION("a focus") {
+        camera.focus(Vec3(10.0f, 0.0f, 0.0f), 1.0f);
+        camera.update(FlyCameraInput{}, FRAME);
+    }
+
+    REQUIRE(camera.isMoving());
+    const TechEngine::FlyCameraPose pose = camera.getPose();
+
+    camera.setPose(pose);
+
+    CHECK_FALSE(camera.isMoving());
+    run(camera, FlyCameraInput{}, 1.0f);
+    checkNear(camera.getPosition(), pose.position);
+    CHECK(camera.getYaw() == Approx(pose.yaw).margin(TOLERANCE));
+    CHECK(camera.getPitch() == Approx(pose.pitch).margin(TOLERANCE));
+}
+
+TEST_CASE("a pose with a pitch beyond the limit is clamped to it", "[editor][edit][remembered]") {
+    FlyCamera camera;
+
+    camera.setPose(TechEngine::FlyCameraPose{Vec3(0.0f), 0.0f, 3.0f});
+    CHECK(camera.getPitch() == Approx(glm::radians(FlyCamera::MAX_PITCH_DEGREES)).margin(TOLERANCE));
+
+    camera.setPose(TechEngine::FlyCameraPose{Vec3(0.0f), 0.0f, -3.0f});
+    CHECK(camera.getPitch() == Approx(-glm::radians(FlyCamera::MAX_PITCH_DEGREES)).margin(TOLERANCE));
+}
