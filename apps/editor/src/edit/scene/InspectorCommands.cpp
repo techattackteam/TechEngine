@@ -90,7 +90,7 @@ namespace TechEngine {
             FieldSetter setter(m_field, m_value);
             record->editFields(setter, component);
             logFieldAfterEdit(scene, *record, entity, component, setter);
-            if (!setter.wasApplied() || setter.getOldValue() == m_value) {
+            if (!setter.changedField()) {
                 continue;
             }
 
@@ -238,7 +238,7 @@ namespace TechEngine {
 
             FieldSetter setter(m_field, value, slot);
             record->editFields(setter, component);
-            if (!setter.wasApplied() || setter.getOldValue() == value) {
+            if (!setter.changedField()) {
                 continue;
             }
             TE_LOGGER_DEBUG("Set asset field {0} of {1} on entity {2}: {3} -> {4}", m_field, record->tag, entity, describeFieldValue(setter.getOldValue()), describeFieldValue(value));

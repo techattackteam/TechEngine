@@ -106,6 +106,7 @@ techengine_app(editor
           src/edit/console/ConsoleHistory.hpp
           src/edit/console/ConsoleLog.hpp
           src/edit/fields/FieldCollector.hpp
+          src/edit/fields/FieldRange.hpp
           src/edit/fields/FieldSetter.hpp
           src/edit/fields/FieldValue.hpp
           src/edit/project/ExportCommand.hpp

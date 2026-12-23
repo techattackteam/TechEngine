@@ -299,6 +299,8 @@ static void checkColorFieldFirst() {
     REQUIRE(!recorder.fields.empty());
     CHECK(recorder.fields[0] == RecordedField{"color", "vec3"});
     CHECK(recorder.recordedLabels[0].color);
+    CHECK(recorder.recordedLabels[0].min == 0.0f);
+    CHECK(recorder.recordedLabels[0].max == 1.0f);
     for (std::size_t i = 1; i < recorder.fields.size(); i++) {
         CHECK(recorder.fields[i].name.find("color") == std::string::npos);
         CHECK_FALSE(recorder.recordedLabels[i].color);

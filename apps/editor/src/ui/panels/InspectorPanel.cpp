@@ -11,6 +11,7 @@
 
 #include <edit/EditorCommands.hpp>
 #include <edit/assets/AssetDragPayload.hpp>
+#include <edit/fields/FieldRange.hpp>
 #include <edit/fields/FieldValue.hpp>
 #include <edit/scene/InspectorCommands.hpp>
 #include <edit/snapshot/EditorSnapshot.hpp>
@@ -30,7 +31,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
-#include <limits>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -56,19 +56,6 @@ namespace TechEngine {
     static constexpr std::size_t MESH_RENDERER_MESH_FIELD = 0;
     static constexpr std::size_t MESH_RENDERER_FIRST_SLOT_FIELD = 1;
     static constexpr std::size_t MESH_RENDERER_SLOT_FIELD_COUNT = 2;
-
-    // A float outside T's range would make the conversion undefined, so the bound saturates at T's limits first.
-    template<typename T>
-    static T toRangeBound(const float bound) {
-        const double widened = bound;
-        if (widened <= static_cast<double>(std::numeric_limits<T>::lowest())) {
-            return std::numeric_limits<T>::lowest();
-        }
-        if (widened >= static_cast<double>(std::numeric_limits<T>::max())) {
-            return std::numeric_limits<T>::max();
-        }
-        return static_cast<T>(widened);
-    }
 
     template<typename T>
     static ImGuiDataType toImGuiDataType() {

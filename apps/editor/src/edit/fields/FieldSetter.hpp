@@ -18,6 +18,7 @@ namespace TechEngine {
         ResourceSlotId m_assetHandle;
         FieldValue m_oldValue;
         bool m_applied = false;
+        bool m_changed = false;
 
     public:
         // value must outlive the walk.
@@ -29,6 +30,10 @@ namespace TechEngine {
         // False when the index names no field, a read-only field, an asset field without a handle, or a field whose
         // type differs from the value's.
         bool wasApplied() const;
+
+        // A number, or each axis of a Vec3, is held inside its field's range before it is stored, so this compares the
+        // field with what it held before, not with the value asked for.
+        bool changedField() const;
 
         const FieldValue& getOldValue() const;
 
@@ -68,7 +73,7 @@ namespace TechEngine {
 
     private:
         template<typename T>
-        void assign(T& field);
+        void assign(T& field, const FieldLabels& labels);
 
         void skipReadOnly();
     };

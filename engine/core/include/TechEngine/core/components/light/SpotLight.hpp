@@ -34,7 +34,7 @@ namespace TechEngine {
             // A range applies only while its min is under its max, so both limits stop short of closing the other field's range.
             const float highestInner = std::clamp(value.outerConeAngle - MIN_CONE_FADE_ANGLE, MIN_OUTER_CONE_ANGLE - MIN_CONE_FADE_ANGLE, MAX_INNER_CONE_ANGLE);
             const float lowestOuter = std::clamp(value.innerConeAngle + MIN_CONE_FADE_ANGLE, MIN_OUTER_CONE_ANGLE, MAX_INNER_CONE_ANGLE + MIN_CONE_FADE_ANGLE);
-            archive.field("color", value.color, {.tooltip = "Linear RGB, not sRGB.", .color = true});
+            archive.field("color", value.color, {.tooltip = "Linear RGB, not sRGB.", .min = 0.0f, .max = 1.0f, .color = true});
             archive.field("luminousPower", value.luminousPower, {.tooltip = "Lumens. A household bulb gives about 800.", .min = 0.0f, .max = 100000.0f, .speed = 1.0f});
             archive.field("range", value.range, {.tooltip = "Metres. The light reaches nothing beyond it.", .min = 0.0f, .max = 1000.0f, .speed = 1.0f});
             archive.field("innerConeAngle", value.innerConeAngle, {.tooltip = "Degrees from the axis. The light is full inside this angle. It stops 0.1 below the outer angle.", .min = 0.0f, .max = highestInner, .speed = 1.0f});
