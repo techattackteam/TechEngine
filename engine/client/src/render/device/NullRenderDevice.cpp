@@ -8,7 +8,9 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <system_error>
 #include <thread>
+#include <utility>
 
 namespace TechEngine {
     static constexpr std::chrono::nanoseconds NULL_FRAME_INTERVAL{16'666'667};
@@ -22,6 +24,10 @@ namespace TechEngine {
         const std::error_code descriptionError = m_objects.checkBuffer(description);
         if (descriptionError) {
             return descriptionError;
+        }
+        const std::error_code forcedError = std::exchange(m_nextBufferError, {});
+        if (forcedError) {
+            return forcedError;
         }
         out = m_objects.addBuffer(GpuBuffer{0, description.size, description.usage});
         return {};
@@ -37,6 +43,10 @@ namespace TechEngine {
             return;
         }
         m_objects.removeBuffer(buffer);
+    }
+
+    void NullRenderDevice::failNextBuffer(const std::error_code error) {
+        m_nextBufferError = error;
     }
 #pragma endregion
 

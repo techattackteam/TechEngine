@@ -1,3 +1,4 @@
+#include <TechEngine/client/ClientError.hpp>
 #include <TechEngine/client/render/FramePacket.hpp>
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
@@ -13,10 +14,14 @@
 #include <TechEngine/platform/window/Window.hpp>
 #include <TechEngine/testing/WindowTerminateGuard.hpp>
 
+#include <render/GeometryBuffers.hpp>
 #include <render/GpuCopies.hpp>
 #include <render/MaterialBuffer.hpp>
 #include <render/device/GlRenderDevice.hpp>
 #include <render/device/IRenderDevice.hpp>
+#include <render/device/NullRenderDevice.hpp>
+#include <render/device/RenderHandle.hpp>
+#include <render/device/buffer/Buffer.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <glad/gl.h>
@@ -30,6 +35,7 @@
 #include <utility>
 #include <vector>
 
+using TechEngine::ClientError;
 using TechEngine::FinishedUpload;
 using TechEngine::FramePacket;
 using TechEngine::GeometryRange;
@@ -1189,4 +1195,204 @@ TEST_CASE("shutdown destroys the textures of retired copies too", "[client][rend
     CHECK(retired == 1);
     CHECK(liveAfterShutdown == 0);
     CHECK(error == GL_NO_ERROR);
+}
+
+struct HeadlessCopies {
+    TechEngine::NullRenderDevice device;
+    GpuCopies copies;
+    std::vector<FinishedUpload> finished;
+
+    HeadlessCopies() {
+        REQUIRE(copies.initialize(device) == std::error_code{});
+    }
+
+    ~HeadlessCopies() {
+        copies.shutdown();
+        device.shutdown();
+    }
+
+    HeadlessCopies(const HeadlessCopies&) = delete;
+
+    HeadlessCopies& operator=(const HeadlessCopies&) = delete;
+
+    void apply(const ResourceUploadRecord& record, const std::uint64_t frame) {
+        copies.apply(std::vector<ResourceUploadRecord>{record}, frame, finished);
+    }
+
+    // Takes every record that is left, so the next new material has to grow the buffer.
+    void fillMaterialBuffer(const Material& material, const std::uint32_t recordsUsed) {
+        std::vector<ResourceUploadRecord> records;
+        for (std::uint32_t record = recordsUsed + 1; record < TechEngine::MATERIAL_BUFFER_INITIAL_CAPACITY; record++) {
+            records.push_back(uploadOf(ResourceSlotId{1000 + record, 0}, TechEngine::MATERIAL_TYPE_TAG, UNRELATED_ID, &material, 1000 + record));
+        }
+        copies.apply(records, FIRST_FRAME, finished);
+        finished.clear();
+    }
+
+    std::uint64_t textureHandle(const ResourceSlotId slot) const {
+        const GpuCopy* copy = copies.findCopy(slot);
+        REQUIRE(copy != nullptr);
+        REQUIRE(copy->texture.valid());
+        return device.getBindlessHandle(copy->texture);
+    }
+
+    GpuMaterial materialRecord(const ResourceSlotId slot) const {
+        const GpuCopy* copy = copies.findCopy(slot);
+        REQUIRE(copy != nullptr);
+        REQUIRE(copy->materialRecord != TechEngine::DEFAULT_MATERIAL_RECORD);
+        return copies.getMaterials().getRecord(copy->materialRecord);
+    }
+};
+
+TEST_CASE("a texture replacement that fails keeps the old texture and every binding to it, reports its token, and a later one still replaces it", "[client][render][upload][replace]") {
+    HeadlessCopies headless;
+    const Texture first = makeTexture(TextureFormat::Bc7Srgb, 4, 4);
+    Texture broken = makeTexture(TextureFormat::Bc7Srgb, 4, 4);
+    broken.width = 0;
+    const Texture replacement = makeTexture(TextureFormat::Bc7Srgb, 8, 8);
+    Material material = makeMaterial();
+    material.baseColorTexture.id = TEXTURE_ID;
+    headless.apply(uploadOf(TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, TEXTURE_ID, &first, 1), FIRST_FRAME);
+    headless.apply(uploadOf(MATERIAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, MATERIAL_ID, &material, 2, {TEXTURE_SLOT}), FIRST_FRAME);
+    const std::uint64_t firstHandle = headless.textureHandle(TEXTURE_SLOT);
+    const std::size_t liveObjects = headless.device.getLiveObjectCount();
+    REQUIRE(firstHandle != 0);
+
+    headless.apply(uploadOf(TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, TEXTURE_ID, &broken, 3), 3);
+    CHECK(headless.copies.getRetiredCount() == 0);
+    headless.copies.dropFinished(3);
+
+    CHECK(headless.finished.back() == FinishedUpload{TEXTURE_SLOT, 3});
+    CHECK(headless.device.getLiveObjectCount() == liveObjects);
+    CHECK(headless.textureHandle(TEXTURE_SLOT) == firstHandle);
+    CHECK(headless.copies.findCopy(TEXTURE_SLOT)->textureHeight == 4);
+    CHECK(handleAt(headless.materialRecord(MATERIAL_SLOT), BASE_COLOR_INPUT) == firstHandle);
+
+    headless.apply(uploadOf(TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, TEXTURE_ID, &replacement, 4), 4);
+
+    const std::uint64_t replacementHandle = headless.textureHandle(TEXTURE_SLOT);
+    CHECK(replacementHandle != firstHandle);
+    CHECK(handleAt(headless.materialRecord(MATERIAL_SLOT), BASE_COLOR_INPUT) == replacementHandle);
+    CHECK(headless.copies.getRetiredCount() == 1);
+    headless.copies.dropFinished(3);
+    CHECK(headless.device.getLiveObjectCount() == liveObjects);
+}
+
+TEST_CASE("a texture whose first upload fails still gets a copy, reports its token and can be replaced", "[client][render][upload][replace]") {
+    HeadlessCopies headless;
+    Texture broken = makeTexture(TextureFormat::Bc7Srgb, 4, 4);
+    broken.width = 0;
+    const Texture replacement = makeTexture(TextureFormat::Bc7Srgb, 4, 4);
+
+    headless.apply(uploadOf(TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, TEXTURE_ID, &broken, 1), FIRST_FRAME);
+
+    const GpuCopy* copy = headless.copies.findCopy(TEXTURE_SLOT);
+    REQUIRE(copy != nullptr);
+    CHECK_FALSE(copy->texture.valid());
+    CHECK(headless.finished == std::vector<FinishedUpload>{FinishedUpload{TEXTURE_SLOT, 1}});
+
+    headless.apply(uploadOf(TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, TEXTURE_ID, &replacement, 2), 2);
+
+    CHECK(headless.textureHandle(TEXTURE_SLOT) != 0);
+}
+
+TEST_CASE("a live material takes an edit and keeps its record while the material buffer cannot grow", "[client][render][upload][replace]") {
+    HeadlessCopies headless;
+    const Material material = makeMaterial();
+    Material edited = makeMaterial();
+    edited.baseColorFactor = Vec4{0.0F, 1.0F, 0.0F, 1.0F};
+    headless.apply(uploadOf(MATERIAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, MATERIAL_ID, &material, 1), FIRST_FRAME);
+    headless.fillMaterialBuffer(material, 1);
+    const std::uint32_t liveRecord = headless.copies.findCopy(MATERIAL_SLOT)->materialRecord;
+    const TechEngine::BufferHandle buffer = headless.copies.getMaterials().getBuffer();
+    const std::size_t bufferSize = headless.copies.getMaterials().getBufferSize();
+    headless.device.failNextBuffer(ClientError::InvalidRenderDescription);
+    headless.apply(uploadOf(SECOND_MATERIAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, SECOND_MATERIAL_ID, &material, 2), 2);
+    REQUIRE(headless.copies.findCopy(SECOND_MATERIAL_SLOT)->materialRecord == TechEngine::DEFAULT_MATERIAL_RECORD);
+
+    headless.device.failNextBuffer(ClientError::InvalidRenderDescription);
+    headless.apply(uploadOf(MATERIAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, MATERIAL_ID, &edited, 3), 3);
+    headless.copies.dropFinished(3);
+
+    CHECK(headless.finished.back() == FinishedUpload{MATERIAL_SLOT, 3});
+    CHECK(headless.copies.findCopy(MATERIAL_SLOT)->materialRecord == liveRecord);
+    CHECK(headless.materialRecord(MATERIAL_SLOT).albedo == edited.baseColorFactor);
+    CHECK(headless.copies.getMaterials().getBuffer() == buffer);
+    CHECK(headless.copies.getMaterials().getBufferSize() == bufferSize);
+
+    headless.device.failNextBuffer({});
+    headless.apply(uploadOf(SECOND_MATERIAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, SECOND_MATERIAL_ID, &material, 4), 4);
+
+    const std::uint32_t recoveredRecord = headless.copies.findCopy(SECOND_MATERIAL_SLOT)->materialRecord;
+    CHECK(recoveredRecord != TechEngine::DEFAULT_MATERIAL_RECORD);
+    CHECK(recoveredRecord != liveRecord);
+    CHECK(headless.copies.getMaterials().getBufferSize() == 2 * bufferSize);
+    CHECK(headless.materialRecord(MATERIAL_SLOT).albedo == edited.baseColorFactor);
+}
+
+TEST_CASE("a texture replacement reaches a live material while the material buffer cannot grow", "[client][render][upload][replace]") {
+    HeadlessCopies headless;
+    const Texture first = makeTexture(TextureFormat::Bc7Srgb, 4, 4);
+    const Texture replacement = makeTexture(TextureFormat::Bc7Srgb, 8, 8);
+    const Material filler = makeMaterial();
+    Material material = makeMaterial();
+    material.baseColorTexture.id = TEXTURE_ID;
+    headless.apply(uploadOf(TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, TEXTURE_ID, &first, 1), FIRST_FRAME);
+    headless.apply(uploadOf(MATERIAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, MATERIAL_ID, &material, 2, {TEXTURE_SLOT}), FIRST_FRAME);
+    headless.fillMaterialBuffer(filler, 1);
+    headless.device.failNextBuffer(ClientError::InvalidRenderDescription);
+    headless.apply(uploadOf(SECOND_MATERIAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, SECOND_MATERIAL_ID, &filler, 3), 2);
+
+    headless.device.failNextBuffer(ClientError::InvalidRenderDescription);
+    headless.apply(uploadOf(TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, TEXTURE_ID, &replacement, 4), 3);
+
+    CHECK(handleAt(headless.materialRecord(MATERIAL_SLOT), BASE_COLOR_INPUT) == headless.textureHandle(TEXTURE_SLOT));
+    // The forced failure is still armed, so the replacement never tried to grow the buffer.
+    TechEngine::BufferHandle probe;
+    CHECK(headless.device.createBuffer({16, TechEngine::BufferUsage::Dynamic}, probe) == ClientError::InvalidRenderDescription);
+}
+
+TEST_CASE("a material replacement that fails keeps the copy it would have replaced, and a later one succeeds", "[client][render][upload][replace]") {
+    HeadlessCopies headless;
+    const Material filler = makeMaterial();
+    Material material = makeMaterial();
+    material.baseColorTexture.id = TEXTURE_ID;
+    headless.fillMaterialBuffer(filler, 0);
+    headless.device.failNextBuffer(ClientError::InvalidRenderDescription);
+    headless.apply(uploadOf(MATERIAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, MATERIAL_ID, &material, 1, {TEXTURE_SLOT}), 2);
+
+    headless.device.failNextBuffer(ClientError::InvalidRenderDescription);
+    headless.apply(uploadOf(MATERIAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, MATERIAL_ID, &material, 2, {SECOND_TEXTURE_SLOT}), 3);
+
+    CHECK(headless.finished == std::vector<FinishedUpload>{FinishedUpload{MATERIAL_SLOT, 1}, FinishedUpload{MATERIAL_SLOT, 2}});
+    CHECK(headless.copies.getRetiredCount() == 0);
+    CHECK(headless.copies.findCopy(MATERIAL_SLOT)->dependencies == std::vector<ResourceSlotId>{TEXTURE_SLOT});
+    CHECK(headless.copies.findCopy(MATERIAL_SLOT)->textureSlots[BASE_COLOR_INPUT] == TEXTURE_SLOT);
+    CHECK(headless.copies.findCopy(MATERIAL_SLOT)->materialRecord == TechEngine::DEFAULT_MATERIAL_RECORD);
+
+    headless.apply(uploadOf(MATERIAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, MATERIAL_ID, &material, 3, {SECOND_TEXTURE_SLOT}), 4);
+
+    CHECK(headless.copies.findCopy(MATERIAL_SLOT)->dependencies == std::vector<ResourceSlotId>{SECOND_TEXTURE_SLOT});
+    CHECK(headless.materialRecord(MATERIAL_SLOT).albedo == material.baseColorFactor);
+}
+
+TEST_CASE("a mesh replacement that fails keeps the old geometry range and slots", "[client][render][upload][replace]") {
+    HeadlessCopies headless;
+    Mesh first = makeTriangle();
+    first.slots = {MeshSlot{"first", 0, 3, MATERIAL_ID}};
+    // Too large for a block that exists, so it needs new buffers, and those fail.
+    Mesh oversized = makeTriangle();
+    oversized.positions.resize(static_cast<std::size_t>(TechEngine::GEOMETRY_BLOCK_CAPACITY.vertices) + 1);
+    headless.apply(uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &first, 1, {MATERIAL_SLOT}), FIRST_FRAME);
+    const GeometryRange range = headless.copies.findCopy(MESH_SLOT)->geometry;
+    REQUIRE(range.vertexCount == 3);
+
+    headless.device.failNextBuffer(ClientError::InvalidRenderDescription);
+    headless.apply(uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &oversized, 2), 2);
+    headless.copies.dropFinished(2);
+
+    CHECK(headless.finished.back() == FinishedUpload{MESH_SLOT, 2});
+    CHECK(headless.copies.getRetiredCount() == 0);
+    CHECK(headless.copies.findCopy(MESH_SLOT)->geometry == range);
+    CHECK(headless.copies.findCopy(MESH_SLOT)->meshSlots == std::vector<GpuMeshSlot>{GpuMeshSlot{0, 3, MATERIAL_SLOT}});
 }
