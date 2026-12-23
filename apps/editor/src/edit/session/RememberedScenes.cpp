@@ -1,3 +1,4 @@
+#include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/platform/files/FileAccess.hpp>
 #include <TechEngine/platform/files/FileError.hpp>
 
@@ -67,9 +68,11 @@ namespace TechEngine {
                 const toml::node_view<const toml::node> poseNode(node);
                 const auto position = poseNode["position"];
                 RememberedCamera camera;
-                const bool read = parseResourceId(key.str(), camera.scene) && readFinite(position[0], camera.pose.position.x) && readFinite(position[1], camera.pose.position.y) && readFinite(position[2], camera.pose.position.z) && readFinite(poseNode["yaw"], camera.pose.yaw)
-                               && readFinite(poseNode["pitch"], camera.pose.pitch);
-                if (!read) {
+                Vec3& point = camera.pose.position;
+                const bool hasScene = parseResourceId(key.str(), camera.scene);
+                const bool hasPosition = readFinite(position[0], point.x) && readFinite(position[1], point.y) && readFinite(position[2], point.z);
+                const bool hasAngles = readFinite(poseNode["yaw"], camera.pose.yaw) && readFinite(poseNode["pitch"], camera.pose.pitch);
+                if (!hasScene || !hasPosition || !hasAngles) {
                     return ProjectError::SchemaInvalid;
                 }
                 cameras.push_back(camera);
