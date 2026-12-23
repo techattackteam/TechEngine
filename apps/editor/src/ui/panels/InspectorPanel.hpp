@@ -55,8 +55,6 @@ namespace TechEngine {
         Quat m_eulerRotation = Quat(1.0f, 0.0f, 0.0f, 0.0f);
         bool m_rotationPending = false;
 
-        std::vector<std::size_t> m_assetChoices;
-
     public:
         InspectorPanel(EditorCommands& commands, const TransformSpace& transformSpace);
 

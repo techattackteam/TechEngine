@@ -111,6 +111,7 @@ namespace TechEngine {
         bool hasRendererSettings = false;
         Tonemap rendererTonemap = Tonemap::PbrNeutral;
         AntiAliasing rendererAntiAliasing = AntiAliasing::Msaa4x;
+        ResourceId startupScene;
         // Copies of the asset index and its listing, which main must not read while the simulation thread may rebuild them.
         std::vector<AssetRecord> assets;
         std::vector<ListedEntry> listing;

@@ -1,4 +1,5 @@
 #include <TechEngine/base/diagnostics/Log.hpp>
+#include <TechEngine/core/SimulationContext.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/SceneAsset.hpp>
 #include <TechEngine/platform/files/FileAccess.hpp>
@@ -28,6 +29,12 @@ namespace TechEngine {
         const bool hasSceneFile = session.getSceneFile(sceneFile);
         if (hasSceneFile && isAtOrUnderAny(sceneFile.path, paths)) {
             return ProjectError::DeletesOpenScene;
+        }
+
+        AssetRecord startupScene;
+        const bool hasStartupScene = index.find(project.getExportStartupScene(Role::Client), startupScene);
+        if (hasStartupScene && isAtOrUnderAny(startupScene.path, paths)) {
+            return ProjectError::DeletesStartupScene;
         }
 
         const bool deletesEngineAsset = std::ranges::any_of(paths, [&index](const std::string& path) {

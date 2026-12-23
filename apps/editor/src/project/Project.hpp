@@ -23,6 +23,8 @@ namespace TechEngine {
     struct ExportTargetSides;
     enum class Role : std::uint8_t;
 
+    inline constexpr std::string_view PROJECT_MANIFEST_PATH = "project://project.toml";
+
     class Project {
     private:
         std::filesystem::path m_root;

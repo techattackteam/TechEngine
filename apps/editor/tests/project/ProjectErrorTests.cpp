@@ -8,12 +8,12 @@
 
 using TechEngine::ProjectError;
 
-static constexpr std::array<ProjectError, 27> ALL_CODES{
+static constexpr std::array<ProjectError, 28> ALL_CODES{
     ProjectError::ParseFailed,      ProjectError::SchemaInvalid,        ProjectError::NoStartupScene,   ProjectError::UnknownStartupScene,   ProjectError::StartupSceneNotInTarget,   ProjectError::UnknownReference,
     ProjectError::SourceUnreadable, ProjectError::SourceHasNoMeshes,    ProjectError::SourceCompressed, ProjectError::InvalidImportScale,    ProjectError::UnsupportedImageType,      ProjectError::SourceNotInAssets,
     ProjectError::ImageUnreadable,  ProjectError::UnsupportedDdsFormat, ProjectError::DeletesOpenScene, ProjectError::CreateInProgress,      ProjectError::DeletesEngineAsset,        ProjectError::UnsupportedShaderType,
     ProjectError::ShaderNotClient,  ProjectError::MalformedInclude,     ProjectError::NoSystemSettings, ProjectError::UnknownSystemSettings, ProjectError::SystemSettingsNotInTarget, ProjectError::DeletesSystemSettings,
-    ProjectError::ShaderHasNoStage, ProjectError::ShaderStageMissing,   ProjectError::ImportCancelled,
+    ProjectError::ShaderHasNoStage, ProjectError::ShaderStageMissing,   ProjectError::ImportCancelled,  ProjectError::DeletesStartupScene,
 };
 
 TEST_CASE("every ProjectError code converts into the project category", "[editor][project][projecterror]") {

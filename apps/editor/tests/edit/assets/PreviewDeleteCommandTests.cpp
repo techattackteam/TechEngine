@@ -178,3 +178,11 @@ TEST_CASE("the preview carries the refusal for a settings asset project.toml nam
     CHECK(previewPaths(project, {TechEngineTests::DELETE_SETTINGS}).refusal == std::error_code{ProjectError::DeletesSystemSettings});
     CHECK(previewPaths(project, {TechEngineTests::DELETE_SETTINGS_FOLDER}).refusal == std::error_code{ProjectError::DeletesSystemSettings});
 }
+
+TEST_CASE("the preview carries the refusal for the startup scene", "[editor][edit][delete][preview][startup][os]") {
+    DeleteTestProject project{"previewRefusesStartupScene"};
+    project.nameStartupScene();
+
+    CHECK(previewPaths(project, {TechEngineTests::DELETE_STARTUP_SCENE}).refusal == std::error_code{ProjectError::DeletesStartupScene});
+    CHECK(previewPaths(project, {TechEngineTests::DELETE_LEVELS_FOLDER}).refusal == std::error_code{ProjectError::DeletesStartupScene});
+}

@@ -17,7 +17,7 @@ namespace TechEngine {
 
     PanelsManager::PanelsManager(EditorCommands& commands, ConsoleHistory& consoleHistory, TaskList& taskList, std::function<void()> exportProject, std::function<void()> runProject, std::function<void(ResourceId scene, std::string path)> openScene)
         : m_commands(&commands), m_exportProject(std::move(exportProject)), m_runProject(std::move(runProject)), m_hierarchy(commands), m_inspector(commands, m_transformSpace), m_sceneView(commands, m_sceneCamera, m_transformSpace, m_sceneViewOptions), m_console(consoleHistory),
-          m_assetBrowser(commands, std::move(openScene)), m_renderer(m_sceneViewOptions, m_renderTiming), m_backgroundTasks(taskList), m_timeline(commands, m_sceneCamera, m_hierarchy), m_taskToasts(taskList) {
+          m_assetBrowser(commands, std::move(openScene)), m_renderer(m_sceneViewOptions, m_renderTiming), m_backgroundTasks(taskList), m_timeline(commands, m_sceneCamera, m_hierarchy), m_projectSettings(commands), m_taskToasts(taskList) {
         m_shortcuts.add(SAVE_CHORD, ShortcutScope::Global, [this](const EditorSnapshot&) {
             m_commands->save();
         });
@@ -50,6 +50,7 @@ namespace TechEngine {
         m_rendererDrawn = m_renderer.draw(snapshot);
         m_backgroundTasks.draw(snapshot);
         m_timelineDrawn = m_timeline.draw(snapshot);
+        m_projectSettings.draw(snapshot);
         const bool openTaskWindow = m_taskToasts.draw();
         if (openTaskWindow) {
             m_backgroundTasks.open();
@@ -88,6 +89,10 @@ namespace TechEngine {
             }
             if (ImGui::MenuItem("Run", nullptr, false, canRun)) {
                 m_runProject();
+            }
+            ImGui::Separator();
+            if (ImGui::MenuItem("Project Settings...")) {
+                m_projectSettings.open();
             }
             ImGui::EndMenu();
         }

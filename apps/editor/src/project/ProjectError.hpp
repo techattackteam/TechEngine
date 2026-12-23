@@ -32,7 +32,8 @@ namespace TechEngine {
         DeletesSystemSettings,
         ShaderHasNoStage,
         ShaderStageMissing,
-        ImportCancelled
+        ImportCancelled,
+        DeletesStartupScene
     };
 
     const std::error_category& projectErrorCategory();

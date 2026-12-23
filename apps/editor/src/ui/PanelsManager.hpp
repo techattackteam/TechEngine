@@ -14,6 +14,7 @@
 #include <ui/panels/GameViewPanel.hpp>
 #include <ui/panels/HierarchyPanel.hpp>
 #include <ui/panels/InspectorPanel.hpp>
+#include <ui/panels/ProjectSettingsPanel.hpp>
 #include <ui/panels/RendererPanel.hpp>
 #include <ui/panels/SceneViewPanel.hpp>
 #include <ui/panels/TimelinePanel.hpp>
@@ -50,6 +51,7 @@ namespace TechEngine {
         RendererPanel m_renderer;
         BackgroundTasksPanel m_backgroundTasks;
         TimelinePanel m_timeline;
+        ProjectSettingsPanel m_projectSettings;
         TaskToasts m_taskToasts;
         bool m_sceneViewDrawn = false;
         bool m_rendererDrawn = false;

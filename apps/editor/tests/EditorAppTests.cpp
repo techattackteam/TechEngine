@@ -576,6 +576,7 @@ TEST_CASE("a first launch writes the new scene's own bytes as Startup.tescene an
     REQUIRE(editor.takeSnapshot(snapshot));
     CHECK(snapshot.openScene.id == id);
     CHECK(snapshot.openScene.path == STARTUP_SCENE_PATH);
+    CHECK(snapshot.startupScene == id);
     checkNewScene(editor.scene());
     editor.shutdown();
 }
@@ -927,6 +928,10 @@ TEST_CASE("a named startup scene that does not parse leaves the editor open on a
     CHECK_FALSE(editor.sceneHandle().valid());
     CHECK(savedStartupScene(scratch) == sceneId);
     CHECK_FALSE(editor.shouldClose());
+    TechEngine::EditorSnapshot snapshot;
+    REQUIRE(editor.takeSnapshot(snapshot));
+    CHECK_FALSE(snapshot.openScene.id.valid());
+    CHECK(snapshot.startupScene == sceneId);
 
     editor.saveScene();
 

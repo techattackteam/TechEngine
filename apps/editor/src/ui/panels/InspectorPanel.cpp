@@ -9,7 +9,6 @@
 #include <TechEngine/core/components/light/SpotLight.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 
-#include <assets/index/AssetIndex.hpp>
 #include <edit/EditorCommands.hpp>
 #include <edit/assets/AssetDragPayload.hpp>
 #include <edit/fields/FieldValue.hpp>
@@ -17,6 +16,7 @@
 #include <edit/snapshot/EditorSnapshot.hpp>
 #include <ui/panels/InspectorPanel.hpp>
 #include <ui/widgets/AssetDragDrop.hpp>
+#include <ui/widgets/AssetPicker.hpp>
 #include <ui/widgets/DragControls.hpp>
 #include <ui/widgets/EntityDragDrop.hpp>
 #include <ui/widgets/PropertyTable.hpp>
@@ -458,34 +458,17 @@ namespace TechEngine {
         const ResourceId* shown = std::get_if<ResourceId>(&field.value);
         const ResourceId current = shown != nullptr ? *shown : ResourceId{};
 
-        std::string preview;
-        if (field.mixed) {
-            preview = "-";
-        } else if (!current.valid()) {
-            preview = "None";
-        } else {
-            const auto record = std::ranges::find(snapshot.assets, current, &AssetRecord::id);
-            preview = record != snapshot.assets.end() ? record->path : std::format("{0:016x}", current.value());
-        }
+        const std::string preview = field.mixed ? "-" : assetLabelOf(snapshot, current);
 
         // Open, the combo's popup is the last item, so only a closed one is a drop target.
         if (!ImGui::BeginCombo("##asset", preview.c_str())) {
             acceptAssetDrop(snapshot, component, field);
             return;
         }
-        snapshot.collectAssetsOfType(field.assetType, m_assetChoices);
-        if (m_assetChoices.empty()) {
-            ImGui::TextDisabled("No assets of this type");
-        }
-        for (const std::size_t choice: m_assetChoices) {
-            const AssetRecord& record = snapshot.assets[choice];
-            const bool selected = !field.mixed && record.id == current;
-            if (ImGui::Selectable(record.path.c_str(), selected) && !selected) {
-                m_commands->setAssetField(snapshot.selection, component, field.index, record.id);
-            }
-            if (selected) {
-                ImGui::SetItemDefaultFocus();
-            }
+        ResourceId picked;
+        const bool changed = drawAssetChoices(snapshot, field.assetType, field.mixed ? ResourceId{} : current, picked);
+        if (changed) {
+            m_commands->setAssetField(snapshot.selection, component, field.index, picked);
         }
         ImGui::EndCombo();
     }
