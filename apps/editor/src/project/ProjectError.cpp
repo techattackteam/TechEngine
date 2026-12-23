@@ -13,9 +13,9 @@ namespace TechEngine {
             std::string message(const int value) const override {
                 switch (static_cast<ProjectError>(value)) {
                     case ProjectError::ParseFailed:
-                        return "project manifest is not valid TOML";
+                        return "file is not valid TOML";
                     case ProjectError::SchemaInvalid:
-                        return "project manifest does not match its schema";
+                        return "file does not match its schema";
                     case ProjectError::NoStartupScene:
                         return "export target names no startup scene";
                     case ProjectError::UnknownStartupScene:

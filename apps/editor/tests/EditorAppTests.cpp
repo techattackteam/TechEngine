@@ -32,7 +32,10 @@
 #include <assets/index/AssetIndex.hpp>
 #include <assets/index/AssetTestFiles.hpp>
 #include <edit/assets/CreateSceneCommand.hpp>
+#include <edit/camera/FlyCamera.hpp>
+#include <edit/project/OpenSceneCommand.hpp>
 #include <edit/project/SaveSceneCommand.hpp>
+#include <edit/session/RememberedScenes.hpp>
 #include <edit/snapshot/EditorSnapshot.hpp>
 #include <project/Project.hpp>
 #include <ui/ClosePrompt.hpp>
@@ -178,6 +181,18 @@ namespace {
             mainThreadUpdate();
         }
 
+        void showFrame() {
+            wakeMainThread();
+            mainThreadUpdate();
+        }
+
+        // What the simulation thread does with a queued open, then the frame that shows it.
+        void openScene(const TechEngine::ResourceId id) {
+            TechEngine::OpenSceneCommand{getSession(), m_resources, m_sceneHandle, getAssetIndex(), id}.apply(AppTestAccess::scene(*this));
+            publishEdits(AppTestAccess::scene(*this));
+            showFrame();
+        }
+
         void saveScene() {
             TechEngine::SaveSceneCommand command{getSession(), m_files, *this, TechEngine::AfterSave::KeepOpen};
             command.apply(AppTestAccess::scene(*this));
@@ -198,6 +213,11 @@ namespace {
     constexpr std::string_view SPONZA_SOURCE_FILE = "assets/client/glTF/Sponza.gltf";
     constexpr std::string_view PANEL_LAYOUT_FILE = "editorSettings/layout.ini";
     constexpr std::string_view PANEL_LAYOUT_PATH = "project://editorSettings/layout.ini";
+    constexpr std::string_view REMEMBERED_SCENES_FILE = "editorSettings/scenes.toml";
+    constexpr std::string_view REMEMBERED_SCENES_PATH = "project://editorSettings/scenes.toml";
+    constexpr TechEngine::ResourceId MAIN_SCENE_ID{0x0BE5CE7E00000001};
+    constexpr TechEngine::ResourceId BROKEN_SCENE_ID{0x0BE5CE7E00000002};
+    constexpr TechEngine::ResourceId MISSING_SCENE_ID{0x0BE5CE7E00000003};
     constexpr std::string_view SAVED_HIERARCHY = "[Window][Hierarchy]\nPos=10,20\nSize=300,400\nCollapsed=0\n";
     constexpr std::string_view MOVED_INSPECTOR = "[Window][Inspector]\nPos=30,40\nSize=200,300\nCollapsed=0\n";
 
@@ -286,6 +306,55 @@ namespace {
 
     std::ptrdiff_t fileCount(const std::filesystem::path& directory) {
         return std::distance(std::filesystem::directory_iterator{directory}, std::filesystem::directory_iterator{});
+    }
+
+    void writeSceneFile(const ScratchDirectory& scratch, const std::string_view file, const TechEngine::ResourceId id) {
+        TechEngine::ComponentRegistry registry;
+        registerNewSceneComponents(registry);
+        std::vector<std::byte> bytes;
+        TechEngine::CreateSceneCommand::writeNewScene(registry, id, bytes);
+        TechEngineTests::writeBytes(scratch, file, bytes);
+    }
+
+    // Main.tescene is the startup scene. Other.tescene loads too, and Broken.tescene is indexed but does not.
+    void writeProjectWithScenes(const ScratchDirectory& scratch) {
+        writeProjectLayout(scratch);
+        scratch.writeFile("project.toml", "name = \"Dev\"\n\n[export.client]\nstartupScene = \"0x0be5ce7e00000001\"\n");
+        writeSceneFile(scratch, "assets/common/Main.tescene", MAIN_SCENE_ID);
+        writeSceneFile(scratch, "assets/common/Other.tescene", OTHER_SCENE_ID);
+        TechEngineTests::writeBytes(scratch, "assets/common/Broken.tescene", TechEngineTests::assetBytes(TechEngine::SCENE_KIND, BROKEN_SCENE_ID, "not a scene"));
+    }
+
+    void writeRememberedScenes(const ScratchDirectory& scratch, const TechEngine::RememberedScenes& scenes) {
+        scratch.makeDirectory("editorSettings");
+        TechEngine::MountTable mounts;
+        mounts.mount("project", scratch.root());
+        TechEngine::FileAccess files{mounts};
+        REQUIRE(scenes.save(files, REMEMBERED_SCENES_PATH) == std::error_code{});
+    }
+
+    TechEngine::RememberedScenes readRememberedScenes(const ScratchDirectory& scratch) {
+        REQUIRE(std::filesystem::is_regular_file(scratch.root() / REMEMBERED_SCENES_FILE));
+        TechEngine::MountTable mounts;
+        mounts.mount("project", scratch.root());
+        const TechEngine::FileAccess files{mounts};
+        TechEngine::RememberedScenes scenes;
+        REQUIRE(scenes.load(files, REMEMBERED_SCENES_PATH) == std::error_code{});
+        return scenes;
+    }
+
+    void checkRememberedCamera(const TechEngine::RememberedScenes& scenes, const TechEngine::ResourceId scene, const TechEngine::FlyCameraPose& expected) {
+        TechEngine::FlyCameraPose pose;
+        REQUIRE(scenes.findCamera(scene, pose));
+        CHECK(pose.position == expected.position);
+        CHECK(pose.yaw == expected.yaw);
+        CHECK(pose.pitch == expected.pitch);
+    }
+
+    TechEngine::ResourceId openSceneAtStartup(EditorProbe& editor) {
+        TechEngine::EditorSnapshot snapshot;
+        REQUIRE(editor.takeSnapshot(snapshot));
+        return snapshot.openScene.id;
     }
 
     // The editor indexes the repository's own engine assets, which these tests do not control.
@@ -1564,4 +1633,203 @@ TEST_CASE("the editor asks for camera paths and previews what its session holds"
     TechEngine::FrameExtractionOptions ended;
     editor.describeFrameExtraction(ended);
     CHECK_FALSE(ended.preview.active);
+}
+
+TEST_CASE("the startup load opens the last opened scene instead of the startup scene, which project.toml keeps", "[editor][window][remembered][os]") {
+    ScratchDirectory scratch{"editorReopensLastScene"};
+    writeProjectWithScenes(scratch);
+    TechEngine::RememberedScenes remembered;
+    remembered.setLastOpened(OTHER_SCENE_ID);
+    writeRememberedScenes(scratch, remembered);
+
+    EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+    editor.bootstrap();
+
+    CHECK(openSceneAtStartup(editor) == OTHER_SCENE_ID);
+    checkNewScene(editor.scene());
+    CHECK(savedStartupScene(scratch) == MAIN_SCENE_ID);
+    editor.shutdown();
+}
+
+TEST_CASE("the startup load opens the startup scene when the last opened one is not there to open", "[editor][window][remembered][os]") {
+    ScratchDirectory scratch{"editorLastSceneMissing"};
+    writeProjectWithScenes(scratch);
+    TechEngine::RememberedScenes remembered;
+
+    SECTION("nothing remembered") {
+    }
+
+    SECTION("an id no asset file holds") {
+        remembered.setLastOpened(MISSING_SCENE_ID);
+        writeRememberedScenes(scratch, remembered);
+    }
+
+    SECTION("a scene that is on the server side now") {
+        writeSceneFile(scratch, "assets/server/Moved.tescene", MISSING_SCENE_ID);
+        remembered.setLastOpened(MISSING_SCENE_ID);
+        writeRememberedScenes(scratch, remembered);
+    }
+
+    SECTION("a file that is not TOML") {
+        scratch.writeFile(REMEMBERED_SCENES_FILE, "lastOpened = ");
+    }
+
+    EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+    editor.bootstrap();
+
+    CHECK(openSceneAtStartup(editor) == MAIN_SCENE_ID);
+    checkNewScene(editor.scene());
+    editor.shutdown();
+}
+
+TEST_CASE("with neither the last opened scene nor a startup scene to open, the first launch's scene is written", "[editor][window][remembered][os]") {
+    ScratchDirectory scratch{"editorLastSceneFallback"};
+    writeProjectLayout(scratch);
+    TechEngine::RememberedScenes remembered;
+    remembered.setLastOpened(MISSING_SCENE_ID);
+    writeRememberedScenes(scratch, remembered);
+
+    EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+    editor.bootstrap();
+
+    const TechEngine::ResourceId created = savedStartupScene(scratch);
+    CHECK(created.valid());
+    CHECK(std::filesystem::is_regular_file(scratch.root() / STARTUP_SCENE_FILE));
+    editor.showFrame();
+    editor.shutdown();
+    CHECK(readRememberedScenes(scratch).getLastOpened() == created);
+}
+
+TEST_CASE("a last opened scene that no longer loads opens an empty scene and stays the last opened one", "[editor][window][remembered][os]") {
+    ScratchDirectory scratch{"editorLastSceneBroken"};
+    writeProjectWithScenes(scratch);
+    TechEngine::RememberedScenes remembered;
+    remembered.setLastOpened(BROKEN_SCENE_ID);
+    writeRememberedScenes(scratch, remembered);
+
+    EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+    editor.bootstrap();
+
+    CHECK(editor.scene().getRoots().empty());
+    CHECK_FALSE(editor.sceneHandle().valid());
+    editor.showFrame();
+    editor.shutdown();
+    CHECK(readRememberedScenes(scratch).getLastOpened() == BROKEN_SCENE_ID);
+}
+
+TEST_CASE("each scene gets its own camera back, and a scene with none keeps the view it was opened from", "[editor][window][remembered][os]") {
+    ScratchDirectory scratch{"editorSceneCameras"};
+    writeProjectWithScenes(scratch);
+    constexpr TechEngine::ResourceId NEW_SCENE_ID{0x0BE5CE7E00000004};
+    writeSceneFile(scratch, "assets/client/New.tescene", NEW_SCENE_ID);
+    const TechEngine::FlyCameraPose mainPose{TechEngine::Vec3(1.0f, 2.0f, 3.0f), 0.5f, -0.25f};
+    const TechEngine::FlyCameraPose otherPose{TechEngine::Vec3(-7.0f, 8.0f, -9.0f), 2.5f, 0.75f};
+    TechEngine::RememberedScenes remembered;
+    remembered.setLastOpened(MAIN_SCENE_ID);
+    remembered.setCamera(MAIN_SCENE_ID, mainPose);
+    remembered.setCamera(OTHER_SCENE_ID, otherPose);
+    writeRememberedScenes(scratch, remembered);
+    const std::filesystem::path exportFolder = scratch.makeDirectory("export");
+
+    {
+        EditorProbe editor{scratch.root(), exportFolder};
+        editor.bootstrap();
+        editor.showFrame();
+
+        // Each switch stores the camera the scene was left with, so a pose that was not restored is lost here.
+        editor.openScene(OTHER_SCENE_ID);
+        const TechEngine::RememberedScenes afterSwitch = readRememberedScenes(scratch);
+        CHECK(afterSwitch.getLastOpened() == OTHER_SCENE_ID);
+        checkRememberedCamera(afterSwitch, MAIN_SCENE_ID, mainPose);
+
+        editor.openScene(NEW_SCENE_ID);
+        TechEngine::FlyCameraPose none;
+        CHECK_FALSE(readRememberedScenes(scratch).findCamera(NEW_SCENE_ID, none));
+        editor.shutdown();
+    }
+
+    const TechEngine::RememberedScenes saved = readRememberedScenes(scratch);
+    CHECK(saved.getLastOpened() == NEW_SCENE_ID);
+    checkRememberedCamera(saved, MAIN_SCENE_ID, mainPose);
+    checkRememberedCamera(saved, OTHER_SCENE_ID, otherPose);
+    checkRememberedCamera(saved, NEW_SCENE_ID, otherPose);
+
+    EditorProbe relaunched{scratch.root(), exportFolder};
+    relaunched.bootstrap();
+    CHECK(openSceneAtStartup(relaunched) == NEW_SCENE_ID);
+    relaunched.shutdown();
+}
+
+TEST_CASE("an open that fails stores no camera for its scene and keeps the last scene that opened", "[editor][window][remembered][os]") {
+    ScratchDirectory scratch{"editorFailedOpenRemembered"};
+    writeProjectWithScenes(scratch);
+    const TechEngine::FlyCameraPose mainPose{TechEngine::Vec3(4.0f, 5.0f, 6.0f), -1.5f, 0.125f};
+    TechEngine::RememberedScenes remembered;
+    remembered.setCamera(MAIN_SCENE_ID, mainPose);
+    writeRememberedScenes(scratch, remembered);
+
+    EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+    editor.bootstrap();
+    editor.showFrame();
+    editor.openScene(BROKEN_SCENE_ID);
+    editor.shutdown();
+
+    const TechEngine::RememberedScenes saved = readRememberedScenes(scratch);
+    CHECK(saved.getLastOpened() == MAIN_SCENE_ID);
+    checkRememberedCamera(saved, MAIN_SCENE_ID, mainPose);
+    TechEngine::FlyCameraPose none;
+    CHECK_FALSE(saved.findCamera(BROKEN_SCENE_ID, none));
+}
+
+TEST_CASE("a write drops the camera of a scene the index no longer holds", "[editor][window][remembered][os]") {
+    ScratchDirectory scratch{"editorDropsMissingCamera"};
+    writeProjectWithScenes(scratch);
+    TechEngine::RememberedScenes remembered;
+    remembered.setCamera(MISSING_SCENE_ID, TechEngine::FlyCameraPose{});
+    remembered.setCamera(OTHER_SCENE_ID, TechEngine::FlyCameraPose{});
+    writeRememberedScenes(scratch, remembered);
+
+    EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+    editor.bootstrap();
+    editor.showFrame();
+
+    const TechEngine::RememberedScenes saved = readRememberedScenes(scratch);
+    TechEngine::FlyCameraPose pose;
+    CHECK_FALSE(saved.findCamera(MISSING_SCENE_ID, pose));
+    CHECK(saved.findCamera(OTHER_SCENE_ID, pose));
+    editor.shutdown();
+}
+
+TEST_CASE("an editor that closes before it shows a scene leaves the remembered scenes as they were", "[editor][window][remembered][os]") {
+    ScratchDirectory scratch{"editorClosesBeforeFirstFrame"};
+    writeProjectWithScenes(scratch);
+    const TechEngine::FlyCameraPose otherPose{TechEngine::Vec3(1.5f), 0.5f, 0.5f};
+    TechEngine::RememberedScenes remembered;
+    remembered.setLastOpened(OTHER_SCENE_ID);
+    remembered.setCamera(OTHER_SCENE_ID, otherPose);
+    writeRememberedScenes(scratch, remembered);
+
+    EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+    editor.bootstrap();
+    editor.shutdown();
+
+    const TechEngine::RememberedScenes saved = readRememberedScenes(scratch);
+    CHECK(saved.getLastOpened() == OTHER_SCENE_ID);
+    checkRememberedCamera(saved, OTHER_SCENE_ID, otherPose);
+}
+
+TEST_CASE("an editor destroyed without shutdown still saves the open scene and its camera", "[editor][window][remembered][os]") {
+    ScratchDirectory scratch{"editorDestroyedSavesScenes"};
+    writeProjectWithScenes(scratch);
+    {
+        EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+        editor.bootstrap();
+        editor.showFrame();
+        TechEngine::FlyCameraPose none;
+        REQUIRE_FALSE(readRememberedScenes(scratch).findCamera(MAIN_SCENE_ID, none));
+    }
+
+    const TechEngine::RememberedScenes saved = readRememberedScenes(scratch);
+    CHECK(saved.getLastOpened() == MAIN_SCENE_ID);
+    checkRememberedCamera(saved, MAIN_SCENE_ID, TechEngine::FlyCamera{}.getPose());
 }

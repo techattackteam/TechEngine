@@ -63,20 +63,28 @@ namespace TechEngine {
     }
 
     void FlyCamera::setPose(const Vec3& position, const Quat& rotation, const float verticalFieldOfView, const float exposure) {
-        float yaw = 0.0f;
-        float pitch = 0.0f;
-        toYawPitch(rotation * Vec3(0.0f, 0.0f, -1.0f), m_yaw, yaw, pitch);
-
-        m_position = position;
-        m_yaw = yaw;
-        m_pitch = pitch;
-        m_targetYaw = yaw;
-        m_targetPitch = pitch;
+        FlyCameraPose pose;
+        pose.position = position;
+        toYawPitch(rotation * Vec3(0.0f, 0.0f, -1.0f), m_yaw, pose.yaw, pose.pitch);
+        setPose(pose);
         m_settings.verticalFieldOfView = verticalFieldOfView;
         m_settings.exposure = exposure;
+    }
+
+    void FlyCamera::setPose(const FlyCameraPose& pose) {
+        const float maxPitch = glm::radians(MAX_PITCH_DEGREES);
+        m_position = pose.position;
+        m_yaw = pose.yaw;
+        m_pitch = std::clamp(pose.pitch, -maxPitch, maxPitch);
+        m_targetYaw = m_yaw;
+        m_targetPitch = m_pitch;
         m_focusing = false;
         m_zoomRemaining = 0.0f;
         m_panRemaining = Vec3(0.0f);
+    }
+
+    FlyCameraPose FlyCamera::getPose() const {
+        return FlyCameraPose{m_position, m_yaw, m_pitch};
     }
 
     Mat4 FlyCamera::getWorld() const {

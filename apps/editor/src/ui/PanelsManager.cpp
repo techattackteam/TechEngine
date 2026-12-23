@@ -27,15 +27,19 @@ namespace TechEngine {
         m_assetBrowser.registerSettings();
     }
 
+    void PanelsManager::resetForScene() {
+        m_hierarchy.resetForScene();
+        m_inspector.resetForScene();
+        m_sceneView.resetForScene();
+        m_timeline.resetForScene();
+    }
+
+    FlyCamera& PanelsManager::getSceneCamera() {
+        return m_sceneCamera;
+    }
+
     void PanelsManager::draw(const EditorSnapshot& snapshot, const RenderTiming& renderTiming, const bool canRun, std::vector<ViewRequest>& views) {
         m_renderTiming = renderTiming;
-        if (snapshot.sceneRevision != m_sceneRevision) {
-            m_sceneRevision = snapshot.sceneRevision;
-            m_hierarchy.resetForScene();
-            m_inspector.resetForScene();
-            m_sceneView.resetForScene();
-            m_timeline.resetForScene();
-        }
         // The menu bar takes its height from the viewport's work area, which the dockspace then fills.
         drawMainMenuBar(canRun);
         m_shortcuts.run(snapshot);

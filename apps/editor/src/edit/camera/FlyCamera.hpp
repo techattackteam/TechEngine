@@ -25,6 +25,13 @@ namespace TechEngine {
         Vec3 pivot = Vec3(0.0f);
     };
 
+    // Yaw and pitch in radians.
+    struct FlyCameraPose {
+        Vec3 position = Vec3(0.0f);
+        float yaw = 0.0f;
+        float pitch = 0.0f;
+    };
+
     class FlyCamera {
     private:
         Camera m_settings;
@@ -73,6 +80,11 @@ namespace TechEngine {
         // Cancels any easing under way. The camera has no roll, so a rolled rotation arrives level, and its pitch is
         // clamped to MAX_PITCH_DEGREES.
         void setPose(const Vec3& position, const Quat& rotation, float verticalFieldOfView, float exposure);
+
+        // As above, but keeps the lens.
+        void setPose(const FlyCameraPose& pose);
+
+        FlyCameraPose getPose() const;
 
         Mat4 getWorld() const;
 

@@ -57,8 +57,9 @@ namespace TechEngine {
     static constexpr std::string_view ENGINE_SHADERS_FOLDER = "engine://assets/client/shaders";
     static constexpr std::string_view ENGINE_RENDERER_SETTINGS_PATH = "engine://assets/client/Renderer.terenderer";
     static constexpr std::string_view STARTUP_SCENE_PATH = "project://assets/common/Startup.tescene";
-    static constexpr std::string_view LAYOUT_FOLDER = "project://editorSettings";
+    static constexpr std::string_view SETTINGS_FOLDER = "project://editorSettings";
     static constexpr std::string_view LAYOUT_PATH = "project://editorSettings/layout.ini";
+    static constexpr std::string_view REMEMBERED_SCENES_PATH = "project://editorSettings/scenes.toml";
 
     EditorApp::EditorApp(std::filesystem::path projectRoot, std::filesystem::path engineRoot, std::filesystem::path exportFolder, std::filesystem::path runtimePath, const RenderBackend backend)
         : ClientApp(Role::Client, std::string(EDITOR_TITLE), backend), m_projectRoot(std::move(projectRoot)), m_engineRoot(std::move(engineRoot)), m_exportFolder(std::move(exportFolder)), m_runtimePath(std::move(runtimePath)), m_source(m_files, m_assets),
@@ -110,6 +111,7 @@ namespace TechEngine {
         TE_LOGGER_INFO("Indexed {0} assets with {1} duplicates", m_assets.getRecords().size(), m_assets.getDuplicates().size());
         TE_LOGGER_INFO("Opened project '{0}' at {1}", m_project.name(), root.string());
         m_exportedRuntimePath = m_exportFolder / m_project.name() / m_runtimePath.filename();
+        loadRememberedScenes();
 
         // The hook's start runs inside startClient() and needs the context; the platform backend needs the open window.
         createImGuiContext();
@@ -194,15 +196,20 @@ namespace TechEngine {
 
     std::error_code EditorApp::simulationStartupLoad(Scene& scene) {
         m_resources.setSource(m_source);
+        const ResourceId lastOpened = m_rememberedScenes.getLastOpened();
         const ResourceId startupScene = m_project.getExportStartupScene(Role::Client);
         const bool named = startupScene.valid();
         const bool held = named && m_source.find(startupScene) != AssetAvailability::Unknown;
-        if (held) {
-            const std::error_code loadError = OpenSceneCommand{m_session, m_resources, m_sceneHandle, m_assets, startupScene}.open(scene);
+        // A scene moved under the server side since then is indexed but does not open here.
+        const bool reopens = lastOpened.valid() && m_source.find(lastOpened) == AssetAvailability::Present;
+        if (reopens || held) {
+            const ResourceId id = reopens ? lastOpened : startupScene;
+            const std::string_view kind = reopens ? "last opened" : "startup";
+            const std::error_code loadError = OpenSceneCommand{m_session, m_resources, m_sceneHandle, m_assets, id}.open(scene);
             if (loadError) {
-                TE_LOGGER_ERROR("The startup scene {0:#018x} does not load, so the editor opens on an empty scene: {1}", startupScene.value(), loadError.message());
+                TE_LOGGER_ERROR("The {0} scene {1:#018x} does not load, so the editor opens on an empty scene: {2}", kind, id.value(), loadError.message());
             } else {
-                TE_LOGGER_INFO("Opened the startup scene {0:#018x} with {1} root entities", startupScene.value(), scene.getRoots().size());
+                TE_LOGGER_INFO("Opened the {0} scene {1:#018x} with {2} root entities", kind, id.value(), scene.getRoots().size());
             }
         } else {
             if (named) {
@@ -393,15 +400,68 @@ namespace TechEngine {
         std::size_t size = 0;
         const char* text = ImGui::SaveIniSettingsToMemory(&size);
 
-        const std::error_code folderError = m_files.createDirectory(LAYOUT_FOLDER);
-        if (folderError && folderError != FileError::AlreadyExists) {
-            TE_LOGGER_WARN("Failed to create {0}, so the layout is not saved: {1}", LAYOUT_FOLDER, folderError.message());
+        const std::error_code folderError = createSettingsFolder();
+        if (folderError) {
+            TE_LOGGER_WARN("Failed to create {0}, so the layout is not saved: {1}", SETTINGS_FOLDER, folderError.message());
             return;
         }
         const std::span bytes{reinterpret_cast<const std::byte*>(text), size};
         const std::error_code writeError = m_files.write(LAYOUT_PATH, bytes);
         if (writeError) {
             TE_LOGGER_WARN("Failed to save the layout to {0}: {1}", LAYOUT_PATH, writeError.message());
+        }
+    }
+
+    void EditorApp::loadRememberedScenes() {
+        const std::error_code loadError = m_rememberedScenes.load(m_files, REMEMBERED_SCENES_PATH);
+        if (loadError) {
+            TE_LOGGER_WARN("Failed to read {0}, so the editor forgets the last opened scene and each scene's camera: {1}", REMEMBERED_SCENES_PATH, loadError.message());
+        }
+    }
+
+    void EditorApp::saveRememberedScenes() {
+        m_rememberedScenes.dropMissingCameras(m_snapshot.assets);
+        const std::error_code folderError = createSettingsFolder();
+        if (folderError) {
+            TE_LOGGER_WARN("Failed to create {0}, so the open scene is not remembered: {1}", SETTINGS_FOLDER, folderError.message());
+            return;
+        }
+        const std::error_code saveError = m_rememberedScenes.save(m_files, REMEMBERED_SCENES_PATH);
+        if (saveError) {
+            TE_LOGGER_WARN("Failed to save the open scene to {0}: {1}", REMEMBERED_SCENES_PATH, saveError.message());
+        }
+    }
+
+    std::error_code EditorApp::createSettingsFolder() {
+        const std::error_code folderError = m_files.createDirectory(SETTINGS_FOLDER);
+        if (folderError == FileError::AlreadyExists) {
+            return {};
+        }
+        return folderError;
+    }
+
+    void EditorApp::switchScene() {
+        rememberSceneCamera();
+        m_sceneRevision = m_snapshot.sceneRevision;
+        m_shownScene = m_snapshot.openScene.id;
+        m_panels.resetForScene();
+
+        // Set even with no stored pose, because it also ends an ease the old scene started.
+        FlyCamera& camera = m_panels.getSceneCamera();
+        FlyCameraPose pose = camera.getPose();
+        m_rememberedScenes.findCamera(m_shownScene, pose);
+        camera.setPose(pose);
+
+        // A failed open shows no scene, and the next launch must not lose the one before it.
+        if (m_shownScene.valid()) {
+            m_rememberedScenes.setLastOpened(m_shownScene);
+        }
+        saveRememberedScenes();
+    }
+
+    void EditorApp::rememberSceneCamera() {
+        if (m_shownScene.valid()) {
+            m_rememberedScenes.setCamera(m_shownScene, m_panels.getSceneCamera().getPose());
         }
     }
 
@@ -436,6 +496,9 @@ namespace TechEngine {
         RenderTiming timing;
         renderTiming(timing);
 
+        if (m_snapshot.sceneRevision != m_sceneRevision) {
+            switchScene();
+        }
         m_panels.draw(m_snapshot, timing, canRun(), m_viewRequests);
 
         setCursorLocked(m_panels.wantsCursorLocked());
@@ -574,6 +637,11 @@ namespace TechEngine {
         if (hasContext) {
             // ImGui raises WantSaveIniSettings only seconds after a change, so a panel moved just before closing is still unsaved.
             saveLayout();
+            // With no scene shown yet the snapshot lists no assets, so a save would drop every camera.
+            if (m_sceneRevision != 0) {
+                rememberSceneCamera();
+                saveRememberedScenes();
+            }
             ImGui::DestroyContext();
         }
     }

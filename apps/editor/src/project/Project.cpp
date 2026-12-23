@@ -14,15 +14,14 @@
 
 #include <assets/index/AssetIndex.hpp>
 #include <project/Project.hpp>
+#include <project/ResourceIdText.hpp>
 
 #include <toml++/toml.hpp>
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <optional>
 #include <span>
 #include <sstream>
@@ -138,7 +137,7 @@ namespace TechEngine {
         manifest.insert_or_assign("name", m_name);
         if (m_clientStartupScene.valid()) {
             toml::table client;
-            client.insert_or_assign("startupScene", std::format("{:#018x}", m_clientStartupScene.value()));
+            client.insert_or_assign("startupScene", formatResourceId(m_clientStartupScene));
             toml::table exportTargets;
             exportTargets.insert_or_assign("client", std::move(client));
             manifest.insert_or_assign("export", std::move(exportTargets));
@@ -147,7 +146,7 @@ namespace TechEngine {
         if (!m_systemSettings.empty()) {
             toml::table settings;
             for (const SystemSettingsEntry& entry: m_systemSettings) {
-                settings.insert_or_assign(entry.system, std::format("{:#018x}", entry.settings.value()));
+                settings.insert_or_assign(entry.system, formatResourceId(entry.settings));
             }
             manifest.insert_or_assign("settings", std::move(settings));
         }
@@ -411,19 +410,5 @@ namespace TechEngine {
             return removeError;
         }
         return output.copy("runtime://" + runtimeName, destination);
-    }
-
-    bool Project::parseResourceId(const std::string_view text, ResourceId& out) const {
-        if (text.size() != 18 || !text.starts_with("0x")) {
-            return false;
-        }
-        std::uint64_t value = 0;
-        const char* const digitsEnd = text.data() + text.size();
-        const std::from_chars_result parsed = std::from_chars(text.data() + 2, digitsEnd, value, 16);
-        if (parsed.ec != std::errc{} || parsed.ptr != digitsEnd) {
-            return false;
-        }
-        out = ResourceId(value);
-        return true;
     }
 }

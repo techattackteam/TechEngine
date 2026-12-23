@@ -10,6 +10,7 @@
 #include <edit/console/ConsoleHistory.hpp>
 #include <edit/console/ConsoleLog.hpp>
 #include <edit/session/EditSession.hpp>
+#include <edit/session/RememberedScenes.hpp>
 #include <edit/snapshot/EditorSnapshot.hpp>
 #include <edit/snapshot/EditorSnapshotSlot.hpp>
 #include <edit/tasks/BackgroundTasks.hpp>
@@ -54,6 +55,11 @@ namespace TechEngine {
         EditorSnapshotSlot m_snapshotSlot;
         // Main thread only.
         EditorSnapshot m_snapshot;
+        // Main thread only: the open the panels show, which m_snapshot is ahead of until switchScene runs.
+        std::uint64_t m_sceneRevision = 0;
+        ResourceId m_shownScene;
+        // The startup load reads it on the simulation thread, so main must not write it before the first snapshot.
+        RememberedScenes m_rememberedScenes;
         // Main thread only.
         ConsoleHistory m_consoleHistory;
         EditorCommands m_commands;
@@ -134,6 +140,17 @@ namespace TechEngine {
         void loadLayout();
 
         void saveLayout();
+
+        void loadRememberedScenes();
+
+        void saveRememberedScenes();
+
+        std::error_code createSettingsFolder();
+
+        // Moves the panels, the scene view's camera and the remembered scenes to the snapshot's open scene.
+        void switchScene();
+
+        void rememberSceneCamera();
 
         void handleCloseRequest();
 

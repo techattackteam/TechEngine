@@ -43,12 +43,14 @@ techengine_app(editor
           src/edit/scene/MaterialSlotRebuild.cpp
           src/edit/scene/PlaceModelCommand.cpp
           src/edit/session/EditSession.cpp
+          src/edit/session/RememberedScenes.cpp
           src/edit/snapshot/EditorSnapshot.cpp
           src/edit/snapshot/EditorSnapshotSlot.cpp
           src/edit/tasks/BackgroundTasks.cpp
           src/edit/tasks/TaskList.cpp
           src/project/Project.cpp
           src/project/ProjectError.cpp
+          src/project/ResourceIdText.cpp
           src/ui/ClosePrompt.cpp
           src/ui/EditorTheme.cpp
           src/ui/ImGuiBridge.cpp
@@ -117,12 +119,14 @@ techengine_app(editor
           src/edit/scene/PlaceModelCommand.hpp
           src/edit/session/EditRecord.hpp
           src/edit/session/EditSession.hpp
+          src/edit/session/RememberedScenes.hpp
           src/edit/snapshot/EditorSnapshot.hpp
           src/edit/snapshot/EditorSnapshotSlot.hpp
           src/edit/tasks/BackgroundTasks.hpp
           src/edit/tasks/TaskList.hpp
           src/project/Project.hpp
           src/project/ProjectError.hpp
+          src/project/ResourceIdText.hpp
           src/ui/ClosePrompt.hpp
           src/ui/EditorTheme.hpp
           src/ui/ImGuiBridge.hpp
@@ -193,6 +197,7 @@ techengine_app(editor
           tests/edit/scene/MaterialSlotRebuildTests.cpp
           tests/edit/scene/PlaceModelCommandTests.cpp
           tests/edit/session/EditSessionTests.cpp
+          tests/edit/session/RememberedScenesTests.cpp
           tests/edit/snapshot/EditorSnapshotSlotTests.cpp
           tests/edit/snapshot/EditorSnapshotTests.cpp
           tests/edit/tasks/BackgroundTasksTests.cpp
