@@ -20,6 +20,8 @@ namespace TechEngine {
         const void* payload = nullptr;
         std::vector<ResourceSlotId> dependencies;
         std::uint64_t token = 0;
+        // The payload's pixels are those of the slot's upload before this one, so render may keep the texture it holds.
+        bool isSamePixels = false;
     };
 
     struct FinishedUpload {

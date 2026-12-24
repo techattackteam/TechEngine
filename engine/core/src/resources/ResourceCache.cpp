@@ -280,7 +280,7 @@ namespace TechEngine {
             if (completion.error) {
                 return completion.error;
             }
-            return replacePayload(completion.slot, *entry, completion.typeTag, completion.payload, completion.dependencies);
+            return replacePayload(completion.slot, *entry, completion.typeTag, completion.payload, completion.dependencies, false);
         }
 
         entry->error = completion.error;
@@ -303,11 +303,11 @@ namespace TechEngine {
             entry->dependencies.push_back(dependencySlot);
         }
 
-        recordUpload(completion.slot, *entry);
+        recordUpload(completion.slot, *entry, false);
         return {};
     }
 
-    std::error_code ResourceCache::replaceEntry(const ResourceId id, const StringId typeTag, std::unique_ptr<void, ResourcePayloadDeleter> payload, const std::span<const ResourceId> dependencies) {
+    std::error_code ResourceCache::replaceEntry(const ResourceId id, const StringId typeTag, std::unique_ptr<void, ResourcePayloadDeleter> payload, const std::span<const ResourceId> dependencies, const bool isSamePixels) {
         const auto known = m_byId.find(id);
         if (known == m_byId.end()) {
             return ReadError::UnknownResource;
@@ -316,10 +316,10 @@ namespace TechEngine {
         TE_ASSERT(entry != nullptr, "Resource {0:#018x} is indexed on a slot that no longer exists", id.value());
         TE_CHECK(entry->state == ResourceState::Ready, "Resource {0:#018x} is not ready for replacement", id.value());
         TE_CHECK(entry->typeTag == typeTag, "Resource {0:#018x} is replaced as {1}, but it was loaded as {2}", id.value(), typeTag, entry->typeTag);
-        return replacePayload(known->second, *entry, typeTag, payload, dependencies);
+        return replacePayload(known->second, *entry, typeTag, payload, dependencies, isSamePixels);
     }
 
-    std::error_code ResourceCache::replacePayload(const ResourceSlotId slot, ResourceEntry& entry, const StringId typeTag, std::unique_ptr<void, ResourcePayloadDeleter>& payload, const std::span<const ResourceId> dependencies) {
+    std::error_code ResourceCache::replacePayload(const ResourceSlotId slot, ResourceEntry& entry, const StringId typeTag, std::unique_ptr<void, ResourcePayloadDeleter>& payload, const std::span<const ResourceId> dependencies, const bool isSamePixels) {
         std::vector<ResourceSlotId> dependencySlots;
         dependencySlots.reserve(dependencies.size());
         for (const ResourceId dependency: dependencies) {
@@ -343,7 +343,7 @@ namespace TechEngine {
         for (const ResourceSlotId dependency: previousDependencies) {
             releaseEntry(dependency);
         }
-        recordUpload(slot, entry);
+        recordUpload(slot, entry, isSamePixels);
         return {};
     }
 
@@ -520,14 +520,14 @@ namespace TechEngine {
         }
     }
 
-    void ResourceCache::recordUpload(const ResourceSlotId slot, ResourceEntry& entry) {
+    void ResourceCache::recordUpload(const ResourceSlotId slot, ResourceEntry& entry, const bool isSamePixels) {
         if (!isUploaded(entry.typeTag)) {
             return;
         }
 
         const std::uint64_t token = m_nextUploadToken++;
         entry.pendingUploadToken = token;
-        m_uploads.push_back(ResourceUploadRecord{ResourceUploadKind::Upload, slot, entry.typeTag, entry.id, entry.payload.get(), entry.dependencies, token});
+        m_uploads.push_back(ResourceUploadRecord{ResourceUploadKind::Upload, slot, entry.typeTag, entry.id, entry.payload.get(), entry.dependencies, token, isSamePixels});
     }
 
     void ResourceCache::recordRelease(const ResourceSlotId slot, const ResourceEntry& entry) {

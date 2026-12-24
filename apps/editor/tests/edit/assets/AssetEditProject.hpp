@@ -64,6 +64,8 @@ namespace TechEngineTests {
     inline constexpr std::uint32_t MATERIAL_METALLIC_FIELD = 9;
     inline constexpr std::uint32_t MATERIAL_ORM_TEXTURE_FIELD = 10;
     inline constexpr std::uint32_t MATERIAL_FIELD_COUNT = 16;
+    inline constexpr std::uint32_t TEXTURE_FILTER_FIELD = 2;
+    inline constexpr std::uint32_t TEXTURE_FIELD_COUNT = 3;
     inline constexpr std::uint32_t SETTINGS_TONEMAP_FIELD = 0;
     inline constexpr std::uint32_t SETTINGS_FIELD_COUNT = 2;
 
@@ -104,6 +106,7 @@ namespace TechEngineTests {
             cache.registerLoader<TechEngine::Material>(TechEngine::MATERIAL_KIND, TechEngine::MATERIAL_TYPE_TAG, &TechEngine::Material::loadPayload);
             cache.registerLoader<TechEngine::Shader>(TechEngine::SHADER_KIND, TechEngine::SHADER_TYPE_TAG, &TechEngine::Shader::loadPayload);
             cache.registerLoader<TechEngine::RendererSettings>(TechEngine::RENDERER_SETTINGS_KIND, TechEngine::RENDERER_SETTINGS_TYPE_TAG, &TechEngine::RendererSettings::loadPayload);
+            cache.markUploaded<TechEngine::Texture>();
             cache.markUploaded<TechEngine::Material>();
             cache.markUploaded<TechEngine::RendererSettings>();
             cache.closeLoaders();

@@ -10,6 +10,8 @@
 #include <TechEngine/core/texture/Texture.hpp>
 #include <TechEngine/testing/MemoryAssetSource.hpp>
 
+#include <serialization/FieldRecorder.hpp>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
@@ -460,4 +462,45 @@ TEST_CASE("a cache fails the entry of a texture whose bytes are malformed", "[co
     CHECK(harness.cache.resolve(handle) == nullptr);
 
     harness.cache.release(handle);
+}
+
+TEST_CASE("a sampler's visit lists both wraps and the filter, and changes none", "[core][texture][visit]") {
+    const TextureSampler original{TextureWrap::Mirror, TextureWrap::Clamp, TextureFilter::Nearest};
+    TextureSampler sampler = original;
+    TechEngineTests::FieldRecorder recorder;
+
+    visit(recorder, sampler);
+
+    const std::vector<TechEngineTests::RecordedField> expected{{"wrapU", "uint8"}, {"wrapV", "uint8"}, {"filter", "uint8"}};
+    CHECK(recorder.fields == expected);
+    CHECK(sampler == original);
+}
+
+TEST_CASE("a sampler's fields are written through its visit, and an unknown value gives the default", "[core][texture][visit]") {
+    TextureSampler sampler{TextureWrap::Mirror, TextureWrap::Clamp, TextureFilter::Nearest};
+    TechEngineTests::FieldRecorder recorder;
+
+    SECTION("a known wrap") {
+        recorder.writeName = "wrapU";
+        recorder.writeValue = 1.0;
+        visit(recorder, sampler);
+
+        CHECK(sampler == TextureSampler{TextureWrap::Clamp, TextureWrap::Clamp, TextureFilter::Nearest});
+    }
+
+    SECTION("an unknown wrap") {
+        recorder.writeName = "wrapV";
+        recorder.writeValue = 3.0;
+        visit(recorder, sampler);
+
+        CHECK(sampler == TextureSampler{TextureWrap::Mirror, TextureWrap::Repeat, TextureFilter::Nearest});
+    }
+
+    SECTION("an unknown filter") {
+        recorder.writeName = "filter";
+        recorder.writeValue = 2.0;
+        visit(recorder, sampler);
+
+        CHECK(sampler == TextureSampler{TextureWrap::Mirror, TextureWrap::Clamp, TextureFilter::Linear});
+    }
 }

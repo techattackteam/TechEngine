@@ -82,18 +82,11 @@ namespace TechEngine {
             glTextureStorage2DMultisample(id, description.samples, getGlTextureFormat(description.format), description.width, description.height, GL_TRUE);
         } else {
             glTextureStorage2D(id, description.mipLevels, getGlTextureFormat(description.format), description.width, description.height);
-            const bool nearest = description.filter == GpuTextureFilter::Nearest;
-            const bool mipmapped = description.mipLevels > 1;
-            const int minFilter = nearest ? (mipmapped ? GL_NEAREST_MIPMAP_NEAREST : GL_NEAREST) : (mipmapped ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
-            glTextureParameteri(id, GL_TEXTURE_WRAP_S, getGlTextureWrap(description.wrapU));
-            glTextureParameteri(id, GL_TEXTURE_WRAP_T, getGlTextureWrap(description.wrapV));
-            glTextureParameteri(id, GL_TEXTURE_MIN_FILTER, minFilter);
-            glTextureParameteri(id, GL_TEXTURE_MAG_FILTER, nearest ? GL_NEAREST : GL_LINEAR);
         }
         if (!description.debugName.empty()) {
             glObjectLabel(GL_TEXTURE, id, static_cast<GLsizei>(description.debugName.size()), description.debugName.data());
         }
-        out = m_objects.addTexture(GpuTexture{id, {description.width, description.height}, description.format, description.type, description.mipLevels, description.samples});
+        out = m_objects.addTexture(GpuTexture{id, {description.width, description.height}, description.format, description.type, description.mipLevels, description.samples, description.sampler});
         return {};
     }
 
@@ -134,9 +127,26 @@ namespace TechEngine {
         if (gpuTexture == nullptr) {
             return;
         }
-        const std::uint64_t handle = glGetTextureHandleARB(gpuTexture->id);
+        // A multisampled texture has no sampler state, so its handle is the plain one.
+        const std::uint64_t handle = gpuTexture->samples > 1 ? glGetTextureHandleARB(gpuTexture->id) : glGetTextureSamplerHandleARB(gpuTexture->id, acquireSampler(gpuTexture->sampler));
         glMakeTextureHandleResidentARB(handle);
-        gpuTexture->bindlessHandle = handle;
+        gpuTexture->bindlessHandles[getSamplerIndex(gpuTexture->sampler)] = handle;
+    }
+
+    void GlRenderDevice::setTextureSampler(const TextureHandle texture, const GpuSampler& sampler) {
+        GpuTexture* gpuTexture = m_objects.findTextureToSetSampler(texture);
+        if (gpuTexture == nullptr) {
+            return;
+        }
+        const bool isResident = gpuTexture->bindlessHandles[getSamplerIndex(gpuTexture->sampler)] != 0;
+        gpuTexture->sampler = sampler;
+        std::uint64_t& handle = gpuTexture->bindlessHandles[getSamplerIndex(sampler)];
+        // A stored handle is still resident, and making it resident again is a GL error.
+        if (!isResident || handle != 0) {
+            return;
+        }
+        handle = glGetTextureSamplerHandleARB(gpuTexture->id, acquireSampler(sampler));
+        glMakeTextureHandleResidentARB(handle);
     }
 
     std::uint64_t GlRenderDevice::getBindlessHandle(const TextureHandle texture) const {
@@ -144,7 +154,7 @@ namespace TechEngine {
         if (gpuTexture == nullptr) {
             return 0;
         }
-        return gpuTexture->bindlessHandle;
+        return gpuTexture->bindlessHandles[getSamplerIndex(gpuTexture->sampler)];
     }
 
     std::uint64_t GlRenderDevice::getNativeTexture(const TextureHandle texture) const {
@@ -171,11 +181,31 @@ namespace TechEngine {
         if (gpuTexture == nullptr) {
             return;
         }
-        if (gpuTexture->bindlessHandle != 0) {
-            glMakeTextureHandleNonResidentARB(gpuTexture->bindlessHandle);
-        }
-        glDeleteTextures(1, &gpuTexture->id);
+        deleteTexture(*gpuTexture);
         m_objects.removeTexture(handle);
+    }
+
+    void GlRenderDevice::deleteTexture(const GpuTexture& texture) const {
+        for (const std::uint64_t handle: texture.bindlessHandles) {
+            if (handle != 0) {
+                glMakeTextureHandleNonResidentARB(handle);
+            }
+        }
+        glDeleteTextures(1, &texture.id);
+    }
+
+    unsigned int GlRenderDevice::acquireSampler(const GpuSampler& sampler) {
+        unsigned int& id = m_samplers[getSamplerIndex(sampler)];
+        if (id == 0) {
+            const bool nearest = sampler.filter == GpuTextureFilter::Nearest;
+            glCreateSamplers(1, &id);
+            glSamplerParameteri(id, GL_TEXTURE_WRAP_S, getGlTextureWrap(sampler.wrapU));
+            glSamplerParameteri(id, GL_TEXTURE_WRAP_T, getGlTextureWrap(sampler.wrapV));
+            // A texture with one level reads the same through a mipmapped filter, so one sampler serves both.
+            glSamplerParameteri(id, GL_TEXTURE_MIN_FILTER, nearest ? GL_NEAREST_MIPMAP_NEAREST : GL_LINEAR_MIPMAP_LINEAR);
+            glSamplerParameteri(id, GL_TEXTURE_MAG_FILTER, nearest ? GL_NEAREST : GL_LINEAR);
+        }
+        return id;
     }
 
     unsigned int GlRenderDevice::getGlTextureFormat(const GpuTextureFormat format) const {
@@ -638,11 +668,8 @@ namespace TechEngine {
             [](const GpuBuffer& buffer) {
                 glDeleteBuffers(1, &buffer.id);
             },
-            [](const GpuTexture& texture) {
-                if (texture.bindlessHandle != 0) {
-                    glMakeTextureHandleNonResidentARB(texture.bindlessHandle);
-                }
-                glDeleteTextures(1, &texture.id);
+            [this](const GpuTexture& texture) {
+                deleteTexture(texture);
             },
             [](const GpuProgram& program) {
                 glDeleteProgram(program.id);
@@ -653,6 +680,14 @@ namespace TechEngine {
             [](const GpuRenderTarget& renderTarget) {
                 glDeleteFramebuffers(1, &renderTarget.framebuffer);
             });
+
+        // After the textures: deleting a sampler also deletes the handles made with it, which must not be resident then.
+        for (unsigned int& sampler: m_samplers) {
+            if (sampler != 0) {
+                glDeleteSamplers(1, &sampler);
+                sampler = 0;
+            }
+        }
 
         for (const GpuFrameFence& fence: m_frameFences) {
             glDeleteSync(static_cast<GLsync>(fence.sync));

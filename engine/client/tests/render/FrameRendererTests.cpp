@@ -2512,6 +2512,56 @@ TEST_CASE("the sky cube's first level holds, at the centre of each face, the col
     }
 }
 
+TEST_CASE("the sky cube bakes again when the image's sampler changes and its texture stays", "[client][render][window][gpu][sky][sampler]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+
+    // The two columns meet at u 0.5, which is the -Z axis: a linear filter blends them there and a nearest one does not.
+    const std::array<std::uint32_t, 2> texels{packSkyTexel(256, 0, 0), packSkyTexel(0, 0, 256)};
+    const Texture linear = skyTexture(SKY_IMAGE_ID, 2, 1, texels);
+    Texture nearest = linear;
+    nearest.sampler.filter = TechEngine::TextureFilter::Nearest;
+
+    constexpr std::uint32_t NEGATIVE_Z_FACE = 5;
+    std::vector<float> linearFace(static_cast<std::size_t>(SKY_CUBE_SIZE) * SKY_CUBE_SIZE * 4);
+    std::vector<float> nearestFace(linearFace.size());
+    bool baked = false;
+    bool keptTexture = false;
+    const ForwardRun run = runForward("Sky sampler change test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget&) {
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SKY_IMAGE_SLOT, TechEngine::TEXTURE_TYPE_TAG, SKY_IMAGE_ID, &linear, 1)}, FIRST_FRAME, finished);
+        FramePacket packet;
+        FrameView view;
+        fillGridFrame(packet, view);
+        addSkyLight(packet, SKY_IMAGE_SLOT, SKY_IMAGE_ID, 1.0f);
+        renderer.prepare(view, copies);
+        baked = renderer.getSkyCube().valid();
+        if (!baked) {
+            return;
+        }
+        device.readTexture(renderer.getSkyCube(), 0, NEGATIVE_Z_FACE, std::as_writable_bytes(std::span{linearFace}));
+
+        const TechEngine::TextureHandle texture = copies.findCopy(SKY_IMAGE_SLOT)->texture;
+        ResourceUploadRecord edit = uploadOf(SKY_IMAGE_SLOT, TechEngine::TEXTURE_TYPE_TAG, SKY_IMAGE_ID, &nearest, 2);
+        edit.isSamePixels = true;
+        copies.apply(std::vector<ResourceUploadRecord>{edit}, FIRST_FRAME + 1, finished);
+        keptTexture = copies.findCopy(SKY_IMAGE_SLOT)->texture == texture;
+        renderer.prepare(view, copies);
+        device.readTexture(renderer.getSkyCube(), 0, NEGATIVE_Z_FACE, std::as_writable_bytes(std::span{nearestFace}));
+    });
+
+    REQUIRE(run.loaded);
+    REQUIRE(run.initialized);
+    CHECK(run.error == GL_NO_ERROR);
+    REQUIRE(baked);
+    CHECK(keptTexture);
+    const std::size_t centre = (static_cast<std::size_t>(SKY_CUBE_SIZE / 2) * SKY_CUBE_SIZE + SKY_CUBE_SIZE / 2) * 4;
+    CHECK(linearFace[centre] == Catch::Approx(0.5).margin(0.02));
+    CHECK(linearFace[centre + 2] == Catch::Approx(0.5).margin(0.02));
+    CHECK(std::max(nearestFace[centre], nearestFace[centre + 2]) == Catch::Approx(1.0).margin(0.01));
+    CHECK(std::min(nearestFace[centre], nearestFace[centre + 2]) == Catch::Approx(0.0).margin(0.01));
+}
+
 // The ambient term a uniform sky of radiance 1 gives through Fdez-Aguera's split, read from the grid integral of the lobes.
 static double uniformSkyAmbient(const double NoV, const double roughness, const double f0, const double albedo) {
     const DfgTexel texel = integrateDfg(NoV, roughness);

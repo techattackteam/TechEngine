@@ -64,6 +64,8 @@ namespace TechEngine {
 
         GpuTexture* findTextureToMakeResident(TextureHandle texture);
 
+        GpuTexture* findTextureToSetSampler(TextureHandle texture);
+
         const GpuTexture* findTextureToRead(TextureHandle texture, std::uint32_t level, std::uint32_t face, std::size_t size) const;
 
         void removeTexture(TextureHandle texture);

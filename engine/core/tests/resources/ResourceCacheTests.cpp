@@ -2009,3 +2009,22 @@ TEST_CASE("adding a dependency to an entry of an uploaded type is a programmer e
     REQUIRE(harness.acquireCount(dependency) == 1);
     REQUIRE_FALSE(added.valid());
 }
+
+TEST_CASE("only a replacement that asks for it sends an upload marked as the same pixels", "[core][resources][cache][upload][replace]") {
+    CacheHarness harness;
+    harness.cache.markUploaded<CacheResource>();
+    harness.source.addAsset(ROOT_ID, "root", {});
+    const ResourceHandle<CacheResource> root = harness.request(ROOT_ID);
+    REQUIRE(harness.cache.runLoadingPhase() == std::error_code{});
+    const std::vector<ResourceId> noDependencies;
+
+    REQUIRE(harness.cache.replace(ROOT_ID, CacheResource{"same pixels"}, noDependencies, true) == std::error_code{});
+    REQUIRE(harness.cache.replace(ROOT_ID, CacheResource{"new pixels"}, noDependencies) == std::error_code{});
+
+    const std::vector<ResourceUploadRecord> uploads = harness.takeUploads();
+    REQUIRE(uploads.size() == 3);
+    CHECK(uploads[0].slot == root.slot());
+    CHECK_FALSE(uploads[0].isSamePixels);
+    CHECK(uploads[1].isSamePixels);
+    CHECK_FALSE(uploads[2].isSamePixels);
+}

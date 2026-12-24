@@ -357,12 +357,12 @@ TEST_CASE("an asset's row carries its path and its fields as the cache holds the
     }
 
     SECTION("a type with no fields to edit") {
-        project.selectAssets({BASE_TEXTURE_ID});
+        project.selectAssets({TechEngineTests::PLAIN_MESH_ID});
 
-        project.editor.collectRow(BASE_TEXTURE_ID, project.scene, row);
+        project.editor.collectRow(TechEngineTests::PLAIN_MESH_ID, project.scene, row);
 
-        CHECK(row.id == BASE_TEXTURE_ID);
-        CHECK(row.path == "project://assets/client/Base.tetexture");
+        CHECK(row.id == TechEngineTests::PLAIN_MESH_ID);
+        CHECK(row.path == "project://assets/client/Plain.temesh");
         CHECK(row.fields.empty());
     }
 
@@ -411,4 +411,32 @@ TEST_CASE("a save that cannot write returns the error and keeps the edit", "[edi
     CHECK(project.editor.save(SECOND_PAINT_ID) != std::error_code{});
 
     CHECK(project.getMaterial(SECOND_PAINT_ID).metallicFactor == 0.5f);
+}
+
+TEST_CASE("a sampler edit swaps the texture's payload, keeps its pixels and sends an upload marked as the same pixels", "[editor][edit][assets][texture][os]") {
+    AssetEditProject project{"assetEditSampler"};
+    project.selectAssets({BASE_TEXTURE_ID});
+    project.finishUploads();
+    Texture expected;
+    REQUIRE(project.copyHeld(BASE_TEXTURE_ID, expected));
+    expected.sampler.filter = TechEngine::TextureFilter::Nearest;
+    bool changed = false;
+    FieldValue oldValue;
+
+    REQUIRE(project.editor.setField(BASE_TEXTURE_ID, TechEngineTests::TEXTURE_FILTER_FIELD, FieldValue{std::uint8_t{1}}, changed, oldValue) == std::error_code{});
+
+    CHECK(changed);
+    CHECK(oldValue == FieldValue{std::uint8_t{0}});
+    Texture edited;
+    REQUIRE(project.copyHeld(BASE_TEXTURE_ID, edited));
+    CHECK(edited == expected);
+    const std::vector<ResourceUploadRecord> uploads = project.finishUploads();
+    REQUIRE(uploads.size() == 1);
+    CHECK(uploads[0].id == BASE_TEXTURE_ID);
+    CHECK(uploads[0].isSamePixels);
+    AssetRow row;
+    project.editor.collectRow(BASE_TEXTURE_ID, project.scene, row);
+    REQUIRE(row.fields.size() == TechEngineTests::TEXTURE_FIELD_COUNT);
+    CHECK(row.fields[TechEngineTests::TEXTURE_FILTER_FIELD].value == FieldValue{std::uint8_t{1}});
+    CHECK(row.fields[TechEngineTests::TEXTURE_FILTER_FIELD].options == std::vector<std::string>{"Linear", "Nearest"});
 }

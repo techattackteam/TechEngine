@@ -61,12 +61,14 @@ namespace TechEngine {
             return descriptionError;
         }
         const unsigned int nativeName = m_nextNativeTexture++;
-        out = m_objects.addTexture(GpuTexture{nativeName, {description.width, description.height}, description.format, description.type, description.mipLevels, description.samples});
+        out = m_objects.addTexture(GpuTexture{nativeName, {description.width, description.height}, description.format, description.type, description.mipLevels, description.samples, description.sampler});
         return {};
     }
 
     void NullRenderDevice::updateTexture(const TextureHandle texture, const std::uint32_t level, const std::span<const std::byte> data) {
-        m_objects.findTextureToUpdate(texture, level, data.size());
+        if (m_objects.findTextureToUpdate(texture, level, data.size()) != nullptr) {
+            m_pixelUploadCount++;
+        }
     }
 
     void NullRenderDevice::generateMipmaps(const TextureHandle texture) {
@@ -78,7 +80,24 @@ namespace TechEngine {
         if (gpuTexture == nullptr) {
             return;
         }
-        gpuTexture->bindlessHandle = m_nextBindlessHandle++;
+        gpuTexture->bindlessHandles[getSamplerIndex(gpuTexture->sampler)] = m_nextBindlessHandle++;
+    }
+
+    void NullRenderDevice::setTextureSampler(const TextureHandle texture, const GpuSampler& sampler) {
+        GpuTexture* gpuTexture = m_objects.findTextureToSetSampler(texture);
+        if (gpuTexture == nullptr) {
+            return;
+        }
+        const bool isResident = gpuTexture->bindlessHandles[getSamplerIndex(gpuTexture->sampler)] != 0;
+        gpuTexture->sampler = sampler;
+        std::uint64_t& handle = gpuTexture->bindlessHandles[getSamplerIndex(sampler)];
+        if (isResident && handle == 0) {
+            handle = m_nextBindlessHandle++;
+        }
+    }
+
+    std::size_t NullRenderDevice::getPixelUploadCount() const {
+        return m_pixelUploadCount;
     }
 
     std::uint64_t NullRenderDevice::getBindlessHandle(const TextureHandle texture) const {
@@ -86,7 +105,7 @@ namespace TechEngine {
         if (gpuTexture == nullptr) {
             return 0;
         }
-        return gpuTexture->bindlessHandle;
+        return gpuTexture->bindlessHandles[getSamplerIndex(gpuTexture->sampler)];
     }
 
     std::uint64_t NullRenderDevice::getNativeTexture(const TextureHandle texture) const {

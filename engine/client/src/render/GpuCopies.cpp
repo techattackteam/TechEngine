@@ -46,6 +46,10 @@ namespace TechEngine {
                     if (replaced.typeTag == MATERIAL_TYPE_TAG) {
                         replaced.materialRecord = DEFAULT_MATERIAL_RECORD;
                     }
+                    // An upload with the same pixels keeps the texture, and dropping the old copy would destroy it.
+                    if (replaced.texture == existing->second.texture) {
+                        replaced.texture = {};
+                    }
                     retire(std::move(replaced), frame);
                 }
                 finished.push_back(FinishedUpload{record.slot, record.token});
@@ -235,15 +239,22 @@ namespace TechEngine {
         const std::string debugName = std::format("Texture {0:#018x}", record.id.value());
         TextureDescription description = describeTexture(texture);
         description.debugName = debugName;
-        const std::error_code createError = m_device->createTexture(description, copy.texture);
-        if (createError) {
-            return createError;
-        }
-        for (std::size_t level = 0; level < texture.mips.size(); level++) {
-            m_device->updateTexture(copy.texture, static_cast<std::uint32_t>(level), texture.mips[level]);
+
+        const GpuCopy* previous = findCopy(record.slot);
+        if (record.isSamePixels && previous != nullptr && previous->texture.valid()) {
+            copy.texture = previous->texture;
+            m_device->setTextureSampler(copy.texture, description.sampler);
+        } else {
+            const std::error_code createError = m_device->createTexture(description, copy.texture);
+            if (createError) {
+                return createError;
+            }
+            for (std::size_t level = 0; level < texture.mips.size(); level++) {
+                m_device->updateTexture(copy.texture, static_cast<std::uint32_t>(level), texture.mips[level]);
+            }
+            m_device->makeTextureResident(copy.texture);
         }
         copy.textureHeight = texture.height;
-        m_device->makeTextureResident(copy.texture);
         refreshMaterialsNaming(record.slot, m_device->getBindlessHandle(copy.texture));
         return {};
     }
@@ -421,9 +432,9 @@ namespace TechEngine {
                 description.format = GpuTextureFormat::Rgb9E5;
                 break;
         }
-        description.wrapU = getGpuWrap(texture.sampler.wrapU);
-        description.wrapV = getGpuWrap(texture.sampler.wrapV);
-        description.filter = texture.sampler.filter == TextureFilter::Nearest ? GpuTextureFilter::Nearest : GpuTextureFilter::Linear;
+        description.sampler.wrapU = getGpuWrap(texture.sampler.wrapU);
+        description.sampler.wrapV = getGpuWrap(texture.sampler.wrapV);
+        description.sampler.filter = texture.sampler.filter == TextureFilter::Nearest ? GpuTextureFilter::Nearest : GpuTextureFilter::Linear;
         return description;
     }
 

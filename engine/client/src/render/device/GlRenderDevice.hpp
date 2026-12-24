@@ -12,6 +12,7 @@
 #include <render/device/target/RenderTarget.hpp>
 #include <render/device/texture/Texture.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -26,6 +27,9 @@ namespace TechEngine {
     class GlRenderDevice final : public IRenderDevice {
     private:
         RenderObjects m_objects;
+        // By getSamplerIndex, 0 until a texture first uses that sampler.
+        std::array<unsigned int, GPU_SAMPLER_COUNT> m_samplers{};
+
         // Oldest first; frames rise.
         std::vector<GpuFrameFence> m_frameFences;
         std::uint64_t m_completedFrame = 0;
@@ -66,6 +70,8 @@ namespace TechEngine {
         void generateMipmaps(TextureHandle texture) override;
 
         void makeTextureResident(TextureHandle texture) override;
+
+        void setTextureSampler(TextureHandle texture, const GpuSampler& sampler) override;
 
         std::uint64_t getBindlessHandle(TextureHandle texture) const override;
 
@@ -138,6 +144,10 @@ namespace TechEngine {
 
     private:
         void bindBufferRange(unsigned int target, std::uint32_t binding, BufferHandle buffer, std::size_t offset, std::size_t size, std::string_view caller);
+
+        unsigned int acquireSampler(const GpuSampler& sampler);
+
+        void deleteTexture(const GpuTexture& texture) const;
 
         unsigned int getGlTextureFormat(GpuTextureFormat format) const;
 

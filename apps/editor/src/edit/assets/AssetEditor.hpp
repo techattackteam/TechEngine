@@ -19,11 +19,12 @@ namespace TechEngine {
     struct AssetRow;
     struct Material;
     struct RendererSettings;
+    struct Texture;
 
-    // Edits the payloads of materials and renderer settings in the cache. Simulation thread only.
+    // Edits the payloads of materials, textures and renderer settings in the cache. Simulation thread only.
     class AssetEditor {
     private:
-        using EditedHandle = std::variant<ResourceHandle<Material>, ResourceHandle<RendererSettings>>;
+        using EditedHandle = std::variant<ResourceHandle<Material>, ResourceHandle<Texture>, ResourceHandle<RendererSettings>>;
 
         const EditSession* m_session = nullptr;
         ResourceCache* m_resources = nullptr;
@@ -59,5 +60,9 @@ namespace TechEngine {
         bool hold(ResourceId id);
 
         void release(const EditedHandle& handle);
+
+        // The part of a payload that its visit edits: a texture's sampler, so a row never copies the pixels.
+        template<typename Payload>
+        static auto& getFields(Payload& payload);
     };
 }
