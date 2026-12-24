@@ -2,10 +2,12 @@
 #include <TechEngine/core/renderer/RendererSettings.hpp>
 #include <TechEngine/core/resources/ResourceCache.hpp>
 #include <TechEngine/core/serialization/ReadError.hpp>
+#include <TechEngine/core/texture/Texture.hpp>
 #include <TechEngine/platform/files/FileAccess.hpp>
 
 #include "TechEngine/base/diagnostics/Log.hpp"
 #include "edit/fields/FieldCollector.hpp"
+#include "edit/fields/FieldSetter.hpp"
 #include <assets/index/AssetIndex.hpp>
 #include <edit/assets/AssetEditor.hpp>
 #include <edit/session/EditSession.hpp>
@@ -13,7 +15,10 @@
 #include <project/ProjectError.hpp>
 
 #include <algorithm>
+#include <type_traits>
+#include <utility>
 #include <variant>
+#include <vector>
 
 namespace TechEngine {
     AssetEditor::AssetEditor(const EditSession& session, ResourceCache& resources, const AssetIndex& index, FileAccess& files) : m_session(&session), m_resources(&resources), m_index(&index), m_files(&files) {
@@ -82,18 +87,88 @@ namespace TechEngine {
             held->second);
     }
 
-    std::error_code AssetEditor::setField(const ResourceId, const std::uint32_t, const FieldValue&, bool& changed, FieldValue&) {
+    std::error_code AssetEditor::setField(const ResourceId id, const std::uint32_t field, const FieldValue& value, bool& changed, FieldValue& oldValue) {
         changed = false;
-        // TODO(S14-T12): refuse an asset that is not held with ReadError::UnknownResource, and an engine asset with
-        // ProjectError::EditsEngineAsset. Copy the payload, and write the field with FieldSetter, whose asset form takes a
-        // null handle here. A field the setter did not apply is ProjectError::FieldRefused.
-        //
-        // A texture must be indexed (ReadError::UnknownResource), of the field's type and not a server asset
-        // (ProjectError::FieldRefused), and Ready before the replace, which would otherwise leave the material on a texture
-        // that does not load. Its own handle is released after the replace, which holds the texture as a dependency.
-        //
-        // ResourceCache::replace checks that the entry is Ready, so a failed one must be refused before the call.
-        return ProjectError::FieldRefused;
+        const auto held = m_held.find(id);
+        if (held == m_held.end()) {
+            return ReadError::UnknownResource;
+        }
+
+        AssetRecord record;
+        if (!m_index->find(id, record)) {
+            return ReadError::UnknownResource;
+        }
+        if (m_index->isEngineOwned(record.path)) {
+            return ProjectError::EditsEngineAsset;
+        }
+
+        return std::visit(
+            [this, id, field, &value, &changed, &oldValue](const auto handle) -> std::error_code {
+                const auto* payload = m_resources->resolve(handle);
+                if (payload == nullptr) {
+                    std::error_code payloadError;
+                    if (m_resources->getError(handle, payloadError) && payloadError) {
+                        return payloadError;
+                    }
+                    return ReadError::UnknownResource;
+                }
+
+                auto copy = *payload;
+                FieldSetter setter(field, value, ResourceSlotId{});
+                visit(setter, copy);
+                if (!setter.wasApplied()) {
+                    return ProjectError::FieldRefused;
+                }
+                if (!setter.changedField()) {
+                    return {};
+                }
+
+                ResourceHandle<Texture> textureHandle;
+                bool holdsTexture = false;
+                const ResourceId* textureId = std::get_if<ResourceId>(&value);
+                if (textureId != nullptr && textureId->valid()) {
+                    AssetRecord textureRecord;
+                    if (!m_index->find(*textureId, textureRecord)) {
+                        return ReadError::UnknownResource;
+                    }
+                    if (textureRecord.typeTag != TEXTURE_TYPE_TAG || textureRecord.side == Side::Server) {
+                        return ProjectError::FieldRefused;
+                    }
+
+                    const std::error_code requestError = m_resources->request(*textureId, textureHandle);
+                    if (requestError) {
+                        return requestError;
+                    }
+                    holdsTexture = true;
+
+                    m_resources->runLoadingPhase();
+                    ResourceState textureState = ResourceState::Missing;
+                    if (!m_resources->getState(textureHandle, textureState) || textureState != ResourceState::Ready) {
+                        std::error_code textureError;
+                        const bool hasTextureError = m_resources->getError(textureHandle, textureError);
+                        m_resources->release(textureHandle);
+                        if (hasTextureError && textureError) {
+                            return textureError;
+                        }
+                        return ProjectError::FieldRefused;
+                    }
+                }
+
+                std::vector<ResourceId> dependencies;
+                copy.collectDependencies(dependencies);
+                const std::error_code replaceError = m_resources->replace(id, std::move(copy), dependencies);
+                if (holdsTexture) {
+                    m_resources->release(textureHandle);
+                }
+                if (replaceError) {
+                    return replaceError;
+                }
+
+                oldValue = setter.getOldValue();
+                changed = true;
+                return {};
+            },
+            held->second);
     }
 
     std::error_code AssetEditor::save(const ResourceId) {

@@ -497,8 +497,13 @@ namespace TechEngine {
             acceptAssetDrop(snapshot, owner, field);
             return;
         }
-        // TODO(S14-T12): while owner names an asset, a None entry above the choices, as drawEntityPicker has. A component's
-        // asset field has none, because SetAssetFieldCommand refuses a null id.
+        // A component's asset field has no None entry, because SetAssetFieldCommand refuses a null id.
+        if (owner.asset.valid()) {
+            const bool noneSelected = !field.mixed && !current.valid();
+            if (ImGui::Selectable("None", noneSelected) && !noneSelected) {
+                sendField(snapshot, owner, field, FieldValue{ResourceId{}});
+            }
+        }
         ResourceId picked;
         const bool changed = drawAssetChoices(snapshot, field.assetType, field.mixed ? ResourceId{} : current, picked);
         if (changed) {
