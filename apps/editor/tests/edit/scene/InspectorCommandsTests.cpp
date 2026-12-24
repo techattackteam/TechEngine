@@ -694,8 +694,9 @@ TEST_CASE("remove component takes it off, records its payload and raises the edi
     REQUIRE(std::holds_alternative<ComponentRemovedRecord>(edit.session.getRecords()[0]));
     const ComponentRemovedRecord& removed = std::get<ComponentRemovedRecord>(edit.session.getRecords()[0]);
     CHECK(removed.entity == entity);
-    CHECK(removed.component == sampleType());
-    CHECK(removed.payload == expectedPayload);
+    CHECK(removed.component.type == sampleType());
+    CHECK(removed.component.payload == expectedPayload);
+    CHECK(removed.component.references.empty());
 }
 
 TEST_CASE("remove component refuses the built-ins and a type the entity lacks, and records nothing", "[editor][edit][commands]") {
@@ -823,6 +824,35 @@ TEST_CASE("an add over a mixed selection adds only where the type is missing", "
     CHECK(edit.snapshot().editRevision > before.editRevision);
 }
 
+TEST_CASE("remove component records the entity it referenced with its generation", "[editor][edit][commands]") {
+    EditTestScene edit;
+    const Entity replaced = edit.createNamed("Replaced");
+    REQUIRE(edit.scene.destroyEntity(replaced));
+    const Entity target = edit.createNamed("Target");
+    REQUIRE(target.index == replaced.index);
+    REQUIRE(target.generation != replaced.generation);
+    const Entity entity = edit.createNamed("A");
+    edit.scene.addComponent<InspectedSample>(entity);
+
+    SECTION("a live one") {
+        edit.scene.getComponent<InspectedSample>(entity).target = target;
+        RemoveComponentCommand{edit.session, edit.getRegistry(), {entity}, sampleType()}.apply(edit.scene);
+
+        const ComponentRemovedRecord* removed = findRecord<ComponentRemovedRecord>(edit.session.getRecords(), entity);
+        REQUIRE(removed != nullptr);
+        CHECK(removed->component.references == std::vector<Entity>{target});
+    }
+
+    SECTION("a dead one, which shares its index with a live entity") {
+        edit.scene.getComponent<InspectedSample>(entity).target = replaced;
+        RemoveComponentCommand{edit.session, edit.getRegistry(), {entity}, sampleType()}.apply(edit.scene);
+
+        const ComponentRemovedRecord* removed = findRecord<ComponentRemovedRecord>(edit.session.getRecords(), entity);
+        REQUIRE(removed != nullptr);
+        CHECK(removed->component.references == std::vector<Entity>{replaced});
+    }
+}
+
 TEST_CASE("a remove over several removes from all and records each one's payload", "[editor][edit][commands]") {
     EditTestScene edit;
     const Entity first = edit.createNamed("First");
@@ -853,8 +883,8 @@ TEST_CASE("a remove over several removes from all and records each one's payload
     const ComponentRemovedRecord* removedSecond = findRecord<ComponentRemovedRecord>(records, second);
     REQUIRE(removedFirst != nullptr);
     REQUIRE(removedSecond != nullptr);
-    CHECK(removedFirst->payload == firstPayload);
-    CHECK(removedSecond->payload == secondPayload);
+    CHECK(removedFirst->component.payload == firstPayload);
+    CHECK(removedSecond->component.payload == secondPayload);
     CHECK(edit.snapshot().editRevision > before.editRevision);
 }
 

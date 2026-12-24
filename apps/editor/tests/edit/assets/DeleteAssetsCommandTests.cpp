@@ -114,6 +114,17 @@ TEST_CASE("the open scene's references to a deleted mesh are emptied, its slots 
     CHECK(project.session.hasUnsavedEdits());
 }
 
+TEST_CASE("a delete that empties the open scene's references leaves no record, because the files do not come back", "[editor][edit][delete][os]") {
+    DeleteTestProject project{"deleteRecordsNothing"};
+
+    deletePaths(project, {TechEngineTests::DELETE_MESH, TechEngineTests::DELETE_PAINT});
+
+    CHECK(project.rendererOf(project.painted).mesh == AssetRef<Mesh>{});
+    CHECK(project.session.hasUnsavedEdits());
+    CHECK(project.session.getRecords().empty());
+    CHECK(project.session.getTransactions().empty());
+}
+
 TEST_CASE("the open scene's slot that names a deleted material is emptied, and its mesh stays", "[editor][edit][delete][os]") {
     DeleteTestProject project{"deleteEmptiesMaterial"};
 

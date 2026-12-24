@@ -7,12 +7,12 @@
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 #include <TechEngine/core/scene/SceneAsset.hpp>
-#include <TechEngine/core/serialization/Writer.hpp>
 
 #include <assets/index/AssetIndex.hpp>
 #include <edit/fields/FieldCollector.hpp>
 #include <edit/fields/FieldSetter.hpp>
 #include <edit/fields/FieldValue.hpp>
+#include <edit/scene/ComponentCapture.hpp>
 #include <edit/scene/InspectorCommands.hpp>
 #include <edit/scene/MaterialSlotRebuild.hpp>
 #include <edit/scene/SceneEdit.hpp>
@@ -461,13 +461,11 @@ namespace TechEngine {
 
             ComponentRemovedRecord record;
             record.entity = entity;
-            record.component = m_component;
-            // The payload is the old value, so it has to be written before the component is gone.
+            // The capture is the old value, so it has to be taken before the component is gone.
             const ComponentTypeRecord* typeRecord = m_registry->find(m_component);
-            const void* component = scene.componentRaw(entity, m_component);
-            if (typeRecord != nullptr && typeRecord->writePayload != nullptr && component != nullptr) {
-                Writer writer{record.payload};
-                typeRecord->writePayload(writer, component);
+            void* component = scene.componentRaw(entity, m_component);
+            if (typeRecord != nullptr && component != nullptr) {
+                captureComponent(*typeRecord, component, record.component);
             }
 
             const bool removed = scene.removeComponentRaw(entity, m_component);

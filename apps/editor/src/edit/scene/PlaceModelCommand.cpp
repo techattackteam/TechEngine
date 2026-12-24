@@ -15,8 +15,8 @@
 #include <assets/index/AssetPaths.hpp>
 #include <edit/scene/MaterialSlotRebuild.hpp>
 #include <edit/scene/PlaceModelCommand.hpp>
+#include <edit/scene/SceneEdit.hpp>
 #include <edit/session/EditRecord.hpp>
-#include <edit/session/EditSession.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -52,6 +52,7 @@ namespace TechEngine {
             return;
         }
 
+        SceneEdit edit(*m_session, scene, "PlaceModelCommand");
         std::vector<Entity> created;
         const bool built = buildEntities(scene, model, meshes, created);
         if (!built) {
@@ -61,7 +62,10 @@ namespace TechEngine {
         std::vector<DroppedMaterialsRecord> dropped;
         rebuildMaterialSlots(scene, *m_resources, *m_sceneHandle, created, dropped);
         TE_LOGGER_INFO("Placed {0}: {1} entities", m_path, created.size());
-        m_session->recordSceneChange();
+        for (const Entity entity: created) {
+            edit.record(EntityCreatedRecord{entity});
+        }
+        edit.commit();
     }
 
     bool PlaceModelCommand::readModel(Model& out) const {

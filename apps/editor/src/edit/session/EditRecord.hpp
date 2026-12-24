@@ -42,12 +42,39 @@ namespace TechEngine {
         ComponentTypeId component;
     };
 
-    struct ComponentRemovedRecord {
-        Entity entity;
-        ComponentTypeId component;
+    struct RemovedComponent {
+        ComponentTypeId type;
         // The component's writePayload keeps an Entity field's index without its generation, and an
         // AssetRef's id without its handle.
         std::vector<std::byte> payload;
+        // The payload's valid Entity fields, with their generations, in the order visitReferences reaches them.
+        std::vector<Entity> references;
+    };
+
+    struct ComponentRemovedRecord {
+        Entity entity;
+        RemovedComponent component;
+    };
+
+    struct EntityCreatedRecord {
+        Entity entity;
+    };
+
+    // One per destroyed entity, a child's before its parent's, because undo walks the records newest first and must
+    // recreate a parent before its children.
+    struct EntityDestroyedRecord {
+        Entity entity;
+        Entity parent;
+        std::size_t position = 0;
+        // Every component but Hierarchy, which parent and position replace.
+        std::vector<RemovedComponent> components;
+    };
+
+    struct ReparentRecord {
+        Entity entity;
+        Entity oldParent;
+        std::size_t oldPosition = 0;
+        TransformValues oldLocal;
     };
 
     struct DroppedMaterial {
@@ -69,5 +96,5 @@ namespace TechEngine {
         FieldValue oldValue;
     };
 
-    using EditRecord = std::variant<FieldEditRecord, RotationEditRecord, RenameRecord, ComponentAddedRecord, ComponentRemovedRecord, LocalTransformRecord, DroppedMaterialsRecord, AssetFieldEditRecord>;
+    using EditRecord = std::variant<FieldEditRecord, RotationEditRecord, RenameRecord, ComponentAddedRecord, ComponentRemovedRecord, EntityCreatedRecord, EntityDestroyedRecord, ReparentRecord, LocalTransformRecord, DroppedMaterialsRecord, AssetFieldEditRecord>;
 }

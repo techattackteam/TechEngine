@@ -33,6 +33,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <variant>
 #include <vector>
 
 using Catch::Approx;
@@ -52,8 +53,11 @@ using TechEngine::EditorSnapshot;
 using TechEngine::EditRecord;
 using TechEngine::EditSession;
 using TechEngine::Entity;
+using TechEngine::EntityCreatedRecord;
+using TechEngine::EntityDestroyedRecord;
 using TechEngine::FieldEditRecord;
 using TechEngine::FieldValue;
+using TechEngine::LocalTransformRecord;
 using TechEngine::Mat4;
 using TechEngine::Quat;
 using TechEngine::RemoveComponentCommand;
@@ -76,6 +80,8 @@ static constexpr float MARGIN = 1e-4f;
 static constexpr std::uint32_t PATH_CAMERA_FIELD = 3;
 static constexpr std::uint32_t KEY_TIME_FIELD = 0;
 static constexpr std::uint32_t KEY_INTERPOLATION_FIELD = 1;
+static constexpr std::uint32_t KEY_FIELD_OF_VIEW_FIELD = 4;
+static constexpr std::uint32_t KEY_EXPOSURE_FIELD = 5;
 static constexpr std::uint32_t KEY_LOOK_AT_TARGET_FIELD = 6;
 
 static ComponentRegistry& registerCameraPathEditComponents(ComponentRegistry& registry) {
@@ -323,6 +329,27 @@ TEST_CASE("add key refuses a dead path and an entity without a CameraPath, and c
     CHECK(after.hierarchy.size() == before.hierarchy.size());
     CHECK(edit.scene.getChildren(notPath).empty());
     CHECK(after.editRevision == before.editRevision);
+    CHECK(edit.session.getRecords().empty());
+}
+
+TEST_CASE("add key records only the key it created, not the keys it renamed", "[editor][edit][commands][path]") {
+    CameraPathEditScene edit;
+    const Entity path = edit.addPath();
+    const Entity late = edit.addKey(path, 5.0f, Vec3(0.0f));
+    CameraPath::orderKeys(edit.scene, path);
+    const std::uint64_t before = edit.editRevision();
+
+    AddCameraPathKeyCommand{edit.session, path, 1.0f, makePose(Vec3(3.0f), Quat(1.0f, 0.0f, 0.0f, 0.0f), 35.0f, 12.0f)}.apply(edit.scene);
+
+    const std::vector<Entity> children = edit.scene.getChildren(path);
+    REQUIRE(children.size() == 2);
+    REQUIRE(children[1] == late);
+    CHECK(edit.nameOf(late) == "Key #2");
+    REQUIRE(edit.session.getRecords().size() == 1);
+    REQUIRE(std::holds_alternative<EntityCreatedRecord>(edit.session.getRecords()[0]));
+    CHECK(std::get<EntityCreatedRecord>(edit.session.getRecords()[0]).entity == children[0]);
+    CHECK(edit.session.getTransactions().size() == 1);
+    CHECK(edit.editRevision() == before + 1);
 }
 
 TEST_CASE("the key commands refuse a scene whose registry has no camera path components, and say so", "[editor][edit][commands][path]") {
@@ -378,6 +405,61 @@ TEST_CASE("update key with the pose and lens it already holds raises no edit rev
     UpdateCameraPathKeyCommand{edit.session, key, same}.apply(edit.scene);
 
     CHECK(edit.editRevision() == before);
+    CHECK(edit.session.getRecords().empty());
+}
+
+TEST_CASE("update key records what it replaced, and only that, as one transaction", "[editor][edit][commands][path]") {
+    CameraPathEditScene edit;
+    const Entity path = edit.addPath({Vec3(10.0f, 0.0f, 0.0f), Quat(1.0f, 0.0f, 0.0f, 0.0f), Vec3(1.0f)});
+    const Entity key = edit.addKey(path, 1.0f, Vec3(1.0f, 2.0f, 3.0f));
+    edit.scene.getComponent<CameraPathKey>(key).exposure = 4.0f;
+    const TransformValues oldLocal = edit.scene.getComponent<Transform>(key).getLocal();
+    const TransformValues world = edit.scene.getComponent<Transform>(key).getWorld();
+    const std::uint64_t before = edit.editRevision();
+
+    SECTION("the pose and the whole lens") {
+        UpdateCameraPathKeyCommand{edit.session, key, makePose(Vec3(-2.0f, 1.0f, 7.0f), world.rotation, 24.0f, 9.5f)}.apply(edit.scene);
+
+        REQUIRE(edit.session.getRecords().size() == 3);
+        const LocalTransformRecord* moved = findRecord<LocalTransformRecord>(edit.session.getRecords(), key);
+        REQUIRE(moved != nullptr);
+        CHECK(moved->oldLocal.position == oldLocal.position);
+        CHECK(moved->oldLocal.rotation == oldLocal.rotation);
+        CHECK(moved->oldLocal.scale == oldLocal.scale);
+        std::vector<std::uint32_t> fields;
+        for (const EditRecord& record: edit.session.getRecords()) {
+            const FieldEditRecord* field = std::get_if<FieldEditRecord>(&record);
+            if (field == nullptr) {
+                continue;
+            }
+            CHECK(field->entity == key);
+            CHECK(field->component == TechEngine::componentTypeId<CameraPathKey>());
+            CHECK(field->oldValue == (field->field == KEY_FIELD_OF_VIEW_FIELD ? FieldValue{60.0f} : FieldValue{4.0f}));
+            fields.push_back(field->field);
+        }
+        std::ranges::sort(fields);
+        CHECK(fields == std::vector<std::uint32_t>{KEY_FIELD_OF_VIEW_FIELD, KEY_EXPOSURE_FIELD});
+    }
+
+    SECTION("the pose alone") {
+        UpdateCameraPathKeyCommand{edit.session, key, makePose(Vec3(-2.0f, 1.0f, 7.0f), world.rotation, 60.0f, 4.0f)}.apply(edit.scene);
+
+        REQUIRE(edit.session.getRecords().size() == 1);
+        CHECK(findRecord<LocalTransformRecord>(edit.session.getRecords(), key) != nullptr);
+    }
+
+    SECTION("the exposure alone") {
+        UpdateCameraPathKeyCommand{edit.session, key, makePose(world.position, world.rotation, 60.0f, 9.5f)}.apply(edit.scene);
+
+        REQUIRE(edit.session.getRecords().size() == 1);
+        const FieldEditRecord* field = findRecord<FieldEditRecord>(edit.session.getRecords(), key);
+        REQUIRE(field != nullptr);
+        CHECK(field->field == KEY_EXPOSURE_FIELD);
+        CHECK(field->oldValue == FieldValue{4.0f});
+    }
+
+    CHECK(edit.session.getTransactions().size() == 1);
+    CHECK(edit.editRevision() == before + 1);
 }
 
 TEST_CASE("update key refuses a dead key and an entity without a CameraPathKey", "[editor][edit][commands][path]") {
@@ -803,6 +885,28 @@ TEST_CASE("deleting a key numbers the keys left again", "[editor][edit][commands
 
     CHECK(edit.scene.getChildren(path) == std::vector<Entity>{first, third});
     CHECK(edit.namesOf({first, third}) == std::vector<std::string>{"Key #1", "Key #2"});
+}
+
+TEST_CASE("deleting a key records its place and its look-at target, and nothing for the keys it renumbered", "[editor][edit][commands][path][order]") {
+    CameraPathEditScene edit;
+    const Entity path = edit.addPath();
+    const Entity first = edit.addKey(path, 1.0f, Vec3(0.0f));
+    const Entity second = edit.addKey(path, 2.0f, Vec3(1.0f, 0.0f, 0.0f));
+    const Entity third = edit.addKey(path, 3.0f, Vec3(2.0f, 0.0f, 0.0f));
+    CameraPath::orderKeys(edit.scene, path);
+    edit.scene.getComponent<CameraPathKey>(second).lookAtTarget = first;
+
+    DestroyEntityCommand{edit.session, edit.registry, {second}}.apply(edit.scene);
+
+    CHECK(edit.nameOf(third) == "Key #2");
+    REQUIRE(edit.session.getRecords().size() == 1);
+    const EntityDestroyedRecord* destroyed = findRecord<EntityDestroyedRecord>(edit.session.getRecords(), second);
+    REQUIRE(destroyed != nullptr);
+    CHECK(destroyed->parent == path);
+    CHECK(destroyed->position == 1);
+    const auto key = std::ranges::find(destroyed->components, TechEngine::componentTypeId<CameraPathKey>(), &TechEngine::RemovedComponent::type);
+    REQUIRE(key != destroyed->components.end());
+    CHECK(key->references == std::vector<Entity>{first});
 }
 
 TEST_CASE("deleting a path together with one of its keys leaves nothing behind", "[editor][edit][commands][path][order]") {

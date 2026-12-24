@@ -37,9 +37,6 @@ namespace TechEngine {
 
         void record(EditRecord record);
 
-        // TODO(S14-T24): goes once destroy and reparent leave a record.
-        void markChanged();
-
         bool hasChanged() const;
 
         void commit();
