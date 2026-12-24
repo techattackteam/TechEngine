@@ -21,6 +21,7 @@ namespace TechEngine {
     class EditSession;
     class FieldSetter;
     class ResourceCache;
+    class SceneEdit;
     struct ComponentTypeRecord;
     struct SceneBytes;
 
@@ -41,7 +42,7 @@ namespace TechEngine {
     private:
         void applyFlagOnly(Scene& scene, const ComponentTypeRecord& record);
 
-        void recordFlagEdit(Entity entity, const ComponentTypeRecord& record, bool oldValue);
+        void recordFlagEdit(SceneEdit& edit, Entity entity, const ComponentTypeRecord& record, bool oldValue) const;
 
         void logFieldAfterEdit(const Scene& scene, const ComponentTypeRecord& record, Entity entity, void* component, const FieldSetter& setter) const;
     };

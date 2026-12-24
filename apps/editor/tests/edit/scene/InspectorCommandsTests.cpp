@@ -1,3 +1,4 @@
+#include <TechEngine/base/diagnostics/Log.hpp>
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/base/stringid/StringId.hpp>
 #include <TechEngine/core/components/Camera.hpp>
@@ -6,7 +7,9 @@
 #include <TechEngine/core/components/Name.hpp>
 #include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/components/light/SpotLight.hpp>
+#include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
+#include <TechEngine/core/resources/AssetRef.hpp>
 #include <TechEngine/core/resources/ResourceCache.hpp>
 #include <TechEngine/core/resources/ResourceHandle.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
@@ -15,6 +18,7 @@
 #include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 #include <TechEngine/core/serialization/Writer.hpp>
+#include <TechEngine/testing/LogCapture.hpp>
 
 #include <edit/fields/FieldValue.hpp>
 #include <edit/scene/AssetEditHarness.hpp>
@@ -44,6 +48,8 @@ using TechEngine::ComponentAddedRecord;
 using TechEngine::ComponentRemovedRecord;
 using TechEngine::ComponentRow;
 using TechEngine::ComponentTypeId;
+using TechEngine::DroppedMaterial;
+using TechEngine::DroppedMaterialsRecord;
 using TechEngine::EditorSnapshot;
 using TechEngine::EditRecord;
 using TechEngine::Entity;
@@ -69,6 +75,7 @@ using TechEngine::Vec3;
 using TechEngineTests::AssetEditHarness;
 using TechEngineTests::componentRowFor;
 using TechEngineTests::EDIT_BROKEN_MESH_ID;
+using TechEngineTests::EDIT_MATERIAL_ID;
 using TechEngineTests::EDIT_MESH_ID;
 using TechEngineTests::EDIT_OTHER_SCENE_ID;
 using TechEngineTests::EDIT_SECOND_MESH_ID;
@@ -1499,4 +1506,76 @@ TEST_CASE("selected renderers are marked only when their slot lists differ in le
             CHECK_FALSE(field.mixed);
         }
     }
+}
+
+TEST_CASE("an edit of several entities is one transaction and one revision, whatever the command", "[editor][edit][commands][transaction]") {
+    EditTestScene edit;
+    const std::vector<Entity> entities = {edit.createNamed("A"), edit.createNamed("B"), edit.createNamed("C")};
+    const std::uint64_t revisionBefore = edit.snapshot().editRevision;
+
+    SECTION("set field") {
+        SetFieldCommand{edit.session, edit.getRegistry(), entities, transformType(), TRANSFORM_POSITION_X_FIELD, FieldValue{5.0f}}.apply(edit.scene);
+    }
+
+    SECTION("local rotation") {
+        SetRotationAxisCommand{edit.session, edit.getRegistry(), entities, entities[0], Transform::fromEulerDegrees(Vec3(30.0f, 0.0f, 0.0f)), 0, 30.0f}.apply(edit.scene);
+    }
+
+    SECTION("world axis") {
+        SetWorldAxisCommand{edit.session, entities, entities[0], Quat(1.0f, 0.0f, 0.0f, 0.0f), TransformPart::Position, 0, 5.0f}.apply(edit.scene);
+    }
+
+    SECTION("add component") {
+        AddComponentCommand{edit.session, edit.getRegistry(), entities, sampleType()}.apply(edit.scene);
+    }
+
+    REQUIRE(edit.session.getTransactions().size() == 1);
+    CHECK(edit.session.getTransactions()[0].recordCount == 3);
+    CHECK(edit.snapshot().editRevision == revisionBefore + 1);
+}
+
+TEST_CASE("removing a component from several entities is one transaction, and warns for the dead one", "[editor][edit][commands][transaction]") {
+    EditTestScene edit;
+    const std::vector<Entity> entities = {edit.createNamed("A"), edit.createNamed("Dead"), edit.createNamed("C")};
+    AddComponentCommand{edit.session, edit.getRegistry(), entities, sampleType()}.apply(edit.scene);
+    REQUIRE(edit.scene.destroyEntity(entities[1]));
+    const std::uint64_t revisionBefore = edit.snapshot().editRevision;
+    const TechEngineTests::LogCaptureGuard warnings{TechEngine::Level::Warn};
+
+    RemoveComponentCommand{edit.session, edit.getRegistry(), entities, sampleType()}.apply(edit.scene);
+
+    REQUIRE(edit.session.getTransactions().size() == 2);
+    CHECK(edit.session.getTransactions()[1].recordCount == 2);
+    CHECK(edit.snapshot().editRevision == revisionBefore + 1);
+    CHECK(warnings.getMessages().size() == 1);
+}
+
+TEST_CASE("an edit that changes nothing leaves no transaction", "[editor][edit][commands][transaction]") {
+    EditTestScene edit;
+    const Entity entity = edit.createNamed("A");
+    const float position = edit.scene.getComponent<Transform>(entity).getLocal().position.x;
+
+    SetFieldCommand{edit.session, edit.getRegistry(), {Entity{}, entity}, transformType(), TRANSFORM_POSITION_X_FIELD, FieldValue{position}}.apply(edit.scene);
+
+    CHECK(edit.session.getTransactions().empty());
+}
+
+TEST_CASE("a mesh change records the old mesh and the overrides it dropped in one transaction", "[editor][edit][commands][assets][transaction]") {
+    AssetEditHarness edit;
+    const Entity customized = edit.createWithMeshRenderer("Customized");
+    const Entity plain = edit.createWithMeshRenderer("Plain");
+    edit.scene.getComponent<MeshRenderer>(customized).slots = {MaterialSlot{"Slot 0", {}}, MaterialSlot{"Glass", TechEngine::AssetRef<TechEngine::Material>{EDIT_MATERIAL_ID, {}}}};
+
+    applyAssetSet(edit, {customized, plain}, EDIT_MESH_ID);
+
+    const std::span<const EditRecord> records = edit.session.getRecords();
+    CHECK(records.size() == 3);
+    CHECK(findRecord<FieldEditRecord>(records, customized) != nullptr);
+    CHECK(findRecord<FieldEditRecord>(records, plain) != nullptr);
+    CHECK(findRecord<DroppedMaterialsRecord>(records, plain) == nullptr);
+    const DroppedMaterialsRecord* dropped = findRecord<DroppedMaterialsRecord>(records, customized);
+    REQUIRE(dropped != nullptr);
+    CHECK(dropped->materials == std::vector<DroppedMaterial>{DroppedMaterial{"Glass", EDIT_MATERIAL_ID}});
+    REQUIRE(edit.session.getTransactions().size() == 1);
+    CHECK(edit.session.getTransactions()[0].recordCount == 3);
 }

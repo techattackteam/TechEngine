@@ -15,7 +15,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <string>
 #include <system_error>
 #include <vector>
 
@@ -66,7 +65,7 @@ static const Mesh BODY_AND_GLASS = makeMesh({MeshSlot{"Body", 0, 3, BODY_DEFAULT
 
 TEST_CASE("a rebuild of an empty list takes each slot's default, in the mesh's order, with empty handles", "[core][mesh]") {
     MeshRenderer renderer;
-    std::vector<std::string> dropped;
+    std::vector<MaterialSlot> dropped;
 
     renderer.rebuildSlots(BODY_AND_GLASS, dropped);
 
@@ -78,7 +77,7 @@ TEST_CASE("a rebuild of an empty list takes each slot's default, in the mesh's o
 TEST_CASE("after the mesh's slots are reordered, a rebuild keeps each material on its named slot", "[core][mesh]") {
     MeshRenderer renderer = makeEditedRenderer();
     const Mesh reordered = makeMesh({MeshSlot{"Glass", 0, 3, GLASS_DEFAULT_ID}, MeshSlot{"Body", 3, 3, BODY_DEFAULT_ID}});
-    std::vector<std::string> dropped;
+    std::vector<MaterialSlot> dropped;
 
     renderer.rebuildSlots(reordered, dropped);
 
@@ -90,7 +89,7 @@ TEST_CASE("after the mesh's slots are reordered, a rebuild keeps each material o
 TEST_CASE("a new slot takes its default with an empty handle, and the kept slots keep theirs", "[core][mesh]") {
     MeshRenderer renderer = makeEditedRenderer();
     const Mesh grown = makeMesh({MeshSlot{"Body", 0, 3, BODY_DEFAULT_ID}, MeshSlot{"Trim", 3, 3, TRIM_DEFAULT_ID}, MeshSlot{"Glass", 6, 3, GLASS_DEFAULT_ID}});
-    std::vector<std::string> dropped;
+    std::vector<MaterialSlot> dropped;
 
     renderer.rebuildSlots(grown, dropped);
 
@@ -103,34 +102,34 @@ TEST_CASE("a new slot takes its default with an empty handle, and the kept slots
     CHECK(dropped.empty());
 }
 
-TEST_CASE("a removed slot is dropped and its name is reported", "[core][mesh]") {
+TEST_CASE("a removed slot is dropped and reported with the material it held", "[core][mesh]") {
     MeshRenderer renderer = makeEditedRenderer();
     const Mesh shrunk = makeMesh({MeshSlot{"Body", 0, 6, BODY_DEFAULT_ID}});
-    std::vector<std::string> dropped;
+    std::vector<MaterialSlot> dropped;
 
     renderer.rebuildSlots(shrunk, dropped);
 
     const std::vector<MaterialSlot> expected{MaterialSlot{"Body", heldMaterial(BODY_EDITED_ID, 1)}};
     CHECK(renderer.slots == expected);
-    CHECK(dropped == std::vector<std::string>{"Glass"});
+    CHECK(dropped == std::vector<MaterialSlot>{MaterialSlot{"Glass", heldMaterial(GLASS_EDITED_ID, 2)}});
 }
 
 TEST_CASE("a renamed slot drops the old name and takes the new name's default", "[core][mesh]") {
     MeshRenderer renderer = makeEditedRenderer();
     const Mesh renamed = makeMesh({MeshSlot{"Body", 0, 3, BODY_DEFAULT_ID}, MeshSlot{"Windows", 3, 3, GLASS_DEFAULT_ID}});
-    std::vector<std::string> dropped;
+    std::vector<MaterialSlot> dropped;
 
     renderer.rebuildSlots(renamed, dropped);
 
     const std::vector<MaterialSlot> expected{MaterialSlot{"Body", heldMaterial(BODY_EDITED_ID, 1)}, MaterialSlot{"Windows", unheldMaterial(GLASS_DEFAULT_ID)}};
     CHECK(renderer.slots == expected);
-    CHECK(dropped == std::vector<std::string>{"Glass"});
+    CHECK(dropped == std::vector<MaterialSlot>{MaterialSlot{"Glass", heldMaterial(GLASS_EDITED_ID, 2)}});
 }
 
 TEST_CASE("a kept slot whose material was cleared stays cleared instead of taking the default", "[core][mesh]") {
     MeshRenderer renderer = makeEditedRenderer();
     renderer.slots[1].material = AssetRef<Material>{};
-    std::vector<std::string> dropped;
+    std::vector<MaterialSlot> dropped;
 
     renderer.rebuildSlots(BODY_AND_GLASS, dropped);
 
@@ -142,11 +141,11 @@ TEST_CASE("a kept slot whose material was cleared stays cleared instead of takin
 TEST_CASE("a second rebuild over the same mesh changes nothing", "[core][mesh]") {
     MeshRenderer renderer = makeEditedRenderer();
     const Mesh grown = makeMesh({MeshSlot{"Glass", 0, 3, GLASS_DEFAULT_ID}, MeshSlot{"Trim", 3, 3, TRIM_DEFAULT_ID}});
-    std::vector<std::string> firstDropped;
+    std::vector<MaterialSlot> firstDropped;
     renderer.rebuildSlots(grown, firstDropped);
     const std::vector<MaterialSlot> afterFirst = renderer.slots;
 
-    std::vector<std::string> secondDropped;
+    std::vector<MaterialSlot> secondDropped;
     renderer.rebuildSlots(grown, secondDropped);
 
     CHECK(renderer.slots == afterFirst);
@@ -156,7 +155,7 @@ TEST_CASE("a second rebuild over the same mesh changes nothing", "[core][mesh]")
 TEST_CASE("a rebuild leaves the renderer's mesh alone", "[core][mesh]") {
     MeshRenderer renderer = makeEditedRenderer();
     const AssetRef<Mesh> before = renderer.mesh;
-    std::vector<std::string> dropped;
+    std::vector<MaterialSlot> dropped;
 
     renderer.rebuildSlots(BODY_AND_GLASS, dropped);
 

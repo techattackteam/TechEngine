@@ -15,6 +15,7 @@
 #include <assets/index/AssetPaths.hpp>
 #include <edit/scene/MaterialSlotRebuild.hpp>
 #include <edit/scene/PlaceModelCommand.hpp>
+#include <edit/session/EditRecord.hpp>
 #include <edit/session/EditSession.hpp>
 
 #include <algorithm>
@@ -57,7 +58,8 @@ namespace TechEngine {
             return;
         }
 
-        rebuildMaterialSlots(scene, *m_resources, *m_sceneHandle, created);
+        std::vector<DroppedMaterialsRecord> dropped;
+        rebuildMaterialSlots(scene, *m_resources, *m_sceneHandle, created, dropped);
         TE_LOGGER_INFO("Placed {0}: {1} entities", m_path, created.size());
         m_session->recordSceneChange();
     }

@@ -42,6 +42,7 @@ techengine_app(editor
           src/edit/scene/InspectorCommands.cpp
           src/edit/scene/MaterialSlotRebuild.cpp
           src/edit/scene/PlaceModelCommand.cpp
+          src/edit/scene/SceneEdit.cpp
           src/edit/session/EditSession.cpp
           src/edit/session/RememberedScenes.cpp
           src/edit/snapshot/EditorSnapshot.cpp
@@ -118,8 +119,10 @@ techengine_app(editor
           src/edit/scene/InspectorCommands.hpp
           src/edit/scene/MaterialSlotRebuild.hpp
           src/edit/scene/PlaceModelCommand.hpp
+          src/edit/scene/SceneEdit.hpp
           src/edit/session/EditRecord.hpp
           src/edit/session/EditSession.hpp
+          src/edit/session/EditTransaction.hpp
           src/edit/session/RememberedScenes.hpp
           src/edit/snapshot/EditorSnapshot.hpp
           src/edit/snapshot/EditorSnapshotSlot.hpp
@@ -197,6 +200,7 @@ techengine_app(editor
           tests/edit/scene/FlaggedComponentCommandsTests.cpp
           tests/edit/scene/MaterialSlotRebuildTests.cpp
           tests/edit/scene/PlaceModelCommandTests.cpp
+          tests/edit/scene/SceneEditTests.cpp
           tests/edit/session/EditSessionTests.cpp
           tests/edit/session/RememberedScenesTests.cpp
           tests/edit/snapshot/EditorSnapshotSlotTests.cpp

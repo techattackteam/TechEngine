@@ -30,7 +30,7 @@ namespace TechEngine {
         std::vector<MaterialSlot> slots;
 
         // A slot that takes its mesh's default gets the id with an empty handle, so the caller must acquire it.
-        void rebuildSlots(const Mesh& source, std::vector<std::string>& dropped);
+        void rebuildSlots(const Mesh& source, std::vector<MaterialSlot>& dropped);
 
         template<typename Archive>
         friend void visit(Archive& archive, MeshRenderer& value) {

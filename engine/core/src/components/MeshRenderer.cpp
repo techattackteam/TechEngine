@@ -5,7 +5,7 @@
 #include <utility>
 
 namespace TechEngine {
-    void MeshRenderer::rebuildSlots(const Mesh& source, std::vector<std::string>& dropped) {
+    void MeshRenderer::rebuildSlots(const Mesh& source, std::vector<MaterialSlot>& dropped) {
         std::vector<MaterialSlot> newSlots;
         newSlots.reserve(source.slots.size());
         for (const MeshSlot& slot: source.slots) {
@@ -20,7 +20,7 @@ namespace TechEngine {
         for (const MaterialSlot& old: slots) {
             const auto stillThere = std::ranges::find(source.slots, old.name, &MeshSlot::name);
             if (stillThere == source.slots.end()) {
-                dropped.push_back(old.name);
+                dropped.push_back(old);
             }
         }
         slots = std::move(newSlots);

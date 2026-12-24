@@ -15,8 +15,8 @@
 #include <edit/fields/FieldValue.hpp>
 #include <edit/scene/InspectorCommands.hpp>
 #include <edit/scene/MaterialSlotRebuild.hpp>
+#include <edit/scene/SceneEdit.hpp>
 #include <edit/session/EditRecord.hpp>
-#include <edit/session/EditSession.hpp>
 #include <edit/snapshot/EditorSnapshot.hpp>
 
 #include <algorithm>
@@ -70,15 +70,10 @@ namespace TechEngine {
             return;
         }
 
-        bool changed = false;
+        SceneEdit edit(*m_session, scene, "SetFieldCommand");
         std::vector<Entity> orderedParents;
         for (Entity entity: m_entities) {
-            if (!entity.valid()) {
-                TE_LOGGER_WARN("SetFieldCommand applied with an invalid entity");
-                continue;
-            }
-            if (!scene.contains(entity)) {
-                TE_LOGGER_WARN("SetFieldCommand applied with a dead entity");
+            if (!edit.isLive(entity)) {
                 continue;
             }
             void* component = scene.componentRaw(entity, m_component);
@@ -94,24 +89,21 @@ namespace TechEngine {
                 continue;
             }
 
-            FieldEditRecord edit;
-            edit.entity = entity;
-            edit.component = m_component;
-            edit.field = m_field;
-            edit.oldValue = setter.getOldValue();
-            m_session->record(std::move(edit));
-            changed = true;
+            FieldEditRecord fieldRecord;
+            fieldRecord.entity = entity;
+            fieldRecord.component = m_component;
+            fieldRecord.field = m_field;
+            fieldRecord.oldValue = setter.getOldValue();
+            edit.record(std::move(fieldRecord));
             if (record->orderUnderParent != nullptr) {
                 orderedParents.push_back(scene.getParent(entity));
             }
         }
 
-        if (changed) {
-            for (const Entity parent: orderedParents) {
-                record->orderUnderParent(scene, parent);
-            }
-            m_session->recordSceneChange();
+        for (const Entity parent: orderedParents) {
+            record->orderUnderParent(scene, parent);
         }
+        edit.commit();
     }
 
     void SetFieldCommand::applyFlagOnly(Scene& scene, const ComponentTypeRecord& record) {
@@ -120,9 +112,9 @@ namespace TechEngine {
             return;
         }
 
+        SceneEdit edit(*m_session, scene, "SetFieldCommand");
         const Entity target = m_entities[0];
-        if (!target.valid()) {
-            TE_LOGGER_WARN("SetFieldCommand applied with an invalid entity");
+        if (!edit.isLive(target)) {
             return;
         }
 
@@ -134,25 +126,23 @@ namespace TechEngine {
         }
 
         if (!targetWasSet) {
-            recordFlagEdit(target, record, false);
+            recordFlagEdit(edit, target, record, false);
         }
 
         for (const Entity entity: cleared) {
-            recordFlagEdit(entity, record, true);
+            recordFlagEdit(edit, entity, record, true);
         }
 
-        if (!targetWasSet || !cleared.empty()) {
-            m_session->recordSceneChange();
-        }
+        edit.commit();
     }
 
-    void SetFieldCommand::recordFlagEdit(const Entity entity, const ComponentTypeRecord& record, const bool oldValue) {
-        FieldEditRecord edit;
-        edit.entity = entity;
-        edit.component = record.id;
-        edit.field = record.flagField;
-        edit.oldValue = FieldValue{oldValue};
-        m_session->record(std::move(edit));
+    void SetFieldCommand::recordFlagEdit(SceneEdit& edit, const Entity entity, const ComponentTypeRecord& record, const bool oldValue) const {
+        FieldEditRecord fieldRecord;
+        fieldRecord.entity = entity;
+        fieldRecord.component = record.id;
+        fieldRecord.field = record.flagField;
+        fieldRecord.oldValue = FieldValue{oldValue};
+        edit.record(std::move(fieldRecord));
     }
 
     void SetFieldCommand::logFieldAfterEdit(const Scene& scene, const ComponentTypeRecord& record, const Entity entity, void* component, const FieldSetter& setter) const {
@@ -219,15 +209,11 @@ namespace TechEngine {
             return;
         }
 
+        SceneEdit edit(*m_session, scene, "SetAssetFieldCommand");
         const FieldValue value = m_id;
         std::vector<Entity> changed;
         for (const Entity entity: m_entities) {
-            if (!entity.valid()) {
-                TE_LOGGER_WARN("SetAssetFieldCommand applied with an invalid entity");
-                continue;
-            }
-            if (!scene.contains(entity)) {
-                TE_LOGGER_WARN("SetAssetFieldCommand applied with a dead entity");
+            if (!edit.isLive(entity)) {
                 continue;
             }
             void* component = scene.componentRaw(entity, m_component);
@@ -243,22 +229,24 @@ namespace TechEngine {
             }
             TE_LOGGER_DEBUG("Set asset field {0} of {1} on entity {2}: {3} -> {4}", m_field, record->tag, entity, describeFieldValue(setter.getOldValue()), describeFieldValue(value));
 
-            FieldEditRecord edit;
-            edit.entity = entity;
-            edit.component = m_component;
-            edit.field = m_field;
-            edit.oldValue = setter.getOldValue();
-            m_session->record(std::move(edit));
+            FieldEditRecord fieldRecord;
+            fieldRecord.entity = entity;
+            fieldRecord.component = m_component;
+            fieldRecord.field = m_field;
+            fieldRecord.oldValue = setter.getOldValue();
+            edit.record(std::move(fieldRecord));
             changed.push_back(entity);
         }
 
-        if (!changed.empty()) {
-            // A material set rebuilds too, which changes nothing, because its slot names are the mesh's already.
-            if (m_component == componentTypeId<MeshRenderer>()) {
-                rebuildMaterialSlots(scene, *m_resources, *m_sceneHandle, changed);
+        // A material set rebuilds too, which changes nothing, because its slot names are the mesh's already.
+        if (!changed.empty() && m_component == componentTypeId<MeshRenderer>()) {
+            std::vector<DroppedMaterialsRecord> dropped;
+            rebuildMaterialSlots(scene, *m_resources, *m_sceneHandle, changed, dropped);
+            for (DroppedMaterialsRecord& droppedRecord: dropped) {
+                edit.record(std::move(droppedRecord));
             }
-            m_session->recordSceneChange();
         }
+        edit.commit();
     }
 
     bool SetAssetFieldCommand::changesAnyField(Scene& scene, const ComponentTypeRecord& record, const StringId assetType) const {
@@ -301,14 +289,9 @@ namespace TechEngine {
             return;
         }
 
-        bool changed = false;
+        SceneEdit edit(*m_session, scene, "SetRotationAxisCommand");
         for (Entity entity: m_entities) {
-            if (!entity.valid()) {
-                TE_LOGGER_WARN("SetRotationAxisCommand applied with an invalid entity");
-                continue;
-            }
-            if (!scene.contains(entity)) {
-                TE_LOGGER_WARN("SetRotationAxisCommand applied with a dead entity");
+            if (!edit.isLive(entity)) {
                 continue;
             }
 
@@ -332,13 +315,10 @@ namespace TechEngine {
             RotationEditRecord rotationEditRecord;
             rotationEditRecord.entity = entity;
             rotationEditRecord.oldRotation = oldRotation;
-            m_session->record(std::move(rotationEditRecord));
-            changed = true;
+            edit.record(std::move(rotationEditRecord));
         }
 
-        if (changed) {
-            m_session->recordSceneChange();
-        }
+        edit.commit();
     }
 
     bool SetRotationAxisCommand::writeRotation(const ComponentTypeRecord& record, void* component, const Quat& rotation) const {
@@ -359,15 +339,11 @@ namespace TechEngine {
     }
 
     void SetWorldAxisCommand::apply(Scene& scene) {
+        SceneEdit edit(*m_session, scene, "SetWorldAxisCommand");
         std::vector<WorldAxisTarget> targets;
         targets.reserve(m_entities.size());
         for (const Entity entity: m_entities) {
-            if (!entity.valid()) {
-                TE_LOGGER_WARN("SetWorldAxisCommand applied with an invalid entity");
-                continue;
-            }
-            if (!scene.contains(entity)) {
-                TE_LOGGER_WARN("SetWorldAxisCommand applied with a dead entity");
+            if (!edit.isLive(entity)) {
                 continue;
             }
 
@@ -378,7 +354,6 @@ namespace TechEngine {
         // written before its descendants; otherwise a selected child would move again with its selected parent.
         std::ranges::stable_sort(targets, {}, &WorldAxisTarget::depth);
 
-        bool changed = false;
         for (const WorldAxisTarget& target: targets) {
             Transform& transform = scene.getComponent<Transform>(target.entity);
             const TransformValues& world = transform.getWorld();
@@ -397,13 +372,10 @@ namespace TechEngine {
             LocalTransformRecord record;
             record.entity = target.entity;
             record.oldLocal = oldLocal;
-            m_session->record(std::move(record));
-            changed = true;
+            edit.record(std::move(record));
         }
 
-        if (changed) {
-            m_session->recordSceneChange();
-        }
+        edit.commit();
     }
 
     TransformValues SetWorldAxisCommand::getTargetWorld(const Entity entity, const TransformValues& world) const {
@@ -440,13 +412,9 @@ namespace TechEngine {
 
     void AddComponentCommand::apply(Scene& scene) {
         const ComponentTypeRecord* record = m_registry->find(m_component);
+        SceneEdit edit(*m_session, scene, "AddComponentCommand");
         for (Entity entity: m_entities) {
-            if (!entity.valid()) {
-                TE_LOGGER_WARN("AddComponentCommand applied with an invalid entity");
-                continue;
-            }
-            if (!scene.contains(entity)) {
-                TE_LOGGER_WARN("AddComponentCommand applied with a dead entity");
+            if (!edit.isLive(entity)) {
                 continue;
             }
             void* component = scene.componentRaw(entity, m_component);
@@ -466,10 +434,10 @@ namespace TechEngine {
                 ComponentAddedRecord componentAddedRecord;
                 componentAddedRecord.entity = entity;
                 componentAddedRecord.component = m_component;
-                m_session->record(std::move(componentAddedRecord));
-                m_session->recordSceneChange();
+                edit.record(std::move(componentAddedRecord));
             }
         }
+        edit.commit();
     }
 
     void AddComponentCommand::clearFlagIfTaken(Scene& scene, const ComponentTypeRecord& record, const Entity entity) const {
@@ -485,7 +453,11 @@ namespace TechEngine {
     }
 
     void RemoveComponentCommand::apply(Scene& scene) {
+        SceneEdit edit(*m_session, scene, "RemoveComponentCommand");
         for (Entity entity: m_entities) {
+            if (!edit.isLive(entity)) {
+                continue;
+            }
 
             ComponentRemovedRecord record;
             record.entity = entity;
@@ -507,8 +479,8 @@ namespace TechEngine {
                 typeRecord->orderUnderParent(scene, scene.getParent(entity));
             }
 
-            m_session->record(std::move(record));
-            m_session->recordSceneChange();
+            edit.record(std::move(record));
         }
+        edit.commit();
     }
 }
