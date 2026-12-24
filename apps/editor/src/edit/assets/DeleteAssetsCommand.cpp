@@ -96,6 +96,7 @@ namespace TechEngine {
             collectDeletedRecords(*m_index, std::span<const std::string>(&path, 1), removedRecords);
             for (const AssetRecord& record: removedRecords) {
                 removedIds.push_back(record.id);
+                m_session->removeAsset(record.id);
             }
         }
         TE_LOGGER_INFO("Deleted {0} of {1} selected paths, which held {2} indexed assets", removedCount, m_paths.size(), removedIds.size());

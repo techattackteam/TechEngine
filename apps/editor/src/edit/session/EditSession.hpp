@@ -13,6 +13,7 @@
 #include <span>
 #include <string>
 #include <unordered_set>
+#include <variant>
 #include <vector>
 
 namespace TechEngine {
@@ -37,6 +38,8 @@ namespace TechEngine {
     private:
         std::vector<Entity> m_selection;
         Entity m_active;
+        // One selection with the entities above, so at most one of the two lists holds anything.
+        std::vector<ResourceId> m_selectedAssets;
         std::uint64_t m_selectionSequence = 0;
         // Set only while the live scene is the one in this file, so a save never overwrites a file the editor did not load.
         SceneFile m_sceneFile;
@@ -45,9 +48,12 @@ namespace TechEngine {
         std::vector<EditTransaction> m_transactions;
         EditTransaction m_openTransaction;
         bool m_isTransactionOpen = false;
-        // The last gesture begun, and the entities it holds a record for.
+        // What a record edits: an entity or an asset.
+        using RecordTarget = std::variant<Entity, ResourceId>;
+
+        // The last gesture begun, and the targets it holds a record for.
         std::uint64_t m_gesture = 0;
-        std::unordered_set<Entity> m_gestureEntities;
+        std::unordered_set<RecordTarget> m_gestureTargets;
 
         std::uint64_t m_editRevision = 0;
         std::uint64_t m_savedRevision = 0;
@@ -62,12 +68,17 @@ namespace TechEngine {
         CameraPathPreview m_cameraPathPreview;
 
     public:
-        // A sequence older than the last one applied changes nothing.
+        // Clears the asset selection. A sequence older than the last one applied changes nothing.
         void setSelection(std::vector<Entity> selection, Entity active, std::uint64_t sequence);
+
+        // Clears the entity selection, and shares its sequence.
+        void setAssetSelection(std::vector<ResourceId> assets, std::uint64_t sequence);
 
         std::span<const Entity> getSelection() const;
 
         Entity getActive() const;
+
+        std::span<const ResourceId> getSelectedAssets() const;
 
         std::uint64_t getSelectionSequence() const;
 
@@ -83,6 +94,9 @@ namespace TechEngine {
         void markAssetUnsaved(ResourceId id);
 
         void recordAssetSave(ResourceId id);
+
+        // For an asset whose file was deleted: it is neither selected nor unsaved any more.
+        void removeAsset(ResourceId id);
 
         const std::unordered_set<ResourceId>& getUnsavedAssets() const;
 
@@ -101,8 +115,8 @@ namespace TechEngine {
 
         bool getSceneFile(SceneFile& out) const;
 
-        // A gesture of 0 keeps every record. Otherwise only an entity's first record in the gesture is kept, so a drag of
-        // many frames leaves each entity one record, its value from before the drag, and one transaction.
+        // A gesture of 0 keeps every record. Otherwise only the first record of each entity or asset in the gesture is
+        // kept, so a drag of many frames leaves each one record, its value from before the drag, and one transaction.
         void beginTransaction(std::uint64_t gesture = 0);
 
         // Only inside a transaction.
@@ -122,8 +136,7 @@ namespace TechEngine {
         void buildSnapshot(const Scene& scene, const ComponentRegistry& registry, EditorSnapshot& out) const;
 
     private:
-        // False for a record of an asset edit, which names no entity.
-        static bool findEntity(const EditRecord& record, Entity& out);
+        static RecordTarget getTarget(const EditRecord& record);
 
         void collectComponents(const Scene& scene, const ComponentRegistry& registry, EditorSnapshot& out) const;
 

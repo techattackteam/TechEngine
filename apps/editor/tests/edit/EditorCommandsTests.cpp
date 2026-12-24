@@ -20,6 +20,7 @@
 #include <assets/import/TextureImporter.hpp>
 #include <assets/index/AssetIndex.hpp>
 #include <edit/EditorCommands.hpp>
+#include <edit/assets/AssetEditor.hpp>
 #include <edit/assets/CreateFolderCommand.hpp>
 #include <edit/assets/CreateMaterialCommand.hpp>
 #include <edit/fields/FieldValue.hpp>
@@ -77,6 +78,7 @@ public:
     // Touched by the commands on the simulation thread, and by the test only after run() returns.
     TechEngine::EditSession session;
     TechEngine::AssetIndex assets;
+    TechEngine::AssetEditor assetEditor{session, m_resources, assets, m_files};
     TechEngine::Project project;
     TechEngine::BackgroundTasks tasks{m_jobs, [] {
                                       }};
@@ -157,7 +159,7 @@ static bool waitForStartup(const CommandsAppProbe& app) {
 
 TEST_CASE("every sender method reaches the live scene through the running simulation", "[editor][edit][commands][integration]") {
     CommandsAppProbe app;
-    EditorCommands commands{app, app.session, app.getRegistry(), app.getFiles(), app.getResources(), app.getSceneHandle(), app.assets, app.project, app.tasks};
+    EditorCommands commands{app, app.session, app.getRegistry(), app.getFiles(), app.getResources(), app.getSceneHandle(), app.assets, app.project, app.tasks, app.assetEditor};
     bool startedInTime = false;
     std::vector<bool> stepsInTime;
     std::vector<EditorSnapshot> steps;
@@ -199,6 +201,8 @@ TEST_CASE("every sender method reaches the live scene through the running simula
             step();
             commands.setCameraPathPreview(TechEngine::CameraPathPreview{.active = true, .path = child, .time = 1.5f});
             step();
+            commands.selectAssets({TechEngine::ResourceId{0xA5}}, 2);
+            step();
         }
         app.requestStop();
     }};
@@ -206,7 +210,7 @@ TEST_CASE("every sender method reaches the live scene through the running simula
     controller.join();
 
     REQUIRE(startedInTime);
-    REQUIRE(steps.size() == 11);
+    REQUIRE(steps.size() == 12);
     CHECK(std::ranges::all_of(stepsInTime, [](const bool inTime) {
         return inTime;
     }));
@@ -256,6 +260,9 @@ TEST_CASE("every sender method reaches the live scene through the running simula
     CHECK(rotated->fields[6].value == FieldValue{expected.z});
     CHECK(steps[9].editRevision > steps[8].editRevision);
     CHECK(steps[10].editRevision == steps[9].editRevision);
+    CHECK(steps[11].selectedAssets == std::vector<TechEngine::ResourceId>{TechEngine::ResourceId{0xA5}});
+    CHECK(steps[11].selection.empty());
+    CHECK(steps[11].selectionSequence == 2);
     const TechEngine::CameraPathPreview& preview = app.session.getCameraPathPreview();
     CHECK(preview.active);
     CHECK(preview.path == child);
@@ -268,13 +275,15 @@ TEST_CASE("every sender method reaches the live scene through the running simula
 TEST_CASE("a sender on an app that is not running applies nothing and logs the refusal", "[editor][edit][commands]") {
     const TechEngineTests::LogCaptureGuard logs;
     CommandsAppProbe app;
-    EditorCommands commands{app, app.session, app.getRegistry(), app.getFiles(), app.getResources(), app.getSceneHandle(), app.assets, app.project, app.tasks};
+    EditorCommands commands{app, app.session, app.getRegistry(), app.getFiles(), app.getResources(), app.getSceneHandle(), app.assets, app.project, app.tasks, app.assetEditor};
 
     commands.create(Entity{});
     commands.destroy({Entity{0, 0}});
     commands.reparent({Entity{0, 0}}, Entity{}, 0);
     commands.rename({Entity{0, 0}}, "Name");
     commands.select({Entity{0, 0}}, Entity{0, 0}, 1);
+    commands.selectAssets({TechEngine::ResourceId{0xA5}}, 1);
+    commands.editAssetField(TechEngine::ResourceId{0xA5}, 0, FieldValue{1.0f});
     commands.setField({Entity{0, 0}}, TechEngine::ComponentTypeId{}, 0, FieldValue{1.0f});
     commands.setRotationAxis({Entity{0, 0}}, Entity{0, 0}, TechEngine::Quat(1.0f, 0.0f, 0.0f, 0.0f), 0, 1.0f);
     commands.addComponent({Entity{0, 0}}, TechEngine::ComponentTypeId{});
@@ -310,14 +319,14 @@ TEST_CASE("a sender on an app that is not running applies nothing and logs the r
     const auto refusals = std::ranges::count_if(logs.getMessages(), [](const std::string& message) {
         return message.find("refused an edit") != std::string::npos;
     });
-    CHECK(refusals == 22);
+    CHECK(refusals == 24);
     CHECK_FALSE(app.session.getCameraPathPreview().active);
 }
 
 TEST_CASE("every sender method returns the queue's refusal to its caller", "[editor][edit][commands]") {
     const TechEngineTests::LogCaptureGuard logs;
     CommandsAppProbe app;
-    EditorCommands commands{app, app.session, app.getRegistry(), app.getFiles(), app.getResources(), app.getSceneHandle(), app.assets, app.project, app.tasks};
+    EditorCommands commands{app, app.session, app.getRegistry(), app.getFiles(), app.getResources(), app.getSceneHandle(), app.assets, app.project, app.tasks, app.assetEditor};
     TechEngine::ModelImportRequest model;
     model.sourcePath = "project://assets/client/Kart.gltf";
     TechEngine::SkyImportRequest sky;
@@ -335,6 +344,8 @@ TEST_CASE("every sender method returns the queue's refusal to its caller", "[edi
         commands.reparent({Entity{0, 0}}, Entity{}, 0),
         commands.rename({Entity{0, 0}}, "Name"),
         commands.select({Entity{0, 0}}, Entity{0, 0}, 1),
+        commands.selectAssets({TechEngine::ResourceId{0xA5}}, 1),
+        commands.editAssetField(TechEngine::ResourceId{0xA5}, 0, FieldValue{1.0f}),
         commands.setField({Entity{0, 0}}, TechEngine::ComponentTypeId{}, 0, FieldValue{1.0f}),
         commands.setAssetField({Entity{0, 0}}, TechEngine::ComponentTypeId{}, 0, TechEngine::ResourceId{}),
         commands.setRotationAxis({Entity{0, 0}}, Entity{0, 0}, TechEngine::Quat(1.0f, 0.0f, 0.0f, 0.0f), 0, 1.0f),
@@ -375,7 +386,7 @@ TEST_CASE("save and save and close reach the live scene through the running simu
     CommandsAppProbe app;
     app.mountProject(scratch.root());
     app.session.setSceneFile({sceneId, std::string(scenePath)});
-    EditorCommands commands{app, app.session, app.getRegistry(), app.getFiles(), app.getResources(), app.getSceneHandle(), app.assets, app.project, app.tasks};
+    EditorCommands commands{app, app.session, app.getRegistry(), app.getFiles(), app.getResources(), app.getSceneHandle(), app.assets, app.project, app.tasks, app.assetEditor};
     bool startedInTime = false;
     std::vector<bool> stepsInTime;
     std::vector<EditorSnapshot> steps;

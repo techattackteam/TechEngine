@@ -493,7 +493,7 @@ TEST_CASE("renderer settings naming no shader upload with null slots", "[client]
     CHECK(copy->antiAliasing == TechEngine::AntiAliasing::Msaa4x);
 }
 
-TEST_CASE("every shader or renderer settings upload raises the shader generation, and a release does not", "[client][render][upload][shader]") {
+TEST_CASE("a shader upload and the first renderer settings upload raise the shader generation, and a release does not", "[client][render][upload][shader]") {
     GpuCopies copies;
     Shader shader;
     shader.id = FORWARD_SHADER_ID;
@@ -517,6 +517,46 @@ TEST_CASE("every shader or renderer settings upload raises the shader generation
 
     copies.apply(std::vector<ResourceUploadRecord>{releaseOf(FORWARD_SHADER_SLOT, TechEngine::SHADER_TYPE_TAG, FORWARD_SHADER_ID), releaseOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID)}, FIRST_FRAME + 2, finished);
     CHECK(copies.getShaderGeneration() == afterReload);
+}
+
+TEST_CASE("a renderer settings upload raises the shader generation only when it names other shaders than the copy it replaces", "[client][render][upload][shader]") {
+    GpuCopies copies;
+    RendererSettings settings;
+    settings.id = SETTINGS_ID;
+    settings.forwardShader = TechEngine::AssetRef<Shader>{FORWARD_SHADER_ID, {}};
+    settings.shapeShader = TechEngine::AssetRef<Shader>{SHAPE_SHADER_ID, {}};
+    std::vector<FinishedUpload> finished;
+    copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &settings, 1, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT})}, FIRST_FRAME, finished);
+    const std::uint64_t before = copies.getShaderGeneration();
+    REQUIRE(before > 0);
+    RendererSettings edited = settings;
+    edited.tonemap = TechEngine::Tonemap::Reinhard;
+    edited.antiAliasing = TechEngine::AntiAliasing::Off;
+
+    SECTION("the same shaders with a new tonemap and anti-aliasing") {
+        copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &edited, 2, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT})}, FIRST_FRAME + 1, finished);
+
+        CHECK(copies.getShaderGeneration() == before);
+        const GpuCopy* copy = copies.findRendererSettings();
+        REQUIRE(copy != nullptr);
+        CHECK(copy->tonemap == TechEngine::Tonemap::Reinhard);
+        CHECK(copy->antiAliasing == TechEngine::AntiAliasing::Off);
+        CHECK(copy->forwardShader == FORWARD_SHADER_SLOT);
+    }
+
+    SECTION("another shader in the last field") {
+        edited.skyShShader = TechEngine::AssetRef<Shader>{SKY_SH_SHADER_ID, {}};
+        copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &edited, 2, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, SKY_SH_SHADER_SLOT})}, FIRST_FRAME + 1, finished);
+
+        CHECK(copies.getShaderGeneration() > before);
+    }
+
+    SECTION("one shader fewer") {
+        edited.shapeShader = {};
+        copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &edited, 2, {FORWARD_SHADER_SLOT})}, FIRST_FRAME + 1, finished);
+
+        CHECK(copies.getShaderGeneration() > before);
+    }
 }
 
 TEST_CASE("findRendererSettings finds the renderer settings copy that is not released", "[client][render][upload][shader]") {

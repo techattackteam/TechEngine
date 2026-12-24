@@ -1,12 +1,19 @@
 #include <TechEngine/app/App.hpp>
+#include <TechEngine/core/jobs/JobSystem.hpp>
 #include <TechEngine/core/resources/AssetRef.hpp>
+#include <TechEngine/core/resources/ResourceCache.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/core/scene/SceneAsset.hpp>
 #include <TechEngine/platform/files/FileAccess.hpp>
 #include <TechEngine/platform/files/MountTable.hpp>
+#include <TechEngine/testing/LogCapture.hpp>
 #include <TechEngine/testing/ScratchDirectory.hpp>
 
+#include <assets/index/AssetIndex.hpp>
+#include <edit/assets/AssetEditCommands.hpp>
+#include <edit/assets/AssetEditProject.hpp>
+#include <edit/assets/AssetEditor.hpp>
 #include <edit/project/SaveSceneCommand.hpp>
 #include <edit/session/EditSession.hpp>
 #include <edit/session/EditTestScene.hpp>
@@ -21,6 +28,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <unordered_set>
 #include <vector>
 
 using TechEngine::AfterSave;
@@ -29,6 +37,7 @@ using TechEngine::Entity;
 using TechEngine::ResourceId;
 using TechEngine::SaveSceneCommand;
 using TechEngine::SceneAsset;
+using TechEngineTests::AssetEditProject;
 using TechEngineTests::EditTestScene;
 using TechEngineTests::InspectedAsset;
 using TechEngineTests::InspectedSample;
@@ -59,13 +68,18 @@ public:
     TechEngine::FileAccess files{mounts};
     EditTestScene edit;
     SaveAppProbe app;
+    // Empty: these cases have no unsaved asset.
+    TechEngine::JobSystem jobs;
+    TechEngine::ResourceCache cache{jobs};
+    TechEngine::AssetIndex index;
+    TechEngine::AssetEditor assetEditor{edit.session, cache, index, files};
 
     explicit SaveFixture(const std::string_view name) : scratch(name) {
         mounts.mount("project", scratch.root());
     }
 
     void save(const AfterSave after = AfterSave::KeepOpen) {
-        SaveSceneCommand command{edit.session, files, app, after};
+        SaveSceneCommand command{edit.session, files, assetEditor, app, after};
         command.apply(edit.scene);
     }
 
@@ -205,4 +219,91 @@ TEST_CASE("only a save and close that wrote the file stops the app", "[editor][e
         CHECK(fixture.fileCount() == 1);
         CHECK_FALSE(fixture.edit.snapshot().hasUnsavedEdits());
     }
+}
+
+static void editRoughness(AssetEditProject& project, const ResourceId material, const float roughness) {
+    TechEngine::EditAssetFieldCommand{project.session, project.editor, material, TechEngineTests::MATERIAL_ROUGHNESS_FIELD, TechEngine::FieldValue{roughness}}.apply(project.scene);
+}
+
+static void applySave(AssetEditProject& project, SaveAppProbe& app, const AfterSave after) {
+    SaveSceneCommand{project.session, project.files, project.editor, app, after}.apply(project.scene);
+}
+
+TEST_CASE("a save writes every unsaved asset to its indexed path and clears its mark", "[editor][edit][save][assets][os]") {
+    AssetEditProject project{"saveAssets"};
+    SaveAppProbe app;
+    project.session.setSceneFile({SAVED_SCENE_ID, std::string(SAVED_SCENE_PATH)});
+    project.selectAssets({TechEngineTests::PAINT_ID, TechEngineTests::SECOND_PAINT_ID, TechEngineTests::EDITED_SETTINGS_ID});
+    editRoughness(project, TechEngineTests::PAINT_ID, 0.25f);
+    editRoughness(project, TechEngineTests::SECOND_PAINT_ID, 0.375f);
+    TechEngine::EditAssetFieldCommand{project.session, project.editor, TechEngineTests::EDITED_SETTINGS_ID, TechEngineTests::SETTINGS_TONEMAP_FIELD, TechEngine::FieldValue{std::uint8_t{1}}}.apply(project.scene);
+    REQUIRE(project.session.getUnsavedAssets().size() == 3);
+
+    applySave(project, app, AfterSave::KeepOpen);
+
+    CHECK(project.session.getUnsavedAssets().empty());
+    CHECK_FALSE(project.snapshot().hasUnsavedChanges());
+    CHECK(project.readMaterialFile(TechEngineTests::PAINT_PATH).roughnessFactor == 0.25f);
+    CHECK(project.readMaterialFile("project://" + std::string(TechEngineTests::SECOND_PAINT_FILE)).roughnessFactor == 0.375f);
+    std::vector<std::byte> bytes;
+    REQUIRE(project.files.read(TechEngineTests::EDITED_SETTINGS_PATH, bytes) == std::error_code{});
+    TechEngine::RendererSettings settings;
+    REQUIRE(settings.read(bytes) == std::error_code{});
+    CHECK(settings.tonemap == TechEngine::Tonemap::Reinhard);
+    CHECK(settings.forwardShader.id == TechEngineTests::FORWARD_SHADER_ID);
+    CHECK_FALSE(app.isStopRequested());
+}
+
+TEST_CASE("an asset that fails to save stays unsaved and keeps the app open, and the others are saved", "[editor][edit][save][assets][os]") {
+    const TechEngineTests::LogCaptureGuard logs;
+    AssetEditProject project{"saveAssetsOneFails"};
+    SaveAppProbe app;
+    project.session.setSceneFile({SAVED_SCENE_ID, std::string(SAVED_SCENE_PATH)});
+    project.selectAssets({TechEngineTests::PAINT_ID, TechEngineTests::SECOND_PAINT_ID});
+    editRoughness(project, TechEngineTests::PAINT_ID, 0.25f);
+    editRoughness(project, TechEngineTests::SECOND_PAINT_ID, 0.375f);
+    std::filesystem::remove_all(project.root() / TechEngineTests::SECOND_PAINT_FOLDER);
+
+    applySave(project, app, AfterSave::Close);
+
+    CHECK(project.session.getUnsavedAssets() == std::unordered_set<ResourceId>{TechEngineTests::SECOND_PAINT_ID});
+    CHECK(project.readMaterialFile(TechEngineTests::PAINT_PATH).roughnessFactor == 0.25f);
+    CHECK(project.getMaterial(TechEngineTests::SECOND_PAINT_ID).roughnessFactor == 0.375f);
+    CHECK_FALSE(app.isStopRequested());
+
+    SECTION("the next save writes it once it can, and closes") {
+        std::filesystem::create_directories(project.root() / TechEngineTests::SECOND_PAINT_FOLDER);
+
+        applySave(project, app, AfterSave::Close);
+
+        CHECK(project.session.getUnsavedAssets().empty());
+        CHECK(app.isStopRequested());
+    }
+}
+
+TEST_CASE("with no scene file a save still writes the assets", "[editor][edit][save][assets][os]") {
+    const TechEngineTests::LogCaptureGuard logs{TechEngine::Level::Warn};
+    AssetEditProject project{"saveAssetsNoSceneFile"};
+    SaveAppProbe app;
+    project.selectAssets({TechEngineTests::PAINT_ID});
+    editRoughness(project, TechEngineTests::PAINT_ID, 0.25f);
+
+    SECTION("and closes, without a warning, while the scene has no unsaved edit") {
+        applySave(project, app, AfterSave::Close);
+
+        CHECK(app.isStopRequested());
+        CHECK(logs.getMessages().empty());
+    }
+
+    SECTION("and stays open while the scene has one, which it cannot save") {
+        project.session.recordSceneChange();
+
+        applySave(project, app, AfterSave::Close);
+
+        CHECK_FALSE(app.isStopRequested());
+        CHECK(project.snapshot().hasUnsavedEdits());
+    }
+
+    CHECK(project.session.getUnsavedAssets().empty());
+    CHECK(project.readMaterialFile(TechEngineTests::PAINT_PATH).roughnessFactor == 0.25f);
 }

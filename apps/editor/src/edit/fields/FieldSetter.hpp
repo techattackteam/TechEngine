@@ -15,6 +15,7 @@ namespace TechEngine {
         std::uint32_t m_target = 0;
         const FieldValue* m_value = nullptr;
         std::uint32_t m_index = 0;
+        bool m_isAssetWrite = false;
         ResourceSlotId m_assetHandle;
         FieldValue m_oldValue;
         bool m_applied = false;
@@ -24,11 +25,12 @@ namespace TechEngine {
         // value must outlive the walk.
         FieldSetter(std::uint32_t field, const FieldValue& value);
 
-        // Only this form writes an asset field: it sets the field's id to value and its handle to assetHandle.
+        // Only this form writes an asset field: it sets the field's id to value and its handle to assetHandle, which is null
+        // for None and for a field inside an asset, whose payload names its references by id alone.
         FieldSetter(std::uint32_t field, const FieldValue& value, ResourceSlotId assetHandle);
 
-        // False when the index names no field, a read-only field, an asset field without a handle, or a field whose
-        // type differs from the value's.
+        // False when the index names no field, a read-only field, an asset field in the form without a handle, or
+        // a field whose type differs from the value's.
         bool wasApplied() const;
 
         // A number, or each axis of a Vec3, is held inside its field's range before it is stored, so this compares the

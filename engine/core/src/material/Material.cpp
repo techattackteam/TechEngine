@@ -103,13 +103,17 @@ namespace TechEngine {
         if (readError) {
             return readError;
         }
+        material->collectDependencies(dependencies);
+        return {};
+    }
 
-        const std::array<ResourceId, 4> textures{material->baseColorTexture.id, material->occlusionRoughnessMetallicTexture.id, material->normalTexture.id, material->emissiveTexture.id};
+    void Material::collectDependencies(std::vector<ResourceId>& out) const {
+        out.clear();
+        const std::array<ResourceId, 4> textures{baseColorTexture.id, occlusionRoughnessMetallicTexture.id, normalTexture.id, emissiveTexture.id};
         for (const ResourceId texture: textures) {
             if (texture.valid()) {
-                dependencies.push_back(texture);
+                out.push_back(texture);
             }
         }
-        return {};
     }
 }

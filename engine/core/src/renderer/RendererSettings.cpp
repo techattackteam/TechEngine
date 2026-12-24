@@ -4,6 +4,7 @@
 #include <TechEngine/core/serialization/Reader.hpp>
 #include <TechEngine/core/serialization/Writer.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -95,34 +96,17 @@ namespace TechEngine {
         if (error) {
             return error;
         }
-
-        if (settings->forwardShader.id != ResourceId{}) {
-            dependencies.push_back(settings->forwardShader.id);
-        }
-        if (settings->shapeShader.id != ResourceId{}) {
-            dependencies.push_back(settings->shapeShader.id);
-        }
-        if (settings->gridShader.id != ResourceId{}) {
-            dependencies.push_back(settings->gridShader.id);
-        }
-        if (settings->finalShader.id != ResourceId{}) {
-            dependencies.push_back(settings->finalShader.id);
-        }
-        if (settings->dfgShader.id != ResourceId{}) {
-            dependencies.push_back(settings->dfgShader.id);
-        }
-        if (settings->skyShader.id != ResourceId{}) {
-            dependencies.push_back(settings->skyShader.id);
-        }
-        if (settings->skyCubeShader.id != ResourceId{}) {
-            dependencies.push_back(settings->skyCubeShader.id);
-        }
-        if (settings->skyPrefilterShader.id != ResourceId{}) {
-            dependencies.push_back(settings->skyPrefilterShader.id);
-        }
-        if (settings->skyShShader.id != ResourceId{}) {
-            dependencies.push_back(settings->skyShShader.id);
-        }
+        settings->collectDependencies(dependencies);
         return {};
+    }
+
+    void RendererSettings::collectDependencies(std::vector<ResourceId>& out) const {
+        out.clear();
+        const std::array<ResourceId, 9> shaders{forwardShader.id, shapeShader.id, gridShader.id, finalShader.id, dfgShader.id, skyShader.id, skyCubeShader.id, skyPrefilterShader.id, skyShShader.id};
+        for (const ResourceId shader: shaders) {
+            if (shader.valid()) {
+                out.push_back(shader);
+            }
+        }
     }
 }

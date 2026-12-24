@@ -43,8 +43,8 @@ namespace TechEngine {
         return Transform::fromEulerDegrees(euler);
     }
 
-    SetFieldCommand::SetFieldCommand(EditSession& session, const ComponentRegistry& registry, std::vector<Entity> entities, const ComponentTypeId component, const std::uint32_t field, FieldValue value)
-        : m_session(&session), m_registry(&registry), m_entities(std::move(entities)), m_component(component), m_field(field), m_value(std::move(value)) {
+    SetFieldCommand::SetFieldCommand(EditSession& session, const ComponentRegistry& registry, std::vector<Entity> entities, const ComponentTypeId component, const std::uint32_t field, FieldValue value, const std::uint64_t gesture)
+        : m_session(&session), m_registry(&registry), m_entities(std::move(entities)), m_component(component), m_field(field), m_value(std::move(value)), m_gesture(gesture) {
     }
 
     void SetFieldCommand::apply(Scene& scene) {
@@ -70,7 +70,7 @@ namespace TechEngine {
             return;
         }
 
-        SceneEdit edit(*m_session, scene, "SetFieldCommand");
+        SceneEdit edit(*m_session, scene, "SetFieldCommand", m_gesture);
         std::vector<Entity> orderedParents;
         for (Entity entity: m_entities) {
             if (!edit.isLive(entity)) {
@@ -112,7 +112,7 @@ namespace TechEngine {
             return;
         }
 
-        SceneEdit edit(*m_session, scene, "SetFieldCommand");
+        SceneEdit edit(*m_session, scene, "SetFieldCommand", m_gesture);
         const Entity target = m_entities[0];
         if (!edit.isLive(target)) {
             return;
@@ -278,8 +278,8 @@ namespace TechEngine {
         return false;
     }
 
-    SetRotationAxisCommand::SetRotationAxisCommand(EditSession& session, const ComponentRegistry& registry, std::vector<Entity> entities, const Entity active, const Quat activeRotation, const std::uint32_t axis, const float degrees)
-        : m_session(&session), m_registry(&registry), m_entities(std::move(entities)), m_active(active), m_activeRotation(activeRotation), m_axis(axis), m_degrees(degrees) {
+    SetRotationAxisCommand::SetRotationAxisCommand(EditSession& session, const ComponentRegistry& registry, std::vector<Entity> entities, const Entity active, const Quat activeRotation, const std::uint32_t axis, const float degrees, const std::uint64_t gesture)
+        : m_session(&session), m_registry(&registry), m_entities(std::move(entities)), m_active(active), m_activeRotation(activeRotation), m_axis(axis), m_degrees(degrees), m_gesture(gesture) {
     }
 
     void SetRotationAxisCommand::apply(Scene& scene) {
@@ -289,7 +289,7 @@ namespace TechEngine {
             return;
         }
 
-        SceneEdit edit(*m_session, scene, "SetRotationAxisCommand");
+        SceneEdit edit(*m_session, scene, "SetRotationAxisCommand", m_gesture);
         for (Entity entity: m_entities) {
             if (!edit.isLive(entity)) {
                 continue;
@@ -334,12 +334,12 @@ namespace TechEngine {
         return true;
     }
 
-    SetWorldAxisCommand::SetWorldAxisCommand(EditSession& session, std::vector<Entity> entities, const Entity active, const Quat activeRotation, const TransformPart part, const std::uint32_t axis, const float value)
-        : m_session(&session), m_entities(std::move(entities)), m_active(active), m_activeRotation(activeRotation), m_part(part), m_axis(axis), m_value(value) {
+    SetWorldAxisCommand::SetWorldAxisCommand(EditSession& session, std::vector<Entity> entities, const Entity active, const Quat activeRotation, const TransformPart part, const std::uint32_t axis, const float value, const std::uint64_t gesture)
+        : m_session(&session), m_entities(std::move(entities)), m_active(active), m_activeRotation(activeRotation), m_part(part), m_axis(axis), m_value(value), m_gesture(gesture) {
     }
 
     void SetWorldAxisCommand::apply(Scene& scene) {
-        SceneEdit edit(*m_session, scene, "SetWorldAxisCommand");
+        SceneEdit edit(*m_session, scene, "SetWorldAxisCommand", m_gesture);
         std::vector<WorldAxisTarget> targets;
         targets.reserve(m_entities.size());
         for (const Entity entity: m_entities) {

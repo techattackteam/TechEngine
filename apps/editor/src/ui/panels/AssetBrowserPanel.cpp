@@ -12,6 +12,7 @@
 #include <edit/snapshot/EditorSnapshot.hpp>
 #include <ui/creators/AssetCreators.hpp>
 #include <ui/panels/AssetBrowserPanel.hpp>
+#include <ui/panels/HierarchyPanel.hpp>
 #include <ui/widgets/AssetDragDrop.hpp>
 
 #include <imgui.h>
@@ -72,7 +73,7 @@ namespace TechEngine {
         static_cast<const AssetBrowserPanel*>(handler->UserData)->writeSettings(*out);
     }
 
-    AssetBrowserPanel::AssetBrowserPanel(EditorCommands& commands, std::function<void(ResourceId scene, std::string path)> openScene) : Panel("Asset Browser"), m_commands(&commands), m_openScene(std::move(openScene)) {
+    AssetBrowserPanel::AssetBrowserPanel(EditorCommands& commands, HierarchyPanel& hierarchy, std::function<void(ResourceId scene, std::string path)> openScene) : Panel("Asset Browser"), m_commands(&commands), m_hierarchy(&hierarchy), m_openScene(std::move(openScene)) {
         // A new kind of asset becomes creatable from the browser by adding its creator here, in menu order.
         m_creators.push_back(std::make_unique<ModelCreator>(ImportMode::Model));
         m_creators.push_back(std::make_unique<ModelCreator>(ImportMode::MergedMesh));
@@ -98,6 +99,10 @@ namespace TechEngine {
         return m_openFolder;
     }
 
+    const std::vector<std::string>& AssetBrowserPanel::getSelection() const {
+        return m_selection;
+    }
+
     void AssetBrowserPanel::readSettingsLine(const std::string_view line) {
         if (line.starts_with(OPEN_FOLDER_KEY)) {
             m_openFolder = line.substr(OPEN_FOLDER_KEY.size());
@@ -111,6 +116,7 @@ namespace TechEngine {
 
     void AssetBrowserPanel::onDraw(const EditorSnapshot& snapshot) {
         adoptListing(snapshot);
+        adoptSelection(snapshot);
         if (ImGui::BeginTable("##browser", 2, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Resizable)) {
             ImGui::TableSetupColumn("Folders", ImGuiTableColumnFlags_None, TREE_WIDTH);
             ImGui::TableSetupColumn("Files", ImGuiTableColumnFlags_WidthStretch);
@@ -161,6 +167,17 @@ namespace TechEngine {
             return std::ranges::find(snapshot.listing, path, &ListedEntry::path) == snapshot.listing.end();
         });
         snapshot.collectFolderContents(m_openFolder, m_contents);
+    }
+
+    void AssetBrowserPanel::adoptSelection(const EditorSnapshot&) {
+        // TODO(S14-T12): when the snapshot's selection is newer than m_selectionSequence, another panel made it, so drop the
+        // highlight and take its sequence. A snapshot from before the browser's own last selection changes nothing.
+    }
+
+    void AssetBrowserPanel::sendSelection(const EditorSnapshot&) {
+        // TODO(S14-T12): send the ids of the selected assets through m_hierarchy, and keep the sequence it sent. Folders and
+        // sources have no id, so a selection of only those sends an empty list.
+        m_isSelectionUnsent = false;
     }
 
     void AssetBrowserPanel::openFolder(const EditorSnapshot& snapshot, std::string folder) {
@@ -272,6 +289,11 @@ namespace TechEngine {
         if (clearedOnVoid && ImGui::GetCurrentContext()->NavWindow != nullptr) {
             ImGui::SetNavID(0, ImGuiNavLayer_Main, ImGui::GetCurrentContext()->NavFocusScopeId, ImRect());
         }
+
+        // TODO(S14-T12): m_isSelectionUnsent becomes true when a click makes a request, also one that leaves m_selection as it
+        // was: ImGui selects the first tile by itself when the window appears, which must not be sent, and a click on that
+        // tile must. Send on the release of the mouse, so a tile dragged into the Inspector does not replace the selection
+        // it is dropped on: a drag drops the mark.
 
         // Opened only now, because opening rebuilds m_contents and clears the selection the requests refer to.
         if (!m_pendingFolder.empty()) {

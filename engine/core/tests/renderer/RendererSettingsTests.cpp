@@ -13,6 +13,8 @@
 #include <TechEngine/core/texture/Texture.hpp>
 #include <TechEngine/testing/MemoryAssetSource.hpp>
 
+#include <serialization/FieldRecorder.hpp>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
@@ -32,6 +34,8 @@ using TechEngine::Shader;
 using TechEngine::ShaderStage;
 using TechEngine::ShaderStageSource;
 using TechEngine::Writer;
+using TechEngineTests::FieldRecorder;
+using TechEngineTests::RecordedField;
 
 static constexpr ResourceId SETTINGS_ID{0x7265736500000001};
 static constexpr ResourceId FORWARD_SHADER_ID{0x7265736500000002};
@@ -436,4 +440,42 @@ TEST_CASE("a shader the renderer settings name that does not load fails the load
 
     harness.cache.release(shader);
     harness.cache.release(handle);
+}
+
+TEST_CASE("renderer settings' visit lists the tonemap and the anti-aliasing and no shader, and changes nothing", "[core][renderer][visit]") {
+    RendererSettings settings = makeSettings();
+    FieldRecorder recorder;
+
+    visit(recorder, settings);
+
+    CHECK(recorder.fields == std::vector<RecordedField>{{"tonemap", "uint8"}, {"antiAliasing", "uint8"}});
+    CHECK(settings == makeSettings());
+}
+
+TEST_CASE("a value written through the renderer settings' visit is stored, and an unknown one gives the default", "[core][renderer][visit]") {
+    RendererSettings settings = makeSettings();
+    RendererSettings expected = makeSettings();
+    FieldRecorder recorder;
+
+    SECTION("a known tonemap") {
+        recorder.writeName = "tonemap";
+        recorder.writeValue = 2.0;
+        expected.tonemap = TechEngine::Tonemap::AcesFitted;
+    }
+
+    SECTION("an unknown tonemap") {
+        recorder.writeName = "tonemap";
+        recorder.writeValue = 4.0;
+        expected.tonemap = TechEngine::Tonemap::PbrNeutral;
+    }
+
+    SECTION("an unknown anti-aliasing") {
+        recorder.writeName = "antiAliasing";
+        recorder.writeValue = 4.0;
+        expected.antiAliasing = TechEngine::AntiAliasing::Msaa4x;
+    }
+
+    visit(recorder, settings);
+
+    CHECK(settings == expected);
 }

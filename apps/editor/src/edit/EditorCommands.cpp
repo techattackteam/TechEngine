@@ -5,6 +5,7 @@
 #include <assets/import/ModelImporter.hpp>
 #include <assets/import/TextureImporter.hpp>
 #include <edit/EditorCommands.hpp>
+#include <edit/assets/AssetEditCommands.hpp>
 #include <edit/assets/CreateFolderCommand.hpp>
 #include <edit/assets/CreateMaterialCommand.hpp>
 #include <edit/assets/CreateSceneCommand.hpp>
@@ -27,8 +28,8 @@
 #include <utility>
 
 namespace TechEngine {
-    EditorCommands::EditorCommands(App& app, EditSession& session, ComponentRegistry& registry, FileAccess& files, ResourceCache& resources, ResourceHandle<SceneBytes>& sceneHandle, AssetIndex& assets, Project& project, BackgroundTasks& tasks)
-        : m_app(&app), m_session(&session), m_registry(&registry), m_files(&files), m_resources(&resources), m_sceneHandle(&sceneHandle), m_assets(&assets), m_project(&project), m_tasks(&tasks) {
+    EditorCommands::EditorCommands(App& app, EditSession& session, ComponentRegistry& registry, FileAccess& files, ResourceCache& resources, ResourceHandle<SceneBytes>& sceneHandle, AssetIndex& assets, Project& project, BackgroundTasks& tasks, AssetEditor& assetEditor)
+        : m_app(&app), m_session(&session), m_registry(&registry), m_files(&files), m_resources(&resources), m_sceneHandle(&sceneHandle), m_assets(&assets), m_project(&project), m_tasks(&tasks), m_assetEditor(&assetEditor) {
     }
 
     std::error_code EditorCommands::create(const Entity parent) {
@@ -51,20 +52,28 @@ namespace TechEngine {
         return submit(std::make_unique<SelectEntityCommand>(*m_session, std::move(selection), active, sequence));
     }
 
-    std::error_code EditorCommands::setField(std::vector<Entity> entities, const ComponentTypeId component, const std::uint32_t field, FieldValue value) {
-        return submit(std::make_unique<SetFieldCommand>(*m_session, *m_registry, std::move(entities), component, field, std::move(value)));
+    std::error_code EditorCommands::selectAssets(std::vector<ResourceId> assets, const std::uint64_t sequence) {
+        return submit(std::make_unique<SelectAssetsCommand>(*m_session, std::move(assets), sequence));
+    }
+
+    std::error_code EditorCommands::setField(std::vector<Entity> entities, const ComponentTypeId component, const std::uint32_t field, FieldValue value, const std::uint64_t gesture) {
+        return submit(std::make_unique<SetFieldCommand>(*m_session, *m_registry, std::move(entities), component, field, std::move(value), gesture));
     }
 
     std::error_code EditorCommands::setAssetField(std::vector<Entity> entities, const ComponentTypeId component, const std::uint32_t field, const ResourceId id) {
         return submit(std::make_unique<SetAssetFieldCommand>(*m_session, *m_registry, *m_resources, *m_sceneHandle, *m_assets, std::move(entities), component, field, id));
     }
 
-    std::error_code EditorCommands::setRotationAxis(std::vector<Entity> entities, const Entity active, const Quat activeRotation, const std::uint32_t axis, const float degrees) {
-        return submit(std::make_unique<SetRotationAxisCommand>(*m_session, *m_registry, std::move(entities), active, activeRotation, axis, degrees));
+    std::error_code EditorCommands::editAssetField(const ResourceId asset, const std::uint32_t field, FieldValue value, const std::uint64_t gesture) {
+        return submit(std::make_unique<EditAssetFieldCommand>(*m_session, *m_assetEditor, asset, field, std::move(value), gesture));
     }
 
-    std::error_code EditorCommands::setWorldAxis(std::vector<Entity> entities, const Entity active, const Quat activeRotation, const TransformPart part, const std::uint32_t axis, const float value) {
-        return submit(std::make_unique<SetWorldAxisCommand>(*m_session, std::move(entities), active, activeRotation, part, axis, value));
+    std::error_code EditorCommands::setRotationAxis(std::vector<Entity> entities, const Entity active, const Quat activeRotation, const std::uint32_t axis, const float degrees, const std::uint64_t gesture) {
+        return submit(std::make_unique<SetRotationAxisCommand>(*m_session, *m_registry, std::move(entities), active, activeRotation, axis, degrees, gesture));
+    }
+
+    std::error_code EditorCommands::setWorldAxis(std::vector<Entity> entities, const Entity active, const Quat activeRotation, const TransformPart part, const std::uint32_t axis, const float value, const std::uint64_t gesture) {
+        return submit(std::make_unique<SetWorldAxisCommand>(*m_session, std::move(entities), active, activeRotation, part, axis, value, gesture));
     }
 
     std::error_code EditorCommands::gizmoEdit(std::vector<Entity> entities, const Entity active, const Mat4& world, const std::uint64_t gesture) {
@@ -140,11 +149,11 @@ namespace TechEngine {
     }
 
     std::error_code EditorCommands::save() {
-        return submit(std::make_unique<SaveSceneCommand>(*m_session, *m_files, *m_app, AfterSave::KeepOpen));
+        return submit(std::make_unique<SaveSceneCommand>(*m_session, *m_files, *m_assetEditor, *m_app, AfterSave::KeepOpen));
     }
 
     std::error_code EditorCommands::saveAndClose() {
-        return submit(std::make_unique<SaveSceneCommand>(*m_session, *m_files, *m_app, AfterSave::Close));
+        return submit(std::make_unique<SaveSceneCommand>(*m_session, *m_files, *m_assetEditor, *m_app, AfterSave::Close));
     }
 
     std::error_code EditorCommands::openScene(const ResourceId id) {
@@ -153,7 +162,7 @@ namespace TechEngine {
 
     std::error_code EditorCommands::saveAndOpen(const ResourceId id) {
         std::unique_ptr<OpenSceneCommand> open = std::make_unique<OpenSceneCommand>(*m_session, *m_resources, *m_sceneHandle, *m_assets, id);
-        return submit(std::make_unique<SaveSceneCommand>(*m_session, *m_files, *m_app, std::move(open)));
+        return submit(std::make_unique<SaveSceneCommand>(*m_session, *m_files, *m_assetEditor, *m_app, std::move(open)));
     }
 
     std::error_code EditorCommands::setStartupScene(const ResourceId id) {

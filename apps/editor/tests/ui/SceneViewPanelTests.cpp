@@ -18,6 +18,7 @@
 #include <glm/geometric.hpp>
 #include <imgui.h>
 
+#include <cstdint>
 #include <functional>
 #include <initializer_list>
 
@@ -43,7 +44,8 @@ struct HeadlessImGui {
     TechEngine::TransformSpace transformSpace = TechEngine::TransformSpace::Local;
     TechEngine::SceneViewOptions options;
     TechEngine::FlyCamera camera;
-    SceneViewPanel panel{app.commands, camera, transformSpace, options};
+    std::uint64_t gestureCounter = 0;
+    SceneViewPanel panel{app.commands, camera, transformSpace, options, gestureCounter};
     EditorSnapshot snapshot;
     bool otherWindowFocused = false;
 

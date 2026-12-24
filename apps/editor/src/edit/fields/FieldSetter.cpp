@@ -11,7 +11,7 @@ namespace TechEngine {
     FieldSetter::FieldSetter(const std::uint32_t field, const FieldValue& value) : m_target(field), m_value(&value) {
     }
 
-    FieldSetter::FieldSetter(const std::uint32_t field, const FieldValue& value, const ResourceSlotId assetHandle) : m_target(field), m_value(&value), m_assetHandle(assetHandle) {
+    FieldSetter::FieldSetter(const std::uint32_t field, const FieldValue& value, const ResourceSlotId assetHandle) : m_target(field), m_value(&value), m_isAssetWrite(true), m_assetHandle(assetHandle) {
     }
 
     bool FieldSetter::wasApplied() const {
@@ -115,7 +115,7 @@ namespace TechEngine {
     }
 
     void FieldSetter::visitAsset(std::string_view, StringId, ResourceId& id, ResourceSlotId& handle, const FieldLabels&) {
-        if (m_target == m_index && m_assetHandle.valid()) {
+        if (m_target == m_index && m_isAssetWrite) {
             const ResourceId* value = std::get_if<ResourceId>(m_value);
             if (value != nullptr) {
                 m_oldValue = id;

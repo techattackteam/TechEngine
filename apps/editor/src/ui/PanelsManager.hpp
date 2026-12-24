@@ -38,6 +38,8 @@ namespace TechEngine {
         std::function<void()> m_runProject;
         ShortcutList m_shortcuts;
         TransformSpace m_transformSpace = TransformSpace::Local;
+        // The number of the last drag that edits, of any panel.
+        std::uint64_t m_gestureCounter = 0;
         SceneViewOptions m_sceneViewOptions;
         FlyCamera m_sceneCamera;
         RenderTiming m_renderTiming;

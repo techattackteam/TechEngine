@@ -68,19 +68,20 @@ namespace TechEngine {
               [this] {
                   ClientApp::wakeMainThread();
               }),
-          m_taskList(m_tasks), m_imguiBridge(backend), m_commands(*this, m_session, m_registry, m_files, m_resources, m_sceneHandle, m_assets, m_project, m_tasks), m_panels(
-                                                                                                                                                                        m_commands,
-                                                                                                                                                                        m_consoleHistory,
-                                                                                                                                                                        m_taskList,
-                                                                                                                                                                        [this] {
-                                                                                                                                                                            exportProject();
-                                                                                                                                                                        },
-                                                                                                                                                                        [this] {
-                                                                                                                                                                            runProject();
-                                                                                                                                                                        },
-                                                                                                                                                                        [this](const ResourceId scene, std::string path) {
-                                                                                                                                                                            requestOpenScene(scene, std::move(path));
-                                                                                                                                                                        }),
+          m_taskList(m_tasks), m_imguiBridge(backend), m_assetEditor(m_session, m_resources, m_assets, m_files), m_commands(*this, m_session, m_registry, m_files, m_resources, m_sceneHandle, m_assets, m_project, m_tasks, m_assetEditor),
+          m_panels(
+              m_commands,
+              m_consoleHistory,
+              m_taskList,
+              [this] {
+                  exportProject();
+              },
+              [this] {
+                  runProject();
+              },
+              [this](const ResourceId scene, std::string path) {
+                  requestOpenScene(scene, std::move(path));
+              }),
           m_console([this] {
               ClientApp::wakeMainThread();
           }) {
@@ -155,10 +156,16 @@ namespace TechEngine {
             m_assets.add(std::move(record));
         }
 
+        refreshRendererSettings(importer, ENGINE_RENDERER_SETTINGS_PATH);
+        // TODO(S14-T12): refresh each .terenderer file of the project too. Find them in the listing by extension, not in the
+        // records: a file of an older version has no record until its refresh.
+    }
+
+    void EditorApp::refreshRendererSettings(const ShaderImporter& importer, const std::string_view path) {
         AssetRecord settings;
-        const std::error_code refreshError = importer.refreshRendererSettings(ENGINE_RENDERER_SETTINGS_PATH, ENGINE_SHADERS_FOLDER, m_assets.getRecords(), settings);
+        const std::error_code refreshError = importer.refreshRendererSettings(path, ENGINE_SHADERS_FOLDER, m_assets.getRecords(), settings);
         if (refreshError) {
-            TE_LOGGER_ERROR("The engine's renderer settings at {0} were not refreshed: {1}", ENGINE_RENDERER_SETTINGS_PATH, refreshError.message());
+            TE_LOGGER_ERROR("The renderer settings at {0} were not refreshed: {1}", path, refreshError.message());
             return;
         }
         AssetRecord indexed;
@@ -233,6 +240,11 @@ namespace TechEngine {
         return {};
     }
 
+    void EditorApp::simulationShutdown() {
+        m_assetEditor.releaseAll();
+        ClientApp::simulationShutdown();
+    }
+
     void EditorApp::mainThreadUpdate() {
         ClientApp::mainThreadUpdate();
         pollRuntime();
@@ -244,8 +256,12 @@ namespace TechEngine {
     }
 
     void EditorApp::publishEdits(const Scene& scene) {
+        m_assetEditor.updateHolds();
         EditorSnapshot snapshot;
         m_session.buildSnapshot(scene, m_registry, snapshot);
+        if (snapshot.selectedAssets.size() == 1) {
+            m_assetEditor.collectRow(snapshot.selectedAssets.front(), scene, snapshot.inspectedAsset);
+        }
         snapshot.assets = m_assets.getRecords();
         snapshot.listing = m_assets.getListing();
         m_assets.collectSideFolders(snapshot.sideFolders);
@@ -466,7 +482,7 @@ namespace TechEngine {
     }
 
     void EditorApp::handleCloseRequest() {
-        if (m_snapshot.hasUnsavedEdits()) {
+        if (m_snapshot.hasUnsavedChanges()) {
             cancelClose();
             m_closePrompt.open();
         }
@@ -559,7 +575,7 @@ namespace TechEngine {
         } else {
             title += AssetPaths::nameOf(m_snapshot.openScene.path);
         }
-        if (m_snapshot.hasUnsavedEdits()) {
+        if (m_snapshot.hasUnsavedChanges()) {
             title += "*";
         }
         setTitle(std::move(title));

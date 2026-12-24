@@ -17,6 +17,7 @@
 
 namespace TechEngine {
     class App;
+    class AssetEditor;
     class AssetIndex;
     class BackgroundTasks;
     class Command;
@@ -50,9 +51,11 @@ namespace TechEngine {
         Project* m_project = nullptr;
         // Only handed to commands: a create starts its task on it on the simulation thread, and a delete asks it there.
         BackgroundTasks* m_tasks = nullptr;
+        // Only handed to commands, like the session.
+        AssetEditor* m_assetEditor = nullptr;
 
     public:
-        EditorCommands(App& app, EditSession& session, ComponentRegistry& registry, FileAccess& files, ResourceCache& resources, ResourceHandle<SceneBytes>& sceneHandle, AssetIndex& assets, Project& project, BackgroundTasks& tasks);
+        EditorCommands(App& app, EditSession& session, ComponentRegistry& registry, FileAccess& files, ResourceCache& resources, ResourceHandle<SceneBytes>& sceneHandle, AssetIndex& assets, Project& project, BackgroundTasks& tasks, AssetEditor& assetEditor);
 
         std::error_code create(Entity parent);
 
@@ -64,13 +67,18 @@ namespace TechEngine {
 
         std::error_code select(std::vector<Entity> selection, Entity active, std::uint64_t sequence);
 
-        std::error_code setField(std::vector<Entity> entities, ComponentTypeId component, std::uint32_t field, FieldValue value);
+        std::error_code selectAssets(std::vector<ResourceId> assets, std::uint64_t sequence);
+
+        // Here and below, the frames of one drag share a gesture, and 0 is an edit of its own.
+        std::error_code setField(std::vector<Entity> entities, ComponentTypeId component, std::uint32_t field, FieldValue value, std::uint64_t gesture = 0);
 
         std::error_code setAssetField(std::vector<Entity> entities, ComponentTypeId component, std::uint32_t field, ResourceId id);
 
-        std::error_code setRotationAxis(std::vector<Entity> entities, Entity active, Quat activeRotation, std::uint32_t axis, float degrees);
+        std::error_code editAssetField(ResourceId asset, std::uint32_t field, FieldValue value, std::uint64_t gesture = 0);
 
-        std::error_code setWorldAxis(std::vector<Entity> entities, Entity active, Quat activeRotation, TransformPart part, std::uint32_t axis, float value);
+        std::error_code setRotationAxis(std::vector<Entity> entities, Entity active, Quat activeRotation, std::uint32_t axis, float degrees, std::uint64_t gesture = 0);
+
+        std::error_code setWorldAxis(std::vector<Entity> entities, Entity active, Quat activeRotation, TransformPart part, std::uint32_t axis, float value, std::uint64_t gesture = 0);
 
         std::error_code gizmoEdit(std::vector<Entity> entities, Entity active, const Mat4& world, std::uint64_t gesture);
 

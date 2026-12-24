@@ -7,6 +7,7 @@
 #include <assets/index/AssetIndex.hpp>
 #include <assets/index/LooseSource.hpp>
 #include <edit/EditorCommands.hpp>
+#include <edit/assets/AssetEditor.hpp>
 #include <edit/console/ConsoleHistory.hpp>
 #include <edit/console/ConsoleLog.hpp>
 #include <edit/session/EditSession.hpp>
@@ -32,6 +33,8 @@
 #include <vector>
 
 namespace TechEngine {
+    class ShaderImporter;
+
     class EditorApp : public ClientApp {
     private:
         std::filesystem::path m_projectRoot;
@@ -51,6 +54,8 @@ namespace TechEngine {
         ImGuiBridge m_imguiBridge;
         // Simulation thread only: commands and publishEdits read and write it there.
         EditSession m_session;
+        // Simulation thread only.
+        AssetEditor m_assetEditor;
         std::uint64_t m_loggedEditRevision = 0;
         EditorSnapshotSlot m_snapshotSlot;
         // Main thread only.
@@ -91,6 +96,8 @@ namespace TechEngine {
         bool simulationTicks() const override;
 
         std::error_code simulationStartupLoad(Scene& scene) override;
+
+        void simulationShutdown() override;
 
         void mainThreadUpdate() override;
 
@@ -168,6 +175,9 @@ namespace TechEngine {
 
         // Main thread, before the simulation starts: it writes the index.
         void importEngineAssets();
+
+        // Names the engine's shaders in the settings file at path, and indexes it when an older version kept it out.
+        void refreshRendererSettings(const ShaderImporter& importer, std::string_view path);
 
         void createStartupScene(Scene& scene);
 

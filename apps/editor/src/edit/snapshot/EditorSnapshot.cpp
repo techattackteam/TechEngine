@@ -16,6 +16,10 @@ namespace TechEngine {
         return false;
     }
 
+    bool EditorSnapshot::hasUnsavedChanges() const {
+        return hasUnsavedEdits() || hasUnsavedAssets;
+    }
+
     float EditorSnapshot::getSceneViewExposure() const {
         if (hasMainCamera) {
             return mainCameraExposure;

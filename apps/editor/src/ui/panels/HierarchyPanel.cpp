@@ -178,6 +178,20 @@ namespace TechEngine {
         sendSelection();
     }
 
+    void HierarchyPanel::selectAssets(std::vector<ResourceId> assets) {
+        m_selection.clear();
+        m_active = {};
+        const std::uint64_t sequence = m_sentSequence + 1;
+        const std::error_code submitError = m_commands->selectAssets(std::move(assets), sequence);
+        if (!submitError) {
+            m_sentSequence = sequence;
+        }
+    }
+
+    std::uint64_t HierarchyPanel::getSentSequence() const {
+        return m_sentSequence;
+    }
+
     void HierarchyPanel::sendSelection() {
         const std::uint64_t sequence = m_sentSequence + 1;
         const std::error_code submitError = m_commands->select(m_selection, m_active, sequence);

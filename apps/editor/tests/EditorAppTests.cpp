@@ -20,6 +20,8 @@
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 #include <TechEngine/core/scene/SceneAsset.hpp>
+#include <TechEngine/core/serialization/BlobHeader.hpp>
+#include <TechEngine/core/serialization/Writer.hpp>
 #include <TechEngine/core/shader/Shader.hpp>
 #include <TechEngine/platform/files/FileAccess.hpp>
 #include <TechEngine/platform/files/MountTable.hpp>
@@ -31,8 +33,10 @@
 #include <assets/import/ModelTestFiles.hpp>
 #include <assets/index/AssetIndex.hpp>
 #include <assets/index/AssetTestFiles.hpp>
+#include <edit/assets/AssetEditor.hpp>
 #include <edit/assets/CreateSceneCommand.hpp>
 #include <edit/camera/FlyCamera.hpp>
+#include <edit/fields/FieldValue.hpp>
 #include <edit/project/OpenSceneCommand.hpp>
 #include <edit/project/SaveSceneCommand.hpp>
 #include <edit/session/RememberedScenes.hpp>
@@ -194,8 +198,20 @@ namespace {
         }
 
         void saveScene() {
-            TechEngine::SaveSceneCommand command{getSession(), m_files, *this, TechEngine::AfterSave::KeepOpen};
+            TechEngine::AssetEditor assetEditor{getSession(), m_resources, getAssetIndex(), m_files};
+            TechEngine::SaveSceneCommand command{getSession(), m_files, assetEditor, *this, TechEngine::AfterSave::KeepOpen};
             command.apply(AppTestAccess::scene(*this));
+        }
+
+        void selectAsset(const TechEngine::ResourceId id) {
+            getSession().setAssetSelection({id}, 1);
+            publishEdits(AppTestAccess::scene(*this));
+        }
+
+        // What the simulation thread does last.
+        void stopSimulation() {
+            simulationShutdown();
+            m_resources.shutdown();
         }
     };
 
@@ -976,6 +992,65 @@ TEST_CASE("the startup load keeps the editor open, with no renderer settings hel
     CHECK_FALSE(editor.shouldClose());
     CHECK(editor.scene().getRoots().size() == 2);
     CHECK(logs.contains("project.toml"));
+    editor.shutdown();
+}
+
+TEST_CASE("the startup names the engine's shaders in the project's own renderer settings", "[editor][window][settings][os]") {
+    ScratchDirectory scratch{"editorRefreshesProjectSettings"};
+    writeProjectLayout(scratch);
+    writeRendererSettings(scratch, TechEngine::Tonemap::Reinhard, TechEngine::AntiAliasing::Msaa8x);
+    scratch.writeFile("engine/assets/client/shaders/forward/Forward.vert.glsl", "void main() {\n}\n");
+    scratch.writeFile("engine/assets/client/shaders/forward/Forward.frag.glsl", "void main() {\n}\n");
+    TechEngine::Tonemap expectedTonemap = TechEngine::Tonemap::Reinhard;
+    TechEngine::AntiAliasing expectedAntiAliasing = TechEngine::AntiAliasing::Msaa8x;
+
+    SECTION("a file of the current version keeps its tonemap and its anti-aliasing") {
+    }
+
+    SECTION("a file of an older version is written at the current one with the default values, and is indexed") {
+        std::vector<std::byte> older;
+        TechEngine::Writer writer{older};
+        writer.writeHeader(TechEngine::BlobKind{TechEngine::RENDERER_SETTINGS_KIND.magic, static_cast<std::uint16_t>(TechEngine::RENDERER_SETTINGS_KIND.version - 1)});
+        writer.write(DEV_RENDERER_SETTINGS_ID.value());
+        TechEngineTests::writeBytes(scratch, DEV_RENDERER_SETTINGS_FILE, older);
+        expectedTonemap = TechEngine::Tonemap::PbrNeutral;
+        expectedAntiAliasing = TechEngine::AntiAliasing::Msaa4x;
+    }
+
+    EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+    editor.bootstrap();
+
+    REQUIRE(editor.rendererSettingsHandle().valid());
+    const TechEngine::RendererSettings* settings = editor.resources().resolve(editor.rendererSettingsHandle());
+    REQUIRE(settings != nullptr);
+    CHECK(settings->id == DEV_RENDERER_SETTINGS_ID);
+    CHECK(settings->tonemap == expectedTonemap);
+    CHECK(settings->antiAliasing == expectedAntiAliasing);
+    TechEngine::AssetRecord forward;
+    REQUIRE(editor.getAssetIndex().find(settings->forwardShader.id, forward));
+    CHECK(forward.path == "engine://assets/client/shaders/forward/Forward.teshader");
+    editor.shutdown();
+}
+
+TEST_CASE("a publish carries the selected asset's row, and the shutdown releases what the editor holds for it", "[editor][window][settings][os]") {
+    ScratchDirectory scratch{"editorInspectsAsset"};
+    writeProjectLayout(scratch);
+    writeRendererSettings(scratch, TechEngine::Tonemap::Reinhard);
+    EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+    editor.bootstrap();
+
+    editor.selectAsset(DEV_RENDERER_SETTINGS_ID);
+
+    TechEngine::EditorSnapshot snapshot;
+    REQUIRE(editor.takeSnapshot(snapshot));
+    CHECK(snapshot.selectedAssets == std::vector<TechEngine::ResourceId>{DEV_RENDERER_SETTINGS_ID});
+    CHECK(snapshot.inspectedAsset.path == "project://" + std::string(DEV_RENDERER_SETTINGS_FILE));
+    REQUIRE_FALSE(snapshot.inspectedAsset.fields.empty());
+    CHECK(snapshot.inspectedAsset.fields[0].value == TechEngine::FieldValue{static_cast<std::uint8_t>(TechEngine::Tonemap::Reinhard)});
+
+    const TechEngineTests::LogCaptureGuard logs;
+    editor.stopSimulation();
+    CHECK_FALSE(logs.contains("was not released before cache shutdown"));
     editor.shutdown();
 }
 

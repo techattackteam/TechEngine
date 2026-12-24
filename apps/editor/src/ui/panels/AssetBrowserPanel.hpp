@@ -20,11 +20,13 @@ struct ImGuiTextBuffer;
 
 namespace TechEngine {
     class EditorCommands;
+    class HierarchyPanel;
     struct ListedEntry;
 
     class AssetBrowserPanel final : public Panel {
     private:
         EditorCommands* m_commands = nullptr;
+        HierarchyPanel* m_hierarchy = nullptr;
         std::function<void(ResourceId scene, std::string path)> m_openScene;
         std::vector<std::unique_ptr<AssetCreator>> m_creators;
         // Read from the layout before any listing arrives, so it may name a folder that is gone.
@@ -32,8 +34,13 @@ namespace TechEngine {
         // Indices into the snapshot's listing, valid only while its revision is m_listedRevision.
         std::vector<std::size_t> m_contents;
         std::uint64_t m_listedRevision = 0;
-        std::vector<std::string> m_selection;
         std::string m_pendingFolder;
+
+        std::vector<std::string> m_selection;
+        // The newest selection sequence m_selection agrees with, sent from here or seen in a snapshot.
+        std::uint64_t m_selectionSequence = 0;
+        bool m_isSelectionUnsent = false;
+
         bool m_createRequested = false;
         // Points into m_creators while the dialog is open.
         AssetCreator* m_activeCreator = nullptr;
@@ -46,13 +53,16 @@ namespace TechEngine {
         std::uint64_t m_deleteSequence = 0;
 
     public:
-        AssetBrowserPanel(EditorCommands& commands, std::function<void(ResourceId scene, std::string path)> openScene);
+        AssetBrowserPanel(EditorCommands& commands, HierarchyPanel& hierarchy, std::function<void(ResourceId scene, std::string path)> openScene);
 
         // Call before the layout loads, or the remembered folder is never read. ImGui keeps this panel's address,
         // so the panel must not move afterwards.
         void registerSettings();
 
         const std::string& getOpenFolder() const;
+
+        // Paths, in click order.
+        const std::vector<std::string>& getSelection() const;
 
         void readSettingsLine(std::string_view line);
 
@@ -63,6 +73,8 @@ namespace TechEngine {
 
     private:
         void adoptListing(const EditorSnapshot& snapshot);
+
+        void adoptSelection(const EditorSnapshot& snapshot);
 
         void openFolder(const EditorSnapshot& snapshot, std::string folder);
 
@@ -97,6 +109,8 @@ namespace TechEngine {
         void drawDeleteDialog(const EditorSnapshot& snapshot);
 
         void applySelectionRequests(const EditorSnapshot& snapshot, ImGuiMultiSelectIO* io);
+
+        void sendSelection(const EditorSnapshot& snapshot);
 
         // With the grid's flags, EndMultiSelect returns a lone clear only for a click on empty space: a click on a tile
         // clears and then selects a range.

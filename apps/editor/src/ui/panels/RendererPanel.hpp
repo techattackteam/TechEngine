@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <span>
+#include <string_view>
 
 namespace TechEngine {
     class RendererPanel final : public Panel {
@@ -35,7 +36,7 @@ namespace TechEngine {
         void drawDebugSection(const EditorSnapshot& snapshot);
 
         // True in the frame a value is picked, which fills picked.
-        static bool drawPreviewCombo(const char* label, std::span<const char* const> names, std::size_t shown, std::size_t& picked);
+        static bool drawPreviewCombo(const char* label, std::span<const std::string_view> names, std::size_t shown, std::size_t& picked);
 
         void drawStats();
     };

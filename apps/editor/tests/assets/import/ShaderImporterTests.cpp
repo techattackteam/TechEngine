@@ -1045,6 +1045,18 @@ TEST_CASE("refreshRendererSettings refuses a file that is not renderer settings 
     CHECK(fixture.readBytes(ENGINE_SETTINGS_PATH) == texture);
 }
 
+TEST_CASE("refreshRendererSettings refuses a file of the current version that does not parse and leaves it as it was", "[editor][assets][shader][engine][os]") {
+    ShaderImportFixture fixture{"shaderRefreshMalformed"};
+    const std::vector<std::byte> broken = TechEngineTests::assetBytes(TechEngine::RENDERER_SETTINGS_KIND, ENGINE_SETTINGS_ID, "x");
+    TechEngineTests::writeBytes(fixture.scratch, ENGINE_SETTINGS_FILE, broken);
+    const std::vector<TechEngine::AssetRecord> records{engineShaderRecord(ENGINE_FORWARD_ID, "forward/Forward")};
+    TechEngine::AssetRecord out;
+
+    CHECK(fixture.importer().refreshRendererSettings(ENGINE_SETTINGS_PATH, ENGINE_SHADERS, records, out) != std::error_code{});
+
+    CHECK(fixture.readBytes(ENGINE_SETTINGS_PATH) == broken);
+}
+
 TEST_CASE("refreshRendererSettings refuses a settings path with no mount name", "[editor][assets][shader][engine][os]") {
     ShaderImportFixture fixture{"shaderRefreshNoAlias"};
     const std::vector<TechEngine::AssetRecord> records{engineShaderRecord(ENGINE_FORWARD_ID, "forward/Forward")};

@@ -35,8 +35,8 @@ namespace TechEngine {
     static constexpr ImGuiKeyChord SCALE_CHORD = ImGuiKey_R;
     static constexpr ImGuiKeyChord FOCUS_CHORD = ImGuiKey_F;
 
-    SceneViewPanel::SceneViewPanel(EditorCommands& commands, FlyCamera& camera, TransformSpace& transformSpace, const SceneViewOptions& options)
-        : ViewPanel("Scene", SCENE_VIEW_TOKEN), m_commands(&commands), m_camera(&camera), m_transformSpace(&transformSpace), m_options(&options) {
+    SceneViewPanel::SceneViewPanel(EditorCommands& commands, FlyCamera& camera, TransformSpace& transformSpace, const SceneViewOptions& options, std::uint64_t& gestureCounter)
+        : ViewPanel("Scene", SCENE_VIEW_TOKEN), m_commands(&commands), m_camera(&camera), m_transformSpace(&transformSpace), m_gestureCounter(&gestureCounter), m_options(&options) {
         addShortcut(MOVE_CHORD, ShortcutScope::Global, [this](const EditorSnapshot&) {
             switchGizmoOperation(ImGuizmo::TRANSLATE);
         });
@@ -233,7 +233,7 @@ namespace TechEngine {
 
         std::vector<Entity> topmost;
         snapshot.collectTopmost(snapshot.selection, topmost);
-        m_commands->gizmoEdit(std::move(topmost), snapshot.active, m_gizmoMatrix, m_gizmoGesture);
+        m_commands->gizmoEdit(std::move(topmost), snapshot.active, m_gizmoMatrix, *m_gestureCounter);
     }
 
     float SceneViewPanel::getSnapStep() const {
@@ -262,7 +262,7 @@ namespace TechEngine {
     void SceneViewPanel::trackGizmoDrag() {
         if (ImGuizmo::IsUsing()) {
             if (!m_gizmoDragging) {
-                m_gizmoGesture++;
+                (*m_gestureCounter)++;
                 m_gizmoDragging = true;
             }
         } else {

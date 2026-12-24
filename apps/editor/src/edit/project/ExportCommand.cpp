@@ -23,8 +23,8 @@ namespace TechEngine {
     }
 
     void ExportCommand::apply(Scene&) {
-        if (m_session->hasUnsavedEdits()) {
-            TE_LOGGER_WARN("The scene has unsaved edits, and the export does not include them: it exports the saved files");
+        if (m_session->hasUnsavedEdits() || !m_session->getUnsavedAssets().empty()) {
+            TE_LOGGER_WARN("There are unsaved edits, and the export does not include them: it exports the saved files");
         }
         const std::error_code exportError = m_project->exportTo(Role::Client, *m_index, *m_files, *m_registry, *m_resources, m_runtimePath, m_exportFolder);
         if (exportError) {

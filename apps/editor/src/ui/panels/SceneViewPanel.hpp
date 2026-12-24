@@ -28,11 +28,12 @@ namespace TechEngine {
         Mat4 m_gizmoMatrix = Mat4(1.0f);
         bool m_gizmoDragging = false;
         bool m_snapping = false;
-        std::uint64_t m_gizmoGesture = 0;
+        // Shared with the Inspector, because the session takes an equal number for the same drag.
+        std::uint64_t* m_gestureCounter = nullptr;
         const SceneViewOptions* m_options = nullptr;
 
     public:
-        SceneViewPanel(EditorCommands& commands, FlyCamera& camera, TransformSpace& transformSpace, const SceneViewOptions& options);
+        SceneViewPanel(EditorCommands& commands, FlyCamera& camera, TransformSpace& transformSpace, const SceneViewOptions& options, std::uint64_t& gestureCounter);
 
         // While true the window's cursor must be hidden and locked, so a rotation or a pan never stops at the screen's
         // edge. ImGui's TeleportMousePos cannot do it: ImGui drops every mouse position event in the frame after a

@@ -29,7 +29,12 @@ namespace TechEngine {
         }
         m_selection = std::move(selection);
         m_active = active;
+        m_selectedAssets.clear();
         m_selectionSequence = sequence;
+    }
+
+    void EditSession::setAssetSelection(std::vector<ResourceId>, const std::uint64_t) {
+        // TODO(S14-T12): the counterpart of setSelection: it takes the assets, and clears the entities and the active one.
     }
 
     std::span<const Entity> EditSession::getSelection() const {
@@ -38,6 +43,10 @@ namespace TechEngine {
 
     Entity EditSession::getActive() const {
         return m_active;
+    }
+
+    std::span<const ResourceId> EditSession::getSelectedAssets() const {
+        return m_selectedAssets;
     }
 
     std::uint64_t EditSession::getSelectionSequence() const {
@@ -73,6 +82,10 @@ namespace TechEngine {
         m_unsavedAssets.erase(id);
     }
 
+    void EditSession::removeAsset(const ResourceId) {
+        // TODO(S14-T12): drop the id from the unsaved set and from the asset selection.
+    }
+
     const std::unordered_set<ResourceId>& EditSession::getUnsavedAssets() const {
         return m_unsavedAssets;
     }
@@ -104,7 +117,7 @@ namespace TechEngine {
         m_records.clear();
         m_transactions.clear();
         m_gesture = 0;
-        m_gestureEntities.clear();
+        m_gestureTargets.clear();
         m_cameraPathPreview = {};
         m_deletePreview = {};
         m_editRevision++;
@@ -128,17 +141,14 @@ namespace TechEngine {
         m_openTransaction.gesture = gesture;
         if (gesture != 0 && gesture != m_gesture) {
             m_gesture = gesture;
-            m_gestureEntities.clear();
+            m_gestureTargets.clear();
         }
     }
 
     void EditSession::record(EditRecord record) {
         TE_CHECK(m_isTransactionOpen, "A record needs an open transaction");
         if (m_openTransaction.gesture != 0) {
-            Entity entity;
-            const bool hasEntity = findEntity(record, entity);
-            TE_CHECK(hasEntity, "A gesture keeps one record per entity, so it cannot hold an asset edit");
-            const bool firstInGesture = m_gestureEntities.insert(entity).second;
+            const bool firstInGesture = m_gestureTargets.insert(getTarget(record)).second;
             if (!firstInGesture) {
                 return;
             }
@@ -163,13 +173,9 @@ namespace TechEngine {
         TE_CHECK(m_isTransactionOpen, "A transaction must be open to rollback it");
         m_isTransactionOpen = false;
         if (m_openTransaction.gesture != 0) {
-            // Otherwise the gesture's next frame would skip these entities, and their old values would be lost.
+            // Otherwise the gesture's next frame would skip these targets, and their old values would be lost.
             for (std::size_t i = m_openTransaction.firstRecord; i < m_records.size(); i++) {
-                Entity entity;
-                const bool hasEntity = findEntity(m_records[i], entity);
-                if (hasEntity) {
-                    m_gestureEntities.erase(entity);
-                }
+                m_gestureTargets.erase(getTarget(m_records[i]));
             }
         }
         m_records.resize(m_openTransaction.firstRecord);
@@ -202,6 +208,7 @@ namespace TechEngine {
 
         out.selection = m_selection;
         out.active = m_active;
+        out.selectedAssets = m_selectedAssets;
         out.selectionSequence = m_selectionSequence;
         collectComponents(scene, registry, out);
         collectCameraPaths(scene, out);
@@ -212,19 +219,19 @@ namespace TechEngine {
         out.mainCameraExposure = out.hasMainCamera ? scene.getComponent<Camera>(mainCamera).exposure : 0.0f;
         out.editRevision = m_editRevision;
         out.savedRevision = m_savedRevision;
+        out.hasUnsavedAssets = !m_unsavedAssets.empty();
         out.openScene = m_sceneFile;
         out.sceneRevision = m_sceneRevision;
         out.deletePreview = m_deletePreview;
     }
 
-    bool EditSession::findEntity(const EditRecord& record, Entity& out) {
+    EditSession::RecordTarget EditSession::getTarget(const EditRecord& record) {
         return std::visit(
-            [&out](const auto& typed) {
+            [](const auto& typed) -> RecordTarget {
                 if constexpr (requires { typed.entity; }) {
-                    out = typed.entity;
-                    return true;
+                    return typed.entity;
                 } else {
-                    return false;
+                    return typed.asset;
                 }
             },
             record);

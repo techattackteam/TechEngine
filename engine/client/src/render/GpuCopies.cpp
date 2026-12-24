@@ -326,6 +326,8 @@ namespace TechEngine {
         takeSlot(settings.skyCubeShader, copy.skyCubeShader);
         takeSlot(settings.skyPrefilterShader, copy.skyPrefilterShader);
         takeSlot(settings.skyShShader, copy.skyShShader);
+        // TODO(S14-T12): raise it only when findCopy(record.slot), the copy this one replaces, is missing or holds another
+        // slot for one of the nine shaders, so a new tonemap or anti-aliasing rebuilds no program.
         m_shaderGeneration++;
         return {};
     }
