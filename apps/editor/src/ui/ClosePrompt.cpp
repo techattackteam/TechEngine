@@ -45,7 +45,7 @@ namespace TechEngine {
             const std::string_view name = AssetPaths::nameOf(m_openTargetPath);
             ImGui::Text("The scene has unsaved changes. Save them before opening %.*s?", static_cast<int>(name.size()), name.data());
         } else {
-            ImGui::TextUnformatted("The scene has unsaved changes. Save them before closing?");
+            ImGui::TextUnformatted("There are unsaved changes. Save them before closing?");
         }
         ImGui::Spacing();
 

@@ -12,6 +12,7 @@
 #include <edit/snapshot/EditorSnapshot.hpp>
 #include <ui/creators/AssetCreators.hpp>
 #include <ui/panels/AssetBrowserPanel.hpp>
+#include <ui/panels/HierarchyPanel.hpp>
 #include <ui/widgets/AssetDragDrop.hpp>
 
 #include <imgui.h>
@@ -72,7 +73,7 @@ namespace TechEngine {
         static_cast<const AssetBrowserPanel*>(handler->UserData)->writeSettings(*out);
     }
 
-    AssetBrowserPanel::AssetBrowserPanel(EditorCommands& commands, std::function<void(ResourceId scene, std::string path)> openScene) : Panel("Asset Browser"), m_commands(&commands), m_openScene(std::move(openScene)) {
+    AssetBrowserPanel::AssetBrowserPanel(EditorCommands& commands, HierarchyPanel& hierarchy, std::function<void(ResourceId scene, std::string path)> openScene) : Panel("Asset Browser"), m_commands(&commands), m_hierarchy(&hierarchy), m_openScene(std::move(openScene)) {
         // A new kind of asset becomes creatable from the browser by adding its creator here, in menu order.
         m_creators.push_back(std::make_unique<ModelCreator>(ImportMode::Model));
         m_creators.push_back(std::make_unique<ModelCreator>(ImportMode::MergedMesh));
@@ -98,6 +99,10 @@ namespace TechEngine {
         return m_openFolder;
     }
 
+    const std::vector<std::string>& AssetBrowserPanel::getSelection() const {
+        return m_selection;
+    }
+
     void AssetBrowserPanel::readSettingsLine(const std::string_view line) {
         if (line.starts_with(OPEN_FOLDER_KEY)) {
             m_openFolder = line.substr(OPEN_FOLDER_KEY.size());
@@ -111,6 +116,7 @@ namespace TechEngine {
 
     void AssetBrowserPanel::onDraw(const EditorSnapshot& snapshot) {
         adoptListing(snapshot);
+        adoptSelection(snapshot);
         if (ImGui::BeginTable("##browser", 2, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Resizable)) {
             ImGui::TableSetupColumn("Folders", ImGuiTableColumnFlags_None, TREE_WIDTH);
             ImGui::TableSetupColumn("Files", ImGuiTableColumnFlags_WidthStretch);
@@ -161,6 +167,28 @@ namespace TechEngine {
             return std::ranges::find(snapshot.listing, path, &ListedEntry::path) == snapshot.listing.end();
         });
         snapshot.collectFolderContents(m_openFolder, m_contents);
+    }
+
+    void AssetBrowserPanel::adoptSelection(const EditorSnapshot& snapshot) {
+        // An unsent click is newer than any selection the snapshot can hold.
+        if (m_isSelectionUnsent || snapshot.selectionSequence <= m_selectionSequence) {
+            return;
+        }
+        m_selection.clear();
+        m_selectionSequence = snapshot.selectionSequence;
+    }
+
+    void AssetBrowserPanel::sendSelection(const EditorSnapshot& snapshot) {
+        std::vector<ResourceId> assets;
+        for (const std::string& path: m_selection) {
+            const auto entry = std::ranges::find(snapshot.listing, path, &ListedEntry::path);
+            if (entry != snapshot.listing.end() && entry->kind == ListedKind::Asset) {
+                assets.push_back(entry->id);
+            }
+        }
+        m_hierarchy->selectAssets(std::move(assets));
+        m_selectionSequence = m_hierarchy->getSentSequence();
+        m_isSelectionUnsent = false;
     }
 
     void AssetBrowserPanel::openFolder(const EditorSnapshot& snapshot, std::string folder) {
@@ -248,7 +276,8 @@ namespace TechEngine {
 
     void AssetBrowserPanel::drawGrid(const EditorSnapshot& snapshot) {
         const int columnCount = std::max(1, static_cast<int>(ImGui::GetContentRegionAvail().x / TILE_COLUMN_WIDTH));
-        const ImGuiMultiSelectFlags selectFlags = ImGuiMultiSelectFlags_BoxSelect2d | ImGuiMultiSelectFlags_ClearOnClickVoid;
+        // Without SelectOnClickRelease, a press on an unselected tile starts a box select, so the tile could not be dragged.
+        const ImGuiMultiSelectFlags selectFlags = ImGuiMultiSelectFlags_BoxSelect2d | ImGuiMultiSelectFlags_ClearOnClickVoid | ImGuiMultiSelectFlags_SelectOnClickRelease;
         ImGuiMultiSelectIO* selectionIO = ImGui::BeginMultiSelect(selectFlags, static_cast<int>(m_selection.size()), static_cast<int>(m_contents.size()));
         applySelectionRequests(snapshot, selectionIO);
         if (ImGui::BeginTable("##tiles", columnCount, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoPadOuterX | ImGuiTableFlags_NoSavedSettings)) {
@@ -271,6 +300,12 @@ namespace TechEngine {
         // multi-select always draws that cursor, so the tile would still look selected.
         if (clearedOnVoid && ImGui::GetCurrentContext()->NavWindow != nullptr) {
             ImGui::SetNavID(0, ImGuiNavLayer_Main, ImGui::GetCurrentContext()->NavFocusScopeId, ImRect());
+        }
+
+        // A tile that is pressed may still become a drag into the Inspector, which must not change what the Inspector shows.
+        const bool isPressed = ImGui::IsMouseDown(ImGuiMouseButton_Left) || ImGui::IsMouseDown(ImGuiMouseButton_Right);
+        if (m_isSelectionUnsent && !isPressed) {
+            sendSelection(snapshot);
         }
 
         // Opened only now, because opening rebuilds m_contents and clears the selection the requests refer to.
@@ -615,6 +650,13 @@ namespace TechEngine {
     }
 
     void AssetBrowserPanel::applySelectionRequests(const EditorSnapshot& snapshot, ImGuiMultiSelectIO* io) {
+        // When the window appears, ImGui moves its nav cursor to the first tile and selects it, which nobody asked for.
+        const ImGuiContext* context = ImGui::GetCurrentContext();
+        const bool isFirstFocus = context->NavJustMovedToId != 0 && context->NavJustMovedToIsInit;
+        if (io->Requests.Size > 0 && !isFirstFocus) {
+            m_isSelectionUnsent = true;
+        }
+
         const ImGuiSelectionUserData itemCount = static_cast<ImGuiSelectionUserData>(m_contents.size());
         for (const ImGuiSelectionRequest& request: io->Requests) {
             if (request.Type == ImGuiSelectionRequestType_SetAll) {
@@ -655,6 +697,7 @@ namespace TechEngine {
     }
 
     void AssetBrowserPanel::beginTileDrag(const EditorSnapshot& snapshot, const ListedEntry& entry, const bool selected) {
+        m_isSelectionUnsent = false;
         std::vector<std::string> dragged;
         if (selected) {
             // m_selection is in click order; the grid's order is the one the drop sees.

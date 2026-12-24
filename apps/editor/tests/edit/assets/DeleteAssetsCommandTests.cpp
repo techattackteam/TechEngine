@@ -4,6 +4,7 @@
 #include <TechEngine/core/mesh/Mesh.hpp>
 #include <TechEngine/core/renderer/RendererSettings.hpp>
 #include <TechEngine/core/resources/AssetRef.hpp>
+#include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/testing/LogCapture.hpp>
 
 #include <assets/index/AssetIndex.hpp>
@@ -18,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <unordered_set>
 #include <vector>
 
 using TechEngine::AssetRecord;
@@ -27,6 +29,7 @@ using TechEngine::ListedEntry;
 using TechEngine::Material;
 using TechEngine::Mesh;
 using TechEngine::ProjectError;
+using TechEngine::ResourceId;
 using TechEngineTests::DeleteTestProject;
 using TechEngineTests::enginePath;
 using TechEngineTests::projectPath;
@@ -351,4 +354,38 @@ TEST_CASE("findRefusal refuses the startup scene and a folder that holds it only
 
     project.manifest.setExportStartupScene(TechEngine::Role::Client, TechEngineTests::DELETE_OTHER_SCENE_ID);
     CHECK(DeleteAssetsCommand::findRefusal(project.session, project.index, project.manifest, project.tasks, startup) == std::error_code{});
+}
+
+TEST_CASE("a deleted asset with unsaved edits leaves the unsaved set and the selection", "[editor][edit][delete][os]") {
+    DeleteTestProject project{"deleteUnsavedAsset"};
+    project.session.markAssetUnsaved(TechEngineTests::DELETE_PAINT_ID);
+    project.session.markAssetUnsaved(TechEngineTests::DELETE_CRATE_MATERIAL_ID);
+    project.session.setAssetSelection({TechEngineTests::DELETE_PAINT_ID}, 1);
+
+    SECTION("the file itself") {
+        deletePaths(project, {TechEngineTests::DELETE_PAINT});
+
+        CHECK(project.session.getUnsavedAssets() == std::unordered_set<ResourceId>{TechEngineTests::DELETE_CRATE_MATERIAL_ID});
+        CHECK(project.session.getSelectedAssets().empty());
+    }
+
+    SECTION("the folder that holds it") {
+        deletePaths(project, {TechEngineTests::DELETE_CRATE_FOLDER});
+
+        CHECK(project.session.getUnsavedAssets() == std::unordered_set<ResourceId>{TechEngineTests::DELETE_PAINT_ID});
+        CHECK(project.session.getSelectedAssets().size() == 1);
+    }
+}
+
+TEST_CASE("an unsaved asset whose delete is refused stays unsaved and selected", "[editor][edit][delete][os]") {
+    const TechEngineTests::LogCaptureGuard logs;
+    DeleteTestProject project{"deleteRefusedUnsavedAsset"};
+    project.session.markAssetUnsaved(TechEngineTests::DELETE_PAINT_ID);
+    project.session.setAssetSelection({TechEngineTests::DELETE_PAINT_ID}, 1);
+
+    deletePaths(project, {TechEngineTests::DELETE_PAINT, TechEngineTests::DELETE_OPEN_SCENE});
+
+    REQUIRE(project.exists(TechEngineTests::DELETE_PAINT));
+    CHECK(project.session.getUnsavedAssets() == std::unordered_set<ResourceId>{TechEngineTests::DELETE_PAINT_ID});
+    CHECK(project.session.getSelectedAssets().size() == 1);
 }

@@ -16,6 +16,8 @@ techengine_app(editor
           src/assets/index/LooseSource.cpp
           src/edit/EditorCommands.cpp
           src/edit/assets/AssetDragPayload.cpp
+          src/edit/assets/AssetEditCommands.cpp
+          src/edit/assets/AssetEditor.cpp
           src/edit/assets/AssetReferenceClearer.cpp
           src/edit/assets/CreateFolderCommand.cpp
           src/edit/assets/CreateMaterialCommand.cpp
@@ -92,6 +94,8 @@ techengine_app(editor
           src/assets/index/LooseSource.hpp
           src/edit/EditorCommands.hpp
           src/edit/assets/AssetDragPayload.hpp
+          src/edit/assets/AssetEditCommands.hpp
+          src/edit/assets/AssetEditor.hpp
           src/edit/assets/AssetReferenceClearer.hpp
           src/edit/assets/CreateFolderCommand.hpp
           src/edit/assets/CreateMaterialCommand.hpp
@@ -177,6 +181,8 @@ techengine_app(editor
           tests/assets/index/LooseSourceTests.cpp
           tests/edit/EditorCommandsTests.cpp
           tests/edit/assets/AssetDragPayloadTests.cpp
+          tests/edit/assets/AssetEditCommandsTests.cpp
+          tests/edit/assets/AssetEditorTests.cpp
           tests/edit/assets/CreateFolderCommandTests.cpp
           tests/edit/assets/CreateMaterialCommandTests.cpp
           tests/edit/assets/CreateSceneCommandTests.cpp
@@ -211,6 +217,7 @@ techengine_app(editor
           tests/project/ProjectTests.cpp
           tests/ui/AssetBrowserPanelTests.cpp
           tests/ui/HierarchyPanelTests.cpp
+          tests/ui/InspectorPanelTests.cpp
           tests/ui/ProjectSettingsPanelTests.cpp
           tests/ui/RendererPanelTests.cpp
           tests/ui/SceneViewPanelTests.cpp

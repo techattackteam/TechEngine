@@ -281,6 +281,9 @@ namespace TechEngine {
         RendererSettings settings;
         RendererSettings current;
         const std::error_code currentError = current.read(bytes);
+        if (currentError && formatVersion >= RENDERER_SETTINGS_KIND.version) {
+            return currentError;
+        }
         if (!currentError) {
             settings.tonemap = current.tonemap;
             settings.antiAliasing = current.antiAliasing;

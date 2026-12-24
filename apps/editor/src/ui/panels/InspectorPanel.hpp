@@ -1,9 +1,11 @@
 #pragma once
 
 #include <TechEngine/base/math/Math.hpp>
+#include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/ComponentTypeId.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 
+#include <edit/fields/FieldValue.hpp>
 #include <ui/TransformSpace.hpp>
 #include <ui/panels/Panel.hpp>
 #include <ui/widgets/TextEditField.hpp>
@@ -35,11 +37,22 @@ namespace TechEngine {
             bool separatorAbove = false;
         };
 
+        // What a field's row edits: the selected entities' component, or the asset while it is valid.
+        struct FieldOwner {
+            ComponentTypeId component;
+            ResourceId asset;
+        };
+
         EditorCommands* m_commands = nullptr;
         std::vector<ComponentDrawer> m_drawers;
 
         const TransformSpace* m_transformSpace = nullptr;
         float m_labelWidth = 0.0f;
+
+        // Shared with the gizmo, because the session takes an equal number for the same drag.
+        std::uint64_t* m_gestureCounter = nullptr;
+        ImGuiID m_dragWidget = 0;
+        std::uint64_t m_dragGesture = 0;
 
         TextEditField m_nameField;
         std::vector<Entity> m_nameEntities;
@@ -56,7 +69,7 @@ namespace TechEngine {
         bool m_rotationPending = false;
 
     public:
-        InspectorPanel(EditorCommands& commands, const TransformSpace& transformSpace);
+        InspectorPanel(EditorCommands& commands, const TransformSpace& transformSpace, std::uint64_t& gestureCounter);
 
         void resetForScene();
 
@@ -65,6 +78,8 @@ namespace TechEngine {
 
     private:
         float measureLabelWidth(const EditorSnapshot& snapshot) const;
+
+        void drawAssets(const EditorSnapshot& snapshot);
 
         void drawName(const EditorSnapshot& snapshot);
 
@@ -82,21 +97,21 @@ namespace TechEngine {
 
         void drawFields(const EditorSnapshot& snapshot, const ComponentRow& component);
 
-        void drawField(const EditorSnapshot& snapshot, ComponentTypeId component, const FieldRow& field);
+        void drawField(const EditorSnapshot& snapshot, const FieldOwner& owner, const FieldRow& field);
 
-        void drawVec3Field(const EditorSnapshot& snapshot, ComponentTypeId component, const FieldRow& field);
+        void drawVec3Field(const EditorSnapshot& snapshot, const FieldOwner& owner, const FieldRow& field);
 
         static bool drawOptionCombo(const FieldRow& field, std::int64_t current, std::size_t& chosen);
 
         static void drawReadOnlyField(const FieldRow& field);
 
-        void drawAssetPicker(const EditorSnapshot& snapshot, ComponentTypeId component, const FieldRow& field);
+        void drawAssetPicker(const EditorSnapshot& snapshot, const FieldOwner& owner, const FieldRow& field);
 
-        void acceptAssetDrop(const EditorSnapshot& snapshot, ComponentTypeId component, const FieldRow& field);
+        void acceptAssetDrop(const EditorSnapshot& snapshot, const FieldOwner& owner, const FieldRow& field);
 
-        void drawEntityPicker(const EditorSnapshot& snapshot, ComponentTypeId component, const FieldRow& field);
+        void drawEntityPicker(const EditorSnapshot& snapshot, const FieldOwner& owner, const FieldRow& field);
 
-        void acceptEntityDrop(const EditorSnapshot& snapshot, ComponentTypeId component, const FieldRow& field);
+        void acceptEntityDrop(const EditorSnapshot& snapshot, const FieldOwner& owner, const FieldRow& field);
 
         void drawAddMenu(const EditorSnapshot& snapshot);
 
@@ -113,6 +128,11 @@ namespace TechEngine {
         void syncEuler(Entity entity, TransformSpace space, const Quat& rotation);
 
         bool isSentRotation(const Quat& rotation) const;
+
+        void sendField(const EditorSnapshot& snapshot, const FieldOwner& owner, const FieldRow& field, FieldValue value);
+
+        // Call it only when an edit is sent.
+        std::uint64_t getDragGesture();
 
         void sendAxes(const EditorSnapshot& snapshot, TransformPart part, const Vec3& values, const std::array<bool, 3>& changedAxes);
 

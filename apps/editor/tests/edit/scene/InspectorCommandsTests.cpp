@@ -1579,3 +1579,54 @@ TEST_CASE("a mesh change records the old mesh and the overrides it dropped in on
     REQUIRE(edit.session.getTransactions().size() == 1);
     CHECK(edit.session.getTransactions()[0].recordCount == 3);
 }
+
+TEST_CASE("the frames of one Inspector drag are one transaction with the values from before the drag, and the next drag starts another", "[editor][edit][commands][transaction]") {
+    EditTestScene edit;
+    const Entity first = edit.createNamed("First");
+    const Entity second = edit.createNamed("Second");
+    const std::vector<Entity> entities = {first, second};
+
+    SECTION("set field") {
+        SetFieldCommand{edit.session, edit.getRegistry(), entities, transformType(), TRANSFORM_POSITION_X_FIELD, FieldValue{1.0f}, 7}.apply(edit.scene);
+        SetFieldCommand{edit.session, edit.getRegistry(), entities, transformType(), TRANSFORM_POSITION_X_FIELD, FieldValue{2.0f}, 7}.apply(edit.scene);
+        SetFieldCommand{edit.session, edit.getRegistry(), entities, transformType(), TRANSFORM_POSITION_X_FIELD, FieldValue{3.0f}, 8}.apply(edit.scene);
+
+        const FieldEditRecord* record = findRecord<FieldEditRecord>(edit.session.getRecords(), first);
+        REQUIRE(record != nullptr);
+        CHECK(record->oldValue == FieldValue{0.0f});
+        CHECK(edit.scene.getComponent<Transform>(second).getLocal().position.x == 3.0f);
+    }
+
+    SECTION("local rotation") {
+        const auto rotate = [&](const float degrees, const std::uint64_t gesture) {
+            SetRotationAxisCommand{edit.session, edit.getRegistry(), entities, first, Transform::fromEulerDegrees(Vec3(degrees, 0.0f, 0.0f)), 0, degrees, gesture}.apply(edit.scene);
+        };
+        rotate(10.0f, 7);
+        rotate(20.0f, 7);
+        rotate(30.0f, 8);
+
+        const RotationEditRecord* record = findRecord<RotationEditRecord>(edit.session.getRecords(), first);
+        REQUIRE(record != nullptr);
+        CHECK(record->oldRotation == Quat(1.0f, 0.0f, 0.0f, 0.0f));
+    }
+
+    SECTION("world axis") {
+        const auto move = [&](const float x, const std::uint64_t gesture) {
+            SetWorldAxisCommand{edit.session, entities, first, Quat(1.0f, 0.0f, 0.0f, 0.0f), TransformPart::Position, 0, x, gesture}.apply(edit.scene);
+        };
+        move(1.0f, 7);
+        move(2.0f, 7);
+        move(3.0f, 8);
+
+        const LocalTransformRecord* record = findRecord<LocalTransformRecord>(edit.session.getRecords(), first);
+        REQUIRE(record != nullptr);
+        CHECK(record->oldLocal.position.x == 0.0f);
+    }
+
+    CHECK(edit.session.getRecords().size() == 4);
+    REQUIRE(edit.session.getTransactions().size() == 2);
+    CHECK(edit.session.getTransactions()[0].recordCount == 2);
+    CHECK(edit.session.getTransactions()[0].gesture == 7);
+    CHECK(edit.session.getTransactions()[1].recordCount == 2);
+    CHECK(edit.session.getTransactions()[1].gesture == 8);
+}

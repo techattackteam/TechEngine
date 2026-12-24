@@ -23,6 +23,7 @@
 
 #include <assets/index/AssetIndex.hpp>
 #include <assets/index/AssetTestFiles.hpp>
+#include <edit/assets/AssetEditor.hpp>
 #include <edit/fields/FieldValue.hpp>
 #include <edit/project/OpenSceneCommand.hpp>
 #include <edit/project/SaveSceneCommand.hpp>
@@ -153,6 +154,7 @@ public:
     ResourceHandle<SceneBytes> sceneHandle;
     TechEngine::MountTable mounts;
     TechEngine::FileAccess files{mounts};
+    TechEngine::AssetEditor assetEditor{session, cache, index, files};
     OpenAppProbe app;
 
     OpenFixture() {
@@ -281,7 +283,7 @@ TEST_CASE("a failed open leaves an empty scene, releases the old one, and a save
 
     fixture.session.recordSceneChange();
     const EditorSnapshot edited = fixture.snapshot();
-    SaveSceneCommand save{fixture.session, fixture.files, fixture.app, TechEngine::AfterSave::KeepOpen};
+    SaveSceneCommand save{fixture.session, fixture.files, fixture.assetEditor, fixture.app, TechEngine::AfterSave::KeepOpen};
     save.apply(fixture.scene);
     CHECK(fixture.snapshot().savedRevision == edited.savedRevision);
     CHECK(fixture.snapshot().hasUnsavedEdits());
@@ -346,7 +348,7 @@ TEST_CASE("a save with an open target whose write fails keeps the old scene and 
     fixture.session.recordSceneChange();
     const EditorSnapshot edited = fixture.snapshot();
 
-    SaveSceneCommand save{fixture.session, fixture.files, fixture.app, fixture.makeOpen(SECOND_SCENE_ID)};
+    SaveSceneCommand save{fixture.session, fixture.files, fixture.assetEditor, fixture.app, fixture.makeOpen(SECOND_SCENE_ID)};
     save.apply(fixture.scene);
 
     CHECK(fixture.scene.contains(findRoot(fixture.scene, FIRST_SHARED_ROOT)));
@@ -365,7 +367,7 @@ TEST_CASE("a save with an open target writes the scene, then opens the target", 
     fixture.session.recordSceneChange();
     const EditorSnapshot edited = fixture.snapshot();
 
-    SaveSceneCommand save{fixture.session, fixture.files, fixture.app, fixture.makeOpen(SECOND_SCENE_ID)};
+    SaveSceneCommand save{fixture.session, fixture.files, fixture.assetEditor, fixture.app, fixture.makeOpen(SECOND_SCENE_ID)};
     save.apply(fixture.scene);
 
     CHECK(std::filesystem::exists(scratch.root() / "First.tescene"));

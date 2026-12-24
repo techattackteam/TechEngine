@@ -326,7 +326,11 @@ namespace TechEngine {
         takeSlot(settings.skyCubeShader, copy.skyCubeShader);
         takeSlot(settings.skyPrefilterShader, copy.skyPrefilterShader);
         takeSlot(settings.skyShShader, copy.skyShShader);
-        m_shaderGeneration++;
+        const GpuCopy* storedCopy = findCopy(record.slot);
+        if (storedCopy == nullptr || storedCopy->forwardShader != copy.forwardShader || storedCopy->shapeShader != copy.shapeShader || storedCopy->gridShader != copy.gridShader || storedCopy->finalShader != copy.finalShader || storedCopy->dfgShader != copy.dfgShader ||
+            storedCopy->skyShader != copy.skyShader || storedCopy->skyCubeShader != copy.skyCubeShader || storedCopy->skyPrefilterShader != copy.skyPrefilterShader || storedCopy->skyShShader != copy.skyShShader) {
+            m_shaderGeneration++;
+        }
         return {};
     }
 

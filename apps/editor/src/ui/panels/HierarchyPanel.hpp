@@ -1,5 +1,6 @@
 #pragma once
 
+#include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 
 #include <ui/panels/Panel.hpp>
@@ -38,6 +39,12 @@ namespace TechEngine {
 
         // For a selection made outside the panel, so every selection main sends shares one sequence.
         void selectOnly(Entity entity);
+
+        // As selectOnly, for the asset browser. It clears the entity selection.
+        void selectAssets(std::vector<ResourceId> assets);
+
+        // The last selection the queue accepted, entities or assets.
+        std::uint64_t getSentSequence() const;
 
         void resetForScene();
 

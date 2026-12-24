@@ -129,15 +129,17 @@ namespace TechEngine {
         m_lights.build(frame);
         m_stats.lights = static_cast<std::uint32_t>(m_lights.getLights().size()) + (hasSun(frame) ? 1 : 0);
 
+        const GpuCopy* settingsCopy = copies.findRendererSettings();
+        if (settingsCopy != nullptr) {
+            m_settingsTonemap = settingsCopy->tonemap;
+            m_settingsAntiAliasing = settingsCopy->antiAliasing;
+        }
         if (copies.getShaderGeneration() != m_shaderGeneration) {
             m_shaderGeneration = copies.getShaderGeneration();
-            const GpuCopy* settingsCopy = copies.findRendererSettings();
             if (settingsCopy == nullptr) {
                 return;
             }
 
-            m_settingsTonemap = settingsCopy->tonemap;
-            m_settingsAntiAliasing = settingsCopy->antiAliasing;
             const GpuCopy* shapeShader = copies.findCopy(settingsCopy->shapeShader);
             if (shapeShader != nullptr) {
                 m_shapePass.build(*m_device, shapeShader->vertexShaderSource, shapeShader->fragmentShaderSource, describeShapePipeline(), "shape");

@@ -4,18 +4,13 @@
 #include <imgui.h>
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <span>
+#include <string>
+#include <string_view>
 
 namespace TechEngine {
     static constexpr double STATS_REFRESH_SECONDS = 0.25;
-
-    // Indexed by Tonemap's value.
-    static constexpr std::array<const char*, TONEMAP_COUNT> TONEMAP_NAMES{"PBR Neutral", "Reinhard", "ACES fitted", "None"};
-
-    // Indexed by AntiAliasing's value.
-    static constexpr std::array<const char*, ANTI_ALIASING_COUNT> ANTI_ALIASING_NAMES{"Off", "MSAA 2x", "MSAA 4x", "MSAA 8x"};
 
     RendererPanel::RendererPanel(SceneViewOptions& sceneViewOptions, const RenderTiming& renderTiming) : Panel("Renderer"), m_sceneViewOptions(&sceneViewOptions), m_renderTiming(&renderTiming) {
     }
@@ -42,8 +37,10 @@ namespace TechEngine {
             return;
         }
         if (snapshot.hasRendererSettings) {
-            ImGui::Text("Tonemap: %s", TONEMAP_NAMES[static_cast<std::size_t>(snapshot.rendererTonemap)]);
-            ImGui::Text("Anti-aliasing: %s", ANTI_ALIASING_NAMES[static_cast<std::size_t>(snapshot.rendererAntiAliasing)]);
+            const std::string_view tonemap = TONEMAP_NAMES[static_cast<std::size_t>(snapshot.rendererTonemap)];
+            const std::string_view antiAliasing = ANTI_ALIASING_NAMES[static_cast<std::size_t>(snapshot.rendererAntiAliasing)];
+            ImGui::Text("Tonemap: %.*s", static_cast<int>(tonemap.size()), tonemap.data());
+            ImGui::Text("Anti-aliasing: %.*s", static_cast<int>(antiAliasing.size()), antiAliasing.data());
         } else {
             ImGui::TextDisabled("No renderer settings are loaded");
         }
@@ -78,13 +75,15 @@ namespace TechEngine {
         drawStats();
     }
 
-    bool RendererPanel::drawPreviewCombo(const char* label, const std::span<const char* const> names, const std::size_t shown, std::size_t& picked) {
-        if (!ImGui::BeginCombo(label, names[shown])) {
+    bool RendererPanel::drawPreviewCombo(const char* label, const std::span<const std::string_view> names, const std::size_t shown, std::size_t& picked) {
+        const std::string preview(names[shown]);
+        if (!ImGui::BeginCombo(label, preview.c_str())) {
             return false;
         }
         bool changed = false;
         for (std::size_t i = 0; i < names.size(); i++) {
-            if (ImGui::Selectable(names[i], i == shown)) {
+            const std::string name(names[i]);
+            if (ImGui::Selectable(name.c_str(), i == shown)) {
                 picked = i;
                 changed = true;
             }

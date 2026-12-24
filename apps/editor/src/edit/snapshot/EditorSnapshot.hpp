@@ -64,6 +64,16 @@ namespace TechEngine {
         std::vector<FieldRow> fields;
     };
 
+    struct AssetRow {
+        ResourceId id;
+        // Empty when the index does not hold the asset.
+        std::string path;
+        // An engine asset's fields are shown, but a project cannot change them.
+        bool isEngineOwned = false;
+        // Empty for a type the editor does not edit, and for an asset that did not load.
+        std::vector<FieldRow> fields;
+    };
+
     struct TransformRow {
         Vec3 position = Vec3(0.0f);
         Quat rotation = Quat(1.0f, 0.0f, 0.0f, 0.0f);
@@ -93,6 +103,10 @@ namespace TechEngine {
         std::vector<HierarchyRow> hierarchy;
         std::vector<Entity> selection;
         Entity active;
+        // Empty while selection holds an entity.
+        std::vector<ResourceId> selectedAssets;
+        // Filled only while selectedAssets holds exactly one.
+        AssetRow inspectedAsset;
         // Main draws its own set, not this one, until this reaches the sequence main last sent.
         std::uint64_t selectionSequence = 0;
         // Name is left out: the inspector renames through RenameEntityCommand, never a set-field command.
@@ -119,13 +133,18 @@ namespace TechEngine {
         std::uint64_t listingRevision = 0;
         std::uint64_t editRevision = 0;
         std::uint64_t savedRevision = 0;
+        bool hasUnsavedAssets = false;
         // Empty when the live scene was not opened from a file, as after a failed open.
         SceneFile openScene;
         // Raised by every open, a failed one too.
         std::uint64_t sceneRevision = 0;
         DeletePreview deletePreview;
 
+        // The scene's edits only, which a scene switch would lose.
         bool hasUnsavedEdits() const;
+
+        // The scene's edits or any asset's, which a close would lose.
+        bool hasUnsavedChanges() const;
 
         float getSceneViewExposure() const;
 

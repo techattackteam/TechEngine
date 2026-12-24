@@ -33,9 +33,11 @@ namespace TechEngine {
         ComponentTypeId m_component;
         std::uint32_t m_field = 0;
         FieldValue m_value;
+        std::uint64_t m_gesture = 0;
 
     public:
-        SetFieldCommand(EditSession& session, const ComponentRegistry& registry, std::vector<Entity> entities, ComponentTypeId component, std::uint32_t field, FieldValue value);
+        // The frames of one drag share a gesture, which leaves them one undo step; 0 is an edit of its own.
+        SetFieldCommand(EditSession& session, const ComponentRegistry& registry, std::vector<Entity> entities, ComponentTypeId component, std::uint32_t field, FieldValue value, std::uint64_t gesture = 0);
 
         void apply(Scene& scene) override;
 
@@ -83,11 +85,12 @@ namespace TechEngine {
         Quat m_activeRotation = Quat(1.0f, 0.0f, 0.0f, 0.0f);
         std::uint32_t m_axis = 0;
         float m_degrees = 0.0f;
+        std::uint64_t m_gesture = 0;
 
     public:
         // The active entity takes activeRotation as it is, so it matches the panel's Euler cache exactly; every other
         // entity has its own rotation decomposed, and only axis replaced.
-        SetRotationAxisCommand(EditSession& session, const ComponentRegistry& registry, std::vector<Entity> entities, Entity active, Quat activeRotation, std::uint32_t axis, float degrees);
+        SetRotationAxisCommand(EditSession& session, const ComponentRegistry& registry, std::vector<Entity> entities, Entity active, Quat activeRotation, std::uint32_t axis, float degrees, std::uint64_t gesture = 0);
 
         void apply(Scene& scene) override;
 
@@ -106,11 +109,12 @@ namespace TechEngine {
         TransformPart m_part = TransformPart::Position;
         std::uint32_t m_axis = 0;
         float m_value = 0.0f;
+        std::uint64_t m_gesture = 0;
 
     public:
         // A rotation value is in degrees. As in SetRotationAxisCommand, the active entity takes activeRotation as it is,
         // and every other entity has its own world rotation decomposed, with only axis replaced.
-        SetWorldAxisCommand(EditSession& session, std::vector<Entity> entities, Entity active, Quat activeRotation, TransformPart part, std::uint32_t axis, float value);
+        SetWorldAxisCommand(EditSession& session, std::vector<Entity> entities, Entity active, Quat activeRotation, TransformPart part, std::uint32_t axis, float value, std::uint64_t gesture = 0);
 
         void apply(Scene& scene) override;
 

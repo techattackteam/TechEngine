@@ -9,6 +9,7 @@
 #include <TechEngine/core/components/light/SpotLight.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 
+#include <assets/index/AssetPaths.hpp>
 #include <edit/EditorCommands.hpp>
 #include <edit/assets/AssetDragPayload.hpp>
 #include <edit/fields/FieldRange.hpp>
@@ -23,6 +24,7 @@
 #include <ui/widgets/PropertyTable.hpp>
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <array>
@@ -34,6 +36,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -83,7 +86,7 @@ namespace TechEngine {
         }
     }
 
-    InspectorPanel::InspectorPanel(EditorCommands& commands, const TransformSpace& transformSpace) : Panel("Inspector"), m_commands(&commands), m_transformSpace(&transformSpace) {
+    InspectorPanel::InspectorPanel(EditorCommands& commands, const TransformSpace& transformSpace, std::uint64_t& gestureCounter) : Panel("Inspector"), m_commands(&commands), m_transformSpace(&transformSpace), m_gestureCounter(&gestureCounter) {
         m_drawers = {
             {Transform::tag, "Transform", &InspectorPanel::drawTransform},
             {MeshRenderer::tag, "Mesh/Mesh Renderer", &InspectorPanel::drawMeshRenderer},
@@ -105,9 +108,18 @@ namespace TechEngine {
         m_nameEntities.clear();
         m_textFields.clear();
         m_textFieldsEntity = {};
+        m_dragWidget = 0;
     }
 
     void InspectorPanel::onDraw(const EditorSnapshot& snapshot) {
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            m_dragWidget = 0;
+        }
+        if (!snapshot.selectedAssets.empty()) {
+            m_labelWidth = measureLabelWidth(snapshot);
+            drawAssets(snapshot);
+            return;
+        }
         if (!snapshot.active.valid()) {
             return;
         }
@@ -134,8 +146,51 @@ namespace TechEngine {
                 width = std::max(width, ImGui::CalcTextSize(field.label.c_str()).x);
             }
         }
+        for (const FieldRow& field: snapshot.inspectedAsset.fields) {
+            width = std::max(width, ImGui::CalcTextSize(field.label.c_str()).x);
+        }
         // The table already pads every cell, so the column needs only the text.
         return width;
+    }
+
+    void InspectorPanel::drawAssets(const EditorSnapshot& snapshot) {
+        if (snapshot.selectedAssets.size() > 1) {
+            ImGui::Text("%zu assets selected", snapshot.selectedAssets.size());
+            return;
+        }
+
+        const AssetRow& asset = snapshot.inspectedAsset;
+        if (asset.path.empty()) {
+            ImGui::TextDisabled("This asset no longer exists");
+            return;
+        }
+        const std::string_view name = AssetPaths::nameOf(asset.path);
+        ImGui::TextUnformatted(name.data(), name.data() + name.size());
+        if (asset.isEngineOwned) {
+            ImGui::TextDisabled("Engine assets are read-only");
+        }
+        ImGui::Separator();
+        if (asset.fields.empty()) {
+            ImGui::TextDisabled("This asset has no fields to edit");
+            return;
+        }
+
+        // Two assets of one type draw the same fields, and ImGui would keep a half-typed value from one to the other.
+        ImGui::PushID(asset.path.data(), asset.path.data() + asset.path.size());
+        // BeginDisabled(false) is not a no-op: inside it ImGui draws color swatches and the color picker with an alpha of 0.
+        if (asset.isEngineOwned) {
+            ImGui::BeginDisabled();
+        }
+        if (beginPropertyTable("##properties", m_labelWidth)) {
+            for (const FieldRow& field: asset.fields) {
+                drawField(snapshot, FieldOwner{{}, asset.id}, field);
+            }
+            endPropertyTable();
+        }
+        if (asset.isEngineOwned) {
+            ImGui::EndDisabled();
+        }
+        ImGui::PopID();
     }
 
     void InspectorPanel::drawName(const EditorSnapshot& snapshot) {
@@ -268,7 +323,7 @@ namespace TechEngine {
         ImGui::PushID(static_cast<int>(mesh.index));
         propertyRow("Mesh");
         ImGui::SetNextItemWidth(-FLT_MIN);
-        drawAssetPicker(snapshot, component.type, mesh);
+        drawAssetPicker(snapshot, FieldOwner{component.type, {}}, mesh);
         ImGui::PopID();
 
         const std::size_t slotCount = (component.fields.size() - MESH_RENDERER_FIRST_SLOT_FIELD) / MESH_RENDERER_SLOT_FIELD_COUNT;
@@ -289,7 +344,7 @@ namespace TechEngine {
             ImGui::PushID(static_cast<int>(material.index));
             propertyRow(name != nullptr ? name->c_str() : "");
             ImGui::SetNextItemWidth(-FLT_MIN);
-            drawAssetPicker(snapshot, component.type, material);
+            drawAssetPicker(snapshot, FieldOwner{component.type, {}}, material);
             ImGui::PopID();
         }
     }
@@ -311,11 +366,11 @@ namespace TechEngine {
 
     void InspectorPanel::drawFields(const EditorSnapshot& snapshot, const ComponentRow& component) {
         for (const FieldRow& field: component.fields) {
-            drawField(snapshot, component.type, field);
+            drawField(snapshot, FieldOwner{component.type, {}}, field);
         }
     }
 
-    void InspectorPanel::drawField(const EditorSnapshot& snapshot, const ComponentTypeId component, const FieldRow& field) {
+    void InspectorPanel::drawField(const EditorSnapshot& snapshot, const FieldOwner& owner, const FieldRow& field) {
         ImGui::PushID(static_cast<int>(field.index));
         propertyRow(field.label.c_str(), field.tooltip.c_str());
         ImGui::SetNextItemWidth(-FLT_MIN);
@@ -327,7 +382,7 @@ namespace TechEngine {
                 bool value = shown != nullptr && *shown;
                 if (ImGui::Checkbox("##value", &value)) {
                     // A click on a mixed box would otherwise flip the active entity's value, so it checks every entity instead.
-                    m_commands->setField(snapshot.selection, component, field.index, FieldValue{field.mixed || value});
+                    sendField(snapshot, owner, field, FieldValue{field.mixed || value});
                 }
                 break;
             }
@@ -349,7 +404,7 @@ namespace TechEngine {
                                 if (!field.options.empty()) {
                                     std::size_t chosen = 0;
                                     if (drawOptionCombo(field, static_cast<std::int64_t>(value), chosen)) {
-                                        m_commands->setField(snapshot.selection, component, field.index, FieldValue{static_cast<T>(chosen)});
+                                        sendField(snapshot, owner, field, FieldValue{static_cast<T>(chosen)});
                                     }
                                     return;
                                 }
@@ -360,7 +415,7 @@ namespace TechEngine {
                             const T rangeMin = toRangeBound<T>(field.labels.min);
                             const T rangeMax = toRangeBound<T>(field.labels.max);
                             if (dragScalar("##value", toImGuiDataType<T>(), &value, speed, ranged ? &rangeMin : nullptr, ranged ? &rangeMax : nullptr)) {
-                                m_commands->setField(snapshot.selection, component, field.index, FieldValue{value});
+                                sendField(snapshot, owner, field, FieldValue{value});
                             }
                         }
                     },
@@ -368,7 +423,7 @@ namespace TechEngine {
                 break;
             }
             case FieldKind::Vec3:
-                drawVec3Field(snapshot, component, field);
+                drawVec3Field(snapshot, owner, field);
                 break;
             case FieldKind::String: {
                 const std::string* text = std::get_if<std::string>(&field.value);
@@ -379,15 +434,15 @@ namespace TechEngine {
                 std::string edited;
                 const bool finished = textField.draw("##value", *text, edited, field.mixed);
                 if (finished && (field.mixed || edited != *text)) {
-                    m_commands->setField(snapshot.selection, component, field.index, FieldValue{edited});
+                    sendField(snapshot, owner, field, FieldValue{edited});
                 }
                 break;
             }
             case FieldKind::Asset:
-                drawAssetPicker(snapshot, component, field);
+                drawAssetPicker(snapshot, owner, field);
                 break;
             case FieldKind::Entity:
-                drawEntityPicker(snapshot, component, field);
+                drawEntityPicker(snapshot, owner, field);
                 break;
             case FieldKind::StringId:
             case FieldKind::Bulk:
@@ -398,7 +453,7 @@ namespace TechEngine {
         ImGui::PopID();
     }
 
-    void InspectorPanel::drawVec3Field(const EditorSnapshot& snapshot, const ComponentTypeId component, const FieldRow& field) {
+    void InspectorPanel::drawVec3Field(const EditorSnapshot& snapshot, const FieldOwner& owner, const FieldRow& field) {
         const Vec3* shown = std::get_if<Vec3>(&field.value);
         Vec3 value = shown != nullptr ? *shown : Vec3(0.0f);
         bool changed = false;
@@ -411,7 +466,7 @@ namespace TechEngine {
         }
         // The row has one mixed flag, not one per axis, so an edit sends all three axes to every selected entity.
         if (changed) {
-            m_commands->setField(snapshot.selection, component, field.index, FieldValue{value});
+            sendField(snapshot, owner, field, FieldValue{value});
         }
     }
 
@@ -441,7 +496,7 @@ namespace TechEngine {
         return changed;
     }
 
-    void InspectorPanel::drawAssetPicker(const EditorSnapshot& snapshot, const ComponentTypeId component, const FieldRow& field) {
+    void InspectorPanel::drawAssetPicker(const EditorSnapshot& snapshot, const FieldOwner& owner, const FieldRow& field) {
         const ResourceId* shown = std::get_if<ResourceId>(&field.value);
         const ResourceId current = shown != nullptr ? *shown : ResourceId{};
 
@@ -449,18 +504,25 @@ namespace TechEngine {
 
         // Open, the combo's popup is the last item, so only a closed one is a drop target.
         if (!ImGui::BeginCombo("##asset", preview.c_str())) {
-            acceptAssetDrop(snapshot, component, field);
+            acceptAssetDrop(snapshot, owner, field);
             return;
+        }
+        // A component's asset field has no None entry, because SetAssetFieldCommand refuses a null id.
+        if (owner.asset.valid()) {
+            const bool noneSelected = !field.mixed && !current.valid();
+            if (ImGui::Selectable("None", noneSelected) && !noneSelected) {
+                sendField(snapshot, owner, field, FieldValue{ResourceId{}});
+            }
         }
         ResourceId picked;
         const bool changed = drawAssetChoices(snapshot, field.assetType, field.mixed ? ResourceId{} : current, picked);
         if (changed) {
-            m_commands->setAssetField(snapshot.selection, component, field.index, picked);
+            sendField(snapshot, owner, field, FieldValue{picked});
         }
         ImGui::EndCombo();
     }
 
-    void InspectorPanel::acceptAssetDrop(const EditorSnapshot& snapshot, const ComponentTypeId component, const FieldRow& field) {
+    void InspectorPanel::acceptAssetDrop(const EditorSnapshot& snapshot, const FieldOwner& owner, const FieldRow& field) {
         if (!ImGui::BeginDragDropTarget()) {
             return;
         }
@@ -474,13 +536,13 @@ namespace TechEngine {
             // As in the picker: choosing the asset every selected entity already has sends nothing.
             const bool unchanged = !field.mixed && shown != nullptr && *shown == dropped;
             if (accepted != nullptr && !unchanged) {
-                m_commands->setAssetField(snapshot.selection, component, field.index, dropped);
+                sendField(snapshot, owner, field, FieldValue{dropped});
             }
         }
         ImGui::EndDragDropTarget();
     }
 
-    void InspectorPanel::drawEntityPicker(const EditorSnapshot& snapshot, const ComponentTypeId component, const FieldRow& field) {
+    void InspectorPanel::drawEntityPicker(const EditorSnapshot& snapshot, const FieldOwner& owner, const FieldRow& field) {
         const Entity* shown = std::get_if<Entity>(&field.value);
         const Entity current = shown != nullptr ? *shown : Entity{};
 
@@ -495,12 +557,12 @@ namespace TechEngine {
 
         // Open, the combo's popup is the last item, so only a closed one is a drop target.
         if (!ImGui::BeginCombo("##entity", preview.c_str(), ImGuiComboFlags_HeightLarge)) {
-            acceptEntityDrop(snapshot, component, field);
+            acceptEntityDrop(snapshot, owner, field);
             return;
         }
         const bool noneSelected = !field.mixed && !current.valid();
         if (ImGui::Selectable("None", noneSelected) && !noneSelected) {
-            m_commands->setField(snapshot.selection, component, field.index, FieldValue{Entity{}});
+            sendField(snapshot, owner, field, FieldValue{Entity{}});
         }
         ImGuiListClipper clipper;
         clipper.Begin(static_cast<int>(snapshot.hierarchy.size()));
@@ -511,7 +573,7 @@ namespace TechEngine {
                 const std::string label = std::string(static_cast<std::size_t>(row.depth) * 2, ' ') + (row.name.empty() ? std::format("Entity {0}", row.entity) : row.name);
                 ImGui::PushID(i);
                 if (ImGui::Selectable(label.c_str(), selected) && !selected) {
-                    m_commands->setField(snapshot.selection, component, field.index, FieldValue{row.entity});
+                    sendField(snapshot, owner, field, FieldValue{row.entity});
                 }
                 if (selected) {
                     ImGui::SetItemDefaultFocus();
@@ -522,7 +584,7 @@ namespace TechEngine {
         ImGui::EndCombo();
     }
 
-    void InspectorPanel::acceptEntityDrop(const EditorSnapshot& snapshot, const ComponentTypeId component, const FieldRow& field) {
+    void InspectorPanel::acceptEntityDrop(const EditorSnapshot& snapshot, const FieldOwner& owner, const FieldRow& field) {
         if (!ImGui::BeginDragDropTarget()) {
             return;
         }
@@ -534,7 +596,7 @@ namespace TechEngine {
             // As in the picker: choosing the entity every selected entity already has sends nothing.
             const bool unchanged = !field.mixed && shown != nullptr && *shown == dragged[0];
             if (accepted != nullptr && !unchanged) {
-                m_commands->setField(snapshot.selection, component, field.index, FieldValue{dragged[0]});
+                sendField(snapshot, owner, field, FieldValue{dragged[0]});
             }
         }
         ImGui::EndDragDropTarget();
@@ -683,25 +745,57 @@ namespace TechEngine {
         return true;
     }
 
+    void InspectorPanel::sendField(const EditorSnapshot& snapshot, const FieldOwner& owner, const FieldRow& field, FieldValue value) {
+        if (owner.asset.valid()) {
+            m_commands->editAssetField(owner.asset, field.index, std::move(value), getDragGesture());
+            return;
+        }
+        // No gesture: a mesh change records the slots it dropped beside the mesh, and a gesture keeps only one record of an
+        // entity.
+        const ResourceId* asset = std::get_if<ResourceId>(&value);
+        if (asset != nullptr) {
+            m_commands->setAssetField(snapshot.selection, owner.component, field.index, *asset);
+            return;
+        }
+        m_commands->setField(snapshot.selection, owner.component, field.index, std::move(value), getDragGesture());
+    }
+
+    std::uint64_t InspectorPanel::getDragGesture() {
+        const ImGuiID active = ImGui::GetActiveID();
+        // A press on one widget also ends the text edit of another, and that edit must not join the press's gesture.
+        const bool isTextEditEnding = ImGui::GetCurrentContext()->DeactivatedItemData.ID != 0;
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) || active == 0 || isTextEditEnding) {
+            return 0;
+        }
+
+        if (m_dragWidget != active) {
+            (*m_gestureCounter)++;
+            m_dragWidget = active;
+            m_dragGesture = *m_gestureCounter;
+        }
+        return m_dragGesture;
+    }
+
     void InspectorPanel::sendAxes(const EditorSnapshot& snapshot, const TransformPart part, const Vec3& values, const std::array<bool, 3>& changedAxes) {
+        const std::uint64_t gesture = getDragGesture();
         for (std::uint32_t axis = 0; axis < changedAxes.size(); axis++) {
             if (!changedAxes[axis]) {
                 continue;
             }
             const float value = values[static_cast<int>(axis)];
             if (*m_transformSpace == TransformSpace::World) {
-                m_commands->setWorldAxis(snapshot.selection, snapshot.active, m_eulerRotation, part, axis, value);
+                m_commands->setWorldAxis(snapshot.selection, snapshot.active, m_eulerRotation, part, axis, value, gesture);
                 continue;
             }
             switch (part) {
                 case TransformPart::Position:
-                    m_commands->setField(snapshot.selection, componentTypeId<Transform>(), TRANSFORM_POSITION_FIELD + axis, FieldValue{value});
+                    m_commands->setField(snapshot.selection, componentTypeId<Transform>(), TRANSFORM_POSITION_FIELD + axis, FieldValue{value}, gesture);
                     break;
                 case TransformPart::Rotation:
-                    m_commands->setRotationAxis(snapshot.selection, snapshot.active, m_eulerRotation, axis, value);
+                    m_commands->setRotationAxis(snapshot.selection, snapshot.active, m_eulerRotation, axis, value, gesture);
                     break;
                 case TransformPart::Scale:
-                    m_commands->setField(snapshot.selection, componentTypeId<Transform>(), TRANSFORM_SCALE_FIELD + axis, FieldValue{value});
+                    m_commands->setField(snapshot.selection, componentTypeId<Transform>(), TRANSFORM_SCALE_FIELD + axis, FieldValue{value}, gesture);
                     break;
             }
         }

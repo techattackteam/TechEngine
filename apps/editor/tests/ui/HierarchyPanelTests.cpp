@@ -1,3 +1,4 @@
+#include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/testing/LogCapture.hpp>
 
@@ -12,6 +13,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -98,4 +100,32 @@ TEST_CASE("after a refused selection the hierarchy adopts the next snapshot's se
 
     CHECK(hierarchy.panel.getSelection() == std::vector<Entity>{FIRST, SECOND});
     CHECK(countRefusals(logs) == refusedBefore + 1);
+}
+
+TEST_CASE("an asset selection takes the next sequence after the entity selections, and clears the rows", "[editor][ui][hierarchy][assets]") {
+    PanelAppProbe app;
+    app.acceptCommands();
+    HierarchyPanel panel{app.commands};
+    panel.selectOnly(FIRST);
+    const std::uint64_t entitySequence = panel.getSentSequence();
+
+    panel.selectAssets({TechEngine::ResourceId{0xA5}});
+
+    CHECK(panel.getSentSequence() == entitySequence + 1);
+    CHECK(panel.getSelection().empty());
+    const EditorSnapshot snapshot = app.applyCommands();
+    CHECK(snapshot.selectedAssets == std::vector<TechEngine::ResourceId>{TechEngine::ResourceId{0xA5}});
+    CHECK(snapshot.selection.empty());
+    CHECK(snapshot.selectionSequence == panel.getSentSequence());
+}
+
+TEST_CASE("a refused asset selection does not take a sequence", "[editor][ui][hierarchy][assets]") {
+    const TechEngineTests::LogCaptureGuard logs;
+    PanelAppProbe app;
+    HierarchyPanel panel{app.commands};
+
+    panel.selectAssets({TechEngine::ResourceId{0xA5}});
+
+    CHECK(countRefusals(logs) == 1);
+    CHECK(panel.getSentSequence() == 0);
 }

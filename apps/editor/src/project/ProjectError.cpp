@@ -68,6 +68,10 @@ namespace TechEngine {
                         return "the create was cancelled";
                     case ProjectError::DeletesStartupScene:
                         return "delete would remove the startup scene that project.toml names";
+                    case ProjectError::EditsEngineAsset:
+                        return "edit would change an engine asset, which a project cannot change";
+                    case ProjectError::FieldRefused:
+                        return "the asset has no such field, or the field cannot hold the value";
                 }
                 return "unknown project error";
             }

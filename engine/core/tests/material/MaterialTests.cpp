@@ -13,6 +13,8 @@
 #include <TechEngine/testing/LogCapture.hpp>
 #include <TechEngine/testing/MemoryAssetSource.hpp>
 
+#include <serialization/FieldRecorder.hpp>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -42,6 +44,8 @@ using TechEngine::UpAxis;
 using TechEngine::Vec3;
 using TechEngine::Vec4;
 using TechEngine::Writer;
+using TechEngineTests::FieldRecorder;
+using TechEngineTests::RecordedField;
 
 static constexpr ResourceId MATERIAL_ASSET_ID{0x6D61746500000001};
 static constexpr ResourceId BASE_COLOR_ID{0x7465787400000011};
@@ -528,4 +532,77 @@ TEST_CASE("a cache fails the entry of a material whose bytes are malformed", "[c
     CHECK(harness.cache.resolve(handle) == nullptr);
 
     harness.cache.release(handle);
+}
+
+TEST_CASE("a material's visit lists its fields in the order the editor numbers them, and changes none", "[core][material][visit]") {
+    Material material = makeTexturedMaterial();
+    FieldRecorder recorder;
+
+    visit(recorder, material);
+
+    const std::vector<RecordedField> expected{
+        {"shadingModel", "uint8"},
+        {"alphaMode", "uint8"},
+        {"alphaCutoff", "float"},
+        {"doubleSided", "bool"},
+        {"baseColor", "vec3"},
+        {"opacity", "float"},
+        {"baseColorTexture", "asset"},
+        {"occlusionStrength", "float"},
+        {"roughnessFactor", "float"},
+        {"metallicFactor", "float"},
+        {"occlusionRoughnessMetallicTexture", "asset"},
+        {"normalScale", "float"},
+        {"normalTexture", "asset"},
+        {"emissiveFactor", "vec3"},
+        {"emissiveTexture", "asset"},
+        {"specular", "float"},
+    };
+    CHECK(recorder.fields == expected);
+    CHECK(recorder.assets == std::vector<ResourceId>{BASE_COLOR_ID, ORM_ID, NORMAL_ID, EMISSIVE_ID});
+    CHECK(recorder.vec3s == std::vector<Vec3>{Vec3(0.5f, 0.25f, 0.125f), Vec3(4.0f, 2.0f, 1.0f)});
+    CHECK(material == makeTexturedMaterial());
+}
+
+TEST_CASE("a material's opacity is the alpha of its base color factor, and writing it keeps the color", "[core][material][visit]") {
+    Material material = makeTexturedMaterial();
+    FieldRecorder recorder;
+    recorder.writeName = "opacity";
+    recorder.writeValue = 0.25;
+
+    visit(recorder, material);
+
+    CHECK(material.baseColorFactor == Vec4(0.5f, 0.25f, 0.125f, 0.25f));
+}
+
+TEST_CASE("a material's shading model and alpha mode are written through their visit, and an unknown value gives the default", "[core][material][visit]") {
+    Material material;
+    material.shadingModel = MaterialShadingModel::Unlit;
+    material.alphaMode = MaterialAlphaMode::Cutout;
+    FieldRecorder recorder;
+
+    SECTION("a known alpha mode") {
+        recorder.writeName = "alphaMode";
+        recorder.writeValue = 2.0;
+        visit(recorder, material);
+
+        CHECK(material.alphaMode == MaterialAlphaMode::Blended);
+        CHECK(material.shadingModel == MaterialShadingModel::Unlit);
+    }
+
+    SECTION("an unknown alpha mode") {
+        recorder.writeName = "alphaMode";
+        recorder.writeValue = 3.0;
+        visit(recorder, material);
+
+        CHECK(material.alphaMode == MaterialAlphaMode::Opaque);
+    }
+
+    SECTION("an unknown shading model") {
+        recorder.writeName = "shadingModel";
+        recorder.writeValue = 2.0;
+        visit(recorder, material);
+
+        CHECK(material.shadingModel == MaterialShadingModel::Lit);
+    }
 }

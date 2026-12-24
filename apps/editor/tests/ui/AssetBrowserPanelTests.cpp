@@ -1,4 +1,7 @@
+#include <TechEngine/core/material/Material.hpp>
+#include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/resources/Side.hpp>
+#include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/testing/LogCapture.hpp>
 
 #include <assets/index/AssetIndex.hpp>
@@ -6,6 +9,7 @@
 #include <ui/ImGuiTestContext.hpp>
 #include <ui/PanelAppProbe.hpp>
 #include <ui/panels/AssetBrowserPanel.hpp>
+#include <ui/panels/HierarchyPanel.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <imgui.h>
@@ -56,7 +60,8 @@ static EditorSnapshot listedFolders(const std::uint64_t revision, const std::ini
 struct HeadlessBrowser {
     ImGuiTestContext context;
     PanelAppProbe app;
-    AssetBrowserPanel panel{app.commands, [](TechEngine::ResourceId, std::string) {
+    TechEngine::HierarchyPanel hierarchy{app.commands};
+    AssetBrowserPanel panel{app.commands, hierarchy, [](TechEngine::ResourceId, std::string) {
                             }};
 
     explicit HeadlessBrowser(const std::string_view layout = {}) {
@@ -172,7 +177,7 @@ TEST_CASE("the open folder is saved in the layout and read back from it", "[edit
 }
 
 TEST_CASE("a refused delete preview shows the refusal in the dialog instead of waiting for an answer", "[editor][ui][browser]") {
-    const TechEngineTests::LogCaptureGuard logs;
+    TechEngineTests::LogCaptureGuard logs;
     HeadlessBrowser browser;
     EditorSnapshot snapshot = listedFolders(1, {});
     ListedEntry& file = snapshot.listing.emplace_back();
@@ -195,6 +200,8 @@ TEST_CASE("a refused delete preview shows the refusal in the dialog instead of w
     const ImGuiWindow* menu = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
     REQUIRE(menu != nullptr);
     const ImVec2 deleteItem = menu->DC.CursorStartPos;
+    // The right click can also select the tile, which the closed queue refuses too.
+    logs.clear();
     TechEngineTests::clickAt(ImVec2(deleteItem.x + 10.0f, deleteItem.y + ImGui::GetFontSize() * 0.5f), ImGuiMouseButton_Left, frame);
     frame();
     const std::string text = browser.frameText(snapshot);
@@ -206,4 +213,122 @@ TEST_CASE("a refused delete preview shows the refusal in the dialog instead of w
     CHECK(text.find("Delete this file or folder?") != std::string::npos);
     CHECK(text.find("Cannot find the files that use it: command queue is closed") != std::string::npos);
     CHECK(text.find("Finding the files that use it...") == std::string::npos);
+}
+
+static constexpr TechEngine::ResourceId LISTED_MATERIAL_ID{0xB0135E0000000001};
+
+static EditorSnapshot listedMaterial() {
+    EditorSnapshot snapshot = listedFolders(1, {});
+    ListedEntry& material = snapshot.listing.emplace_back();
+    material.path = std::string(CLIENT_FOLDER) + "/Paint.tematerial";
+    material.side = Side::Client;
+    material.kind = ListedKind::Asset;
+    material.id = LISTED_MATERIAL_ID;
+    material.typeTag = TechEngine::MATERIAL_TYPE_TAG;
+    return snapshot;
+}
+
+// A browser that lists one tile, beside an app that applies what the browser sends.
+struct ClickableBrowser {
+    HeadlessBrowser browser;
+    EditorSnapshot snapshot = listedMaterial();
+    ImVec2 tile;
+    ImVec2 emptySpace;
+
+    ClickableBrowser() {
+        browser.app.acceptCommands();
+        browser.frame(snapshot);
+        browser.frame(snapshot);
+        const ImGuiWindow* files = findChildWindow("##files");
+        REQUIRE(files != nullptr);
+        tile = ImVec2(files->DC.CursorStartPos.x + 20.0f, files->DC.CursorStartPos.y + 20.0f);
+        emptySpace = ImVec2(tile.x, files->Pos.y + files->Size.y - 20.0f);
+    }
+
+    void click(const ImVec2 position) {
+        TechEngineTests::clickAt(position, ImGuiMouseButton_Left, [this] {
+            browser.frame(snapshot);
+        });
+        browser.frame(snapshot);
+        publish();
+    }
+
+    // Carries the session's selection into the snapshot the browser draws next.
+    void publish() {
+        const EditorSnapshot applied = browser.app.applyCommands();
+        snapshot.selection = applied.selection;
+        snapshot.active = applied.active;
+        snapshot.selectedAssets = applied.selectedAssets;
+        snapshot.selectionSequence = applied.selectionSequence;
+    }
+};
+
+TEST_CASE("a click on an asset's tile selects the asset once the mouse is released, and a click on empty space clears it", "[editor][ui][browser][assets]") {
+    ClickableBrowser clickable;
+
+    ImGui::GetIO().AddMousePosEvent(clickable.tile.x, clickable.tile.y);
+    clickable.browser.frame(clickable.snapshot);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    clickable.browser.frame(clickable.snapshot);
+    clickable.browser.frame(clickable.snapshot);
+    clickable.publish();
+    CHECK(clickable.snapshot.selectedAssets.empty());
+
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    clickable.browser.frame(clickable.snapshot);
+    clickable.browser.frame(clickable.snapshot);
+    clickable.publish();
+    CHECK(clickable.snapshot.selectedAssets == std::vector<TechEngine::ResourceId>{LISTED_MATERIAL_ID});
+
+    clickable.browser.frame(clickable.snapshot);
+    CHECK(clickable.browser.panel.getSelection().size() == 1);
+
+    clickable.click(clickable.emptySpace);
+    CHECK(clickable.snapshot.selectedAssets.empty());
+    CHECK(clickable.browser.panel.getSelection().empty());
+}
+
+TEST_CASE("a tile that is dragged does not change the selection", "[editor][ui][browser][assets]") {
+    ClickableBrowser clickable;
+    const std::uint64_t sequence = clickable.snapshot.selectionSequence;
+
+    ImGui::GetIO().AddMousePosEvent(clickable.tile.x, clickable.tile.y);
+    clickable.browser.frame(clickable.snapshot);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    clickable.browser.frame(clickable.snapshot);
+    for (int i = 1; i <= 4; i++) {
+        ImGui::GetIO().AddMousePosEvent(clickable.tile.x + static_cast<float>(i) * 10.0f, clickable.tile.y);
+        clickable.browser.frame(clickable.snapshot);
+    }
+    REQUIRE(ImGui::GetDragDropPayload() != nullptr);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    clickable.browser.frame(clickable.snapshot);
+    clickable.browser.frame(clickable.snapshot);
+    clickable.publish();
+
+    CHECK(clickable.snapshot.selectedAssets.empty());
+    CHECK(clickable.snapshot.selectionSequence == sequence);
+}
+
+TEST_CASE("the browser sends no selection until it is clicked", "[editor][ui][browser][assets]") {
+    ClickableBrowser clickable;
+
+    clickable.click(ImVec2(900.0f, 700.0f));
+
+    CHECK(clickable.snapshot.selectedAssets.empty());
+    CHECK(clickable.snapshot.selectionSequence == 0);
+}
+
+TEST_CASE("the browser drops its highlight when an entity is selected after the asset", "[editor][ui][browser][assets]") {
+    ClickableBrowser clickable;
+    clickable.click(clickable.tile);
+    REQUIRE(clickable.browser.panel.getSelection().size() == 1);
+
+    clickable.browser.hierarchy.selectOnly(TechEngine::Entity{0, 0});
+    clickable.browser.frame(clickable.snapshot);
+    CHECK(clickable.browser.panel.getSelection().size() == 1);
+    clickable.publish();
+    clickable.browser.frame(clickable.snapshot);
+
+    CHECK(clickable.browser.panel.getSelection().empty());
 }

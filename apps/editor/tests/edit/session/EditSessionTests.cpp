@@ -1042,11 +1042,106 @@ TEST_CASE("a transaction used out of order stops on a check", "[editor][edit][tr
         edit.session.beginTransaction();
         CHECK_THROWS_AS(edit.session.beginTransaction(), AssertFired);
     }
+}
 
-    SECTION("an asset edit in a gesture") {
-        edit.session.beginTransaction(1);
-        CHECK_THROWS_AS(edit.session.record(TechEngine::AssetFieldEditRecord{FIRST_ASSET_ID, 0, FieldValue{true}}), AssertFired);
+TEST_CASE("the frames of an asset gesture keep each asset's first record, and a rolled back frame lets the next one record", "[editor][edit][transaction]") {
+    EditSession session;
+    const auto commitEdit = [&session](const ResourceId asset, const float oldValue) {
+        session.beginTransaction(6);
+        session.record(TechEngine::AssetFieldEditRecord{asset, 2, FieldValue{oldValue}});
+        session.commitTransaction();
+    };
+
+    commitEdit(FIRST_ASSET_ID, 0.5f);
+    commitEdit(FIRST_ASSET_ID, 0.25f);
+    session.beginTransaction(6);
+    session.record(TechEngine::AssetFieldEditRecord{SECOND_ASSET_ID, 2, FieldValue{0.0f}});
+    session.rollbackTransaction();
+    commitEdit(SECOND_ASSET_ID, 1.0f);
+
+    REQUIRE(session.getRecords().size() == 2);
+    const TechEngine::AssetFieldEditRecord& first = std::get<TechEngine::AssetFieldEditRecord>(session.getRecords()[0]);
+    CHECK(first.asset == FIRST_ASSET_ID);
+    CHECK(first.oldValue == FieldValue{0.5f});
+    const TechEngine::AssetFieldEditRecord& second = std::get<TechEngine::AssetFieldEditRecord>(session.getRecords()[1]);
+    CHECK(second.asset == SECOND_ASSET_ID);
+    CHECK(second.oldValue == FieldValue{1.0f});
+    REQUIRE(session.getTransactions().size() == 1);
+    checkTransaction(session.getTransactions()[0], 0, 2, 6);
+}
+
+TEST_CASE("one selection holds entities or assets, whichever was selected last", "[editor][edit][assets]") {
+    EditTestScene edit;
+    const Entity entity = edit.createNamed("A");
+
+    edit.session.setSelection({entity}, entity, 1);
+    edit.session.setAssetSelection({FIRST_ASSET_ID, SECOND_ASSET_ID}, 2);
+    const EditorSnapshot assets = edit.snapshot();
+    CHECK(assets.selectedAssets == std::vector<ResourceId>{FIRST_ASSET_ID, SECOND_ASSET_ID});
+    CHECK(assets.selection.empty());
+    CHECK_FALSE(assets.active.valid());
+    CHECK(assets.components.empty());
+    CHECK(assets.selectionSequence == 2);
+
+    SECTION("an entity selection clears the assets") {
+        edit.session.setSelection({entity}, entity, 3);
+
+        CHECK(edit.snapshot().selectedAssets.empty());
+        CHECK(edit.snapshot().active == entity);
     }
+
+    SECTION("an entity selection older than the assets changes nothing") {
+        edit.session.setSelection({entity}, entity, 1);
+
+        CHECK(edit.snapshot().selectedAssets.size() == 2);
+        CHECK(edit.snapshot().selection.empty());
+    }
+
+    SECTION("an asset selection older than the last entity one changes nothing") {
+        edit.session.setSelection({entity}, entity, 5);
+        edit.session.setAssetSelection({FIRST_ASSET_ID}, 4);
+
+        CHECK(edit.snapshot().selectedAssets.empty());
+        CHECK(edit.snapshot().active == entity);
+        CHECK(edit.snapshot().selectionSequence == 5);
+    }
+
+    SECTION("an empty asset selection leaves nothing selected") {
+        edit.session.setAssetSelection({}, 3);
+
+        CHECK(edit.snapshot().selectedAssets.empty());
+        CHECK(edit.snapshot().selection.empty());
+        CHECK(edit.snapshot().selectionSequence == 3);
+    }
+}
+
+TEST_CASE("a removed asset is neither unsaved nor selected, and the others stay both", "[editor][edit][assets]") {
+    EditSession session;
+    session.setAssetSelection({FIRST_ASSET_ID, SECOND_ASSET_ID}, 1);
+    session.markAssetUnsaved(FIRST_ASSET_ID);
+    session.markAssetUnsaved(SECOND_ASSET_ID);
+
+    session.removeAsset(FIRST_ASSET_ID);
+    session.removeAsset(FIRST_ASSET_ID);
+
+    CHECK(session.getUnsavedAssets() == std::unordered_set<ResourceId>{SECOND_ASSET_ID});
+    REQUIRE(session.getSelectedAssets().size() == 1);
+    CHECK(session.getSelectedAssets()[0] == SECOND_ASSET_ID);
+}
+
+TEST_CASE("an unsaved asset counts as an unsaved change, but not as an edit of the scene", "[editor][edit][save]") {
+    EditTestScene edit;
+    CHECK_FALSE(edit.snapshot().hasUnsavedChanges());
+
+    edit.session.markAssetUnsaved(FIRST_ASSET_ID);
+    CHECK(edit.snapshot().hasUnsavedChanges());
+    CHECK_FALSE(edit.snapshot().hasUnsavedEdits());
+
+    edit.session.recordAssetSave(FIRST_ASSET_ID);
+    CHECK_FALSE(edit.snapshot().hasUnsavedChanges());
+
+    edit.session.recordSceneChange();
+    CHECK(edit.snapshot().hasUnsavedChanges());
 }
 
 TEST_CASE("an asset stays unsaved until its own save, whatever the scene does", "[editor][edit][save]") {
