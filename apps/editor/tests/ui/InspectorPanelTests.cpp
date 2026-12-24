@@ -43,6 +43,8 @@ struct HeadlessInspector {
 
     HeadlessInspector() {
         app.acceptCommands();
+        // Two drags from one spot would be a double-click, which turns a drag field into a text field.
+        ImGui::GetIO().MouseDoubleClickTime = 0.0f;
     }
 
     void frame() {
