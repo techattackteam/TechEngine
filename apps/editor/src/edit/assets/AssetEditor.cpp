@@ -18,12 +18,22 @@
 #include <cstddef>
 #include <span>
 #include <system_error>
+#include <type_traits>
 #include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
 
 namespace TechEngine {
+    template<typename Payload>
+    auto& AssetEditor::getFields(Payload& payload) {
+        if constexpr (std::is_same_v<std::remove_const_t<Payload>, Texture>) {
+            return payload.sampler;
+        } else {
+            return payload;
+        }
+    }
+
     AssetEditor::AssetEditor(const EditSession& session, ResourceCache& resources, const AssetIndex& index, FileAccess& files) : m_session(&session), m_resources(&resources), m_index(&index), m_files(&files) {
     }
 
@@ -83,9 +93,9 @@ namespace TechEngine {
                 if (payload == nullptr) {
                     return;
                 }
-                auto copy = *payload;
+                auto fields = getFields(*payload);
                 FieldCollector collector(scene, out.fields);
-                visit(collector, copy);
+                visit(collector, fields);
             },
             held->second);
     }
@@ -116,15 +126,17 @@ namespace TechEngine {
                     return ReadError::UnknownResource;
                 }
 
-                auto copy = *payload;
+                auto fields = getFields(*payload);
                 FieldSetter setter(field, value, ResourceSlotId{});
-                visit(setter, copy);
+                visit(setter, fields);
                 if (!setter.wasApplied()) {
                     return ProjectError::FieldRefused;
                 }
                 if (!setter.changedField()) {
                     return {};
                 }
+                auto copy = *payload;
+                getFields(copy) = fields;
 
                 ResourceHandle<Texture> textureHandle;
                 bool holdsTexture = false;
@@ -161,8 +173,11 @@ namespace TechEngine {
                 }
 
                 std::vector<ResourceId> dependencies;
-                copy.collectDependencies(dependencies);
-                const std::error_code replaceError = m_resources->replace(id, std::move(copy), dependencies);
+                constexpr bool isTexture = std::is_same_v<decltype(copy), Texture>;
+                if constexpr (!isTexture) {
+                    copy.collectDependencies(dependencies);
+                }
+                const std::error_code replaceError = m_resources->replace(id, std::move(copy), dependencies, isTexture);
                 if (holdsTexture) {
                     m_resources->release(textureHandle);
                 }
@@ -211,6 +226,10 @@ namespace TechEngine {
         std::error_code requestError;
         if (record.typeTag == MATERIAL_TYPE_TAG) {
             ResourceHandle<Material> handle;
+            requestError = m_resources->request(id, handle);
+            held = handle;
+        } else if (record.typeTag == TEXTURE_TYPE_TAG) {
+            ResourceHandle<Texture> handle;
             requestError = m_resources->request(id, handle);
             held = handle;
         } else if (record.typeTag == RENDERER_SETTINGS_TYPE_TAG) {

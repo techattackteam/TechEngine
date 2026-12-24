@@ -25,6 +25,7 @@ namespace TechEngine {
         std::uint64_t m_completedFrame = 0;
         unsigned int m_nextNativeTexture = 1;
         std::uint64_t m_nextBindlessHandle = 1;
+        std::size_t m_pixelUploadCount = 0;
         std::chrono::steady_clock::time_point m_lastPresent;
         Window* m_window = nullptr;
 
@@ -65,6 +66,8 @@ namespace TechEngine {
 
         void makeTextureResident(TextureHandle texture) override;
 
+        void setTextureSampler(TextureHandle texture, const GpuSampler& sampler) override;
+
         std::uint64_t getBindlessHandle(TextureHandle texture) const override;
 
         std::uint64_t getNativeTexture(TextureHandle texture) const override;
@@ -72,6 +75,9 @@ namespace TechEngine {
         void readTexture(TextureHandle handle, std::uint32_t level, std::uint32_t face, std::span<std::byte> out) const override;
 
         void destroyTexture(TextureHandle handle) override;
+
+        // The accepted updateTexture calls, one per level.
+        std::size_t getPixelUploadCount() const;
 #pragma endregion
 
 #pragma region Programs

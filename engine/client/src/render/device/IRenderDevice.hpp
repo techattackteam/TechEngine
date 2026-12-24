@@ -41,7 +41,10 @@ namespace TechEngine {
 
         virtual void makeTextureResident(TextureHandle texture) = 0;
 
-        // 0 until makeTextureResident.
+        // A resident texture stays resident, and getBindlessHandle then answers with the new sampler's handle. The pixels are not touched.
+        virtual void setTextureSampler(TextureHandle texture, const GpuSampler& sampler) = 0;
+
+        // The handle for the texture's current sampler, 0 until makeTextureResident.
         virtual std::uint64_t getBindlessHandle(TextureHandle texture) const = 0;
 
         // For a backend outside the device, such as ImGui's, that binds the texture itself.

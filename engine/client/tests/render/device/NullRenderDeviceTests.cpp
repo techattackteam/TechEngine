@@ -652,3 +652,58 @@ TEST_CASE("failNextBuffer fails one createBuffer with the given error, and a ref
     CHECK(buffer.valid());
     device.destroyBuffer(buffer);
 }
+
+TEST_CASE("The null device gives a texture one bindless handle per sampler, the same one when the sampler comes back, and uploads no pixels", "[client][render][texture][sampler]") {
+    TechEngine::NullRenderDevice device;
+    std::array<TechEngine::TextureHandle, 2> textures;
+    std::vector<std::uint64_t> handles;
+    for (TechEngine::TextureHandle& texture: textures) {
+        REQUIRE(device.createTexture({TARGET_SIZE, TARGET_SIZE, 1, TechEngine::GpuTextureFormat::Rgba8}, texture) == std::error_code{});
+        device.makeTextureResident(texture);
+        for (std::size_t wrapU = 0; wrapU < TechEngine::GPU_TEXTURE_WRAP_COUNT; wrapU++) {
+            for (std::size_t wrapV = 0; wrapV < TechEngine::GPU_TEXTURE_WRAP_COUNT; wrapV++) {
+                for (std::size_t filter = 0; filter < TechEngine::GPU_TEXTURE_FILTER_COUNT; filter++) {
+                    device.setTextureSampler(texture, TechEngine::GpuSampler{static_cast<TechEngine::GpuTextureWrap>(wrapU), static_cast<TechEngine::GpuTextureWrap>(wrapV), static_cast<TechEngine::GpuTextureFilter>(filter)});
+                    handles.push_back(device.getBindlessHandle(texture));
+                }
+            }
+        }
+    }
+    device.setTextureSampler(textures[0], TechEngine::GpuSampler{});
+    const std::uint64_t returned = device.getBindlessHandle(textures[0]);
+    const std::uint64_t first = handles.front();
+    const std::size_t uploads = device.getPixelUploadCount();
+    device.shutdown();
+
+    CHECK(handles.size() == 2 * TechEngine::GPU_SAMPLER_COUNT);
+    CHECK(std::ranges::count(handles, std::uint64_t{0}) == 0);
+    std::ranges::sort(handles);
+    CHECK(std::ranges::adjacent_find(handles) == handles.end());
+    CHECK(returned == first);
+    CHECK(uploads == 0);
+}
+
+TEST_CASE("A sampler set before makeTextureResident leaves the texture with no handle, and a multisampled texture refuses one", "[client][render][texture][sampler]") {
+    TechEngine::NullRenderDevice device;
+    TechEngine::TextureHandle texture;
+    TechEngine::TextureHandle multisampled;
+    REQUIRE(device.createTexture({TARGET_SIZE, TARGET_SIZE, 1, TechEngine::GpuTextureFormat::Rgba8}, texture) == std::error_code{});
+    REQUIRE(device.createTexture(sampledDescription(TechEngine::GpuTextureFormat::Rgba8, 4), multisampled) == std::error_code{});
+    const TechEngine::GpuSampler sampler{TechEngine::GpuTextureWrap::Clamp, TechEngine::GpuTextureWrap::Clamp, TechEngine::GpuTextureFilter::Nearest};
+
+    device.setTextureSampler(texture, sampler);
+    const std::uint64_t beforeResident = device.getBindlessHandle(texture);
+    device.makeTextureResident(texture);
+    const std::uint64_t afterResident = device.getBindlessHandle(texture);
+    std::size_t checks = 0;
+    {
+        const TechEngineTests::AssertHandlerGuard asserts;
+        device.setTextureSampler(multisampled, sampler);
+        checks = TechEngineTests::g_fired.size();
+    }
+    device.shutdown();
+
+    CHECK(beforeResident == 0);
+    CHECK(afterResident != 0);
+    CHECK(checks == 1);
+}

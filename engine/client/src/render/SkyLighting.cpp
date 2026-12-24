@@ -55,7 +55,7 @@ namespace TechEngine {
     }
 
     void SkyLighting::update(const GpuCopy* image) {
-        if (m_device == nullptr || image == nullptr || holds(*image) || image->texture == m_failedImage) {
+        if (m_device == nullptr || image == nullptr || holds(*image) || identify(*image) == m_failedImage) {
             return;
         }
         if (!m_cubePass.pipeline.valid() || !m_prefilterPass.pipeline.valid() || !m_shPass.pipeline.valid()) {
@@ -65,7 +65,11 @@ namespace TechEngine {
     }
 
     bool SkyLighting::holds(const GpuCopy& image) const {
-        return m_bakedImage.valid() && m_bakedImage == image.texture;
+        return m_bakedImage.texture.valid() && m_bakedImage == identify(image);
+    }
+
+    SkyImage SkyLighting::identify(const GpuCopy& image) const {
+        return SkyImage{image.texture, m_device->getBindlessHandle(image.texture)};
     }
 
     TextureHandle SkyLighting::getCube() const {
@@ -101,17 +105,17 @@ namespace TechEngine {
         cube.height = CUBE_SIZE;
         cube.format = GpuTextureFormat::Rgba16F;
         cube.type = GpuTextureType::Cube;
-        cube.wrapU = GpuTextureWrap::Clamp;
-        cube.wrapV = GpuTextureWrap::Clamp;
-        cube.filter = GpuTextureFilter::Linear;
+        cube.sampler.wrapU = GpuTextureWrap::Clamp;
+        cube.sampler.wrapV = GpuTextureWrap::Clamp;
+        cube.sampler.filter = GpuTextureFilter::Linear;
 
         TextureDescription irradiance;
         irradiance.width = SH_COEFFICIENT_COUNT;
         irradiance.height = 1;
         irradiance.format = GpuTextureFormat::Rgba16F;
-        irradiance.wrapU = GpuTextureWrap::Clamp;
-        irradiance.wrapV = GpuTextureWrap::Clamp;
-        irradiance.filter = GpuTextureFilter::Nearest;
+        irradiance.sampler.wrapU = GpuTextureWrap::Clamp;
+        irradiance.sampler.wrapV = GpuTextureWrap::Clamp;
+        irradiance.sampler.filter = GpuTextureFilter::Nearest;
 
         const auto create = [&](TextureDescription description, const int mipLevels, const std::string_view debugName, TextureHandle& out) {
             if (out.valid()) {
@@ -132,14 +136,14 @@ namespace TechEngine {
 
     void SkyLighting::bake(const GpuCopy& image) {
         if (!createTextures()) {
-            m_failedImage = image.texture;
+            m_failedImage = identify(image);
             return;
         }
         renderSource(image);
         m_device->generateMipmaps(m_source);
         prefilter();
         projectSh();
-        m_bakedImage = image.texture;
+        m_bakedImage = identify(image);
     }
 
     void SkyLighting::renderSource(const GpuCopy& image) {

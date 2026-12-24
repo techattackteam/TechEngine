@@ -4,6 +4,11 @@
 #include <limits>
 
 namespace TechEngine {
+    std::size_t getSamplerIndex(const GpuSampler& sampler) {
+        const std::size_t wrapIndex = static_cast<std::size_t>(sampler.wrapU) * GPU_TEXTURE_WRAP_COUNT + static_cast<std::size_t>(sampler.wrapV);
+        return wrapIndex * GPU_TEXTURE_FILTER_COUNT + static_cast<std::size_t>(sampler.filter);
+    }
+
     std::size_t getReadBytesPerPixel(const GpuTextureFormat format) {
         switch (format) {
             case GpuTextureFormat::Rgba8:

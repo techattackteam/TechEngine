@@ -15,6 +15,14 @@ namespace TechEngine {
     class GpuCopies;
     class IRenderDevice;
 
+    // A sampler edit keeps the texture and changes its bindless handle, and a bake depends on both.
+    struct SkyImage {
+        TextureHandle texture;
+        std::uint64_t bindlessHandle = 0;
+
+        bool operator==(const SkyImage&) const = default;
+    };
+
     class SkyLighting {
     public:
         static constexpr int CUBE_MIP_COUNT = 5;
@@ -31,10 +39,10 @@ namespace TechEngine {
         TextureHandle m_source;
         // The image texture that m_cube and m_irradiance were baked from. Null when they hold no bake, so the next update
         // bakes again.
-        TextureHandle m_bakedImage;
+        SkyImage m_bakedImage;
         // The image whose bake could not create its textures. It is not tried again until the image or the bake shaders
         // change, so the failure logs once instead of every frame.
-        TextureHandle m_failedImage;
+        SkyImage m_failedImage;
 
     public:
         SkyLighting() = default;
@@ -66,6 +74,8 @@ namespace TechEngine {
         void shutdown();
 
     private:
+        SkyImage identify(const GpuCopy& image) const;
+
         // Creates the cube, the irradiance texture and the source cube on first use. False when one could not be created.
         bool createTextures();
 

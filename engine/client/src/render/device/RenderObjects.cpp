@@ -149,9 +149,18 @@ namespace TechEngine {
         if (gpuTexture == nullptr) {
             return nullptr;
         }
-        const bool resident = gpuTexture->bindlessHandle != 0;
+        const bool resident = gpuTexture->bindlessHandles[getSamplerIndex(gpuTexture->sampler)] != 0;
         TE_CHECK(!resident, "RenderDevice::makeTextureResident called on a texture that is already resident");
         if (resident) {
+            return nullptr;
+        }
+        return gpuTexture;
+    }
+
+    GpuTexture* RenderObjects::findTextureToSetSampler(const TextureHandle texture) {
+        GpuTexture* gpuTexture = findTexture(texture, "setTextureSampler");
+        TE_CHECK(gpuTexture != nullptr, "RenderDevice::setTextureSampler called with an invalid texture handle");
+        if (gpuTexture->samples > 1) {
             return nullptr;
         }
         return gpuTexture;

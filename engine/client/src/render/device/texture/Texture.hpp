@@ -2,6 +2,7 @@
 
 #include <render/device/RenderExtent.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -15,15 +16,28 @@ namespace TechEngine {
 
     enum class GpuTextureType : std::uint8_t { Texture2D, Cube };
 
+    inline constexpr std::size_t GPU_TEXTURE_WRAP_COUNT = 3;
+    inline constexpr std::size_t GPU_TEXTURE_FILTER_COUNT = 2;
+    inline constexpr std::size_t GPU_SAMPLER_COUNT = GPU_TEXTURE_WRAP_COUNT * GPU_TEXTURE_WRAP_COUNT * GPU_TEXTURE_FILTER_COUNT;
+
+    struct GpuSampler {
+        GpuTextureWrap wrapU = GpuTextureWrap::Repeat;
+        GpuTextureWrap wrapV = GpuTextureWrap::Repeat;
+        GpuTextureFilter filter = GpuTextureFilter::Linear;
+
+        bool operator==(const GpuSampler&) const = default;
+    };
+
+    // Below GPU_SAMPLER_COUNT, and different for every sampler.
+    std::size_t getSamplerIndex(const GpuSampler& sampler);
+
     struct TextureDescription {
         int width = 0;
         int height = 0;
         int mipLevels = 1;
         GpuTextureFormat format = GpuTextureFormat::Rgba8;
         GpuTextureType type = GpuTextureType::Texture2D;
-        GpuTextureWrap wrapU = GpuTextureWrap::Repeat;
-        GpuTextureWrap wrapV = GpuTextureWrap::Repeat;
-        GpuTextureFilter filter = GpuTextureFilter::Linear;
+        GpuSampler sampler;
         int samples = 1;
         std::string_view debugName{};
     };
@@ -43,6 +57,9 @@ namespace TechEngine {
         GpuTextureType type = GpuTextureType::Texture2D;
         int mipLevels = 1;
         int samples = 1;
-        std::uint64_t bindlessHandle = 0;
+        GpuSampler sampler;
+        // By getSamplerIndex. A frame in flight may still read an older sampler's handle, so each one stays resident until
+        // the texture is destroyed.
+        std::array<std::uint64_t, GPU_SAMPLER_COUNT> bindlessHandles{};
     };
 }

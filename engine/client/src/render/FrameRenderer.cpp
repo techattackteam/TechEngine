@@ -594,9 +594,9 @@ namespace TechEngine {
             description.width = DFG_TABLE_SIZE;
             description.height = DFG_TABLE_SIZE;
             description.format = GpuTextureFormat::Rgba16F;
-            description.wrapU = GpuTextureWrap::Clamp;
-            description.wrapV = GpuTextureWrap::Clamp;
-            description.filter = GpuTextureFilter::Linear;
+            description.sampler.wrapU = GpuTextureWrap::Clamp;
+            description.sampler.wrapV = GpuTextureWrap::Clamp;
+            description.sampler.filter = GpuTextureFilter::Linear;
             description.debugName = "DFG table";
             const std::error_code createError = m_device->createTexture(description, m_dfgTable);
             if (createError) {

@@ -1833,3 +1833,74 @@ TEST_CASE("Every pipeline bind turns alpha-to-coverage on or off, so it never le
     CHECK(enabled[2] == GL_TRUE);
     CHECK(error == GL_NO_ERROR);
 }
+
+// GL names no way to list samplers. Drivers hand names out from 1, so the few a case makes are found in this range.
+static std::size_t countSamplers() {
+    std::size_t count = 0;
+    for (unsigned int name = 1; name <= 256; name++) {
+        if (glIsSampler(name) == GL_TRUE) {
+            count++;
+        }
+    }
+    return count;
+}
+
+TEST_CASE("The GL device creates one sampler object per sampler in use, keeps a texture's older handle resident, and deletes them all at shutdown", "[client][render][window][gpu][sampler]") {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+    TechEngine::Window window;
+    REQUIRE(window.open(320, 240, "Device sampler pool test") == std::error_code{});
+
+    std::array<std::error_code, 2> createErrors;
+    std::size_t atStart = 99;
+    std::size_t afterShared = 0;
+    std::size_t afterSwitch = 0;
+    std::size_t afterReturn = 0;
+    std::size_t afterShutdown = 99;
+    std::uint64_t first = 0;
+    std::uint64_t switched = 0;
+    std::uint64_t returned = 0;
+    bool firstStaysResident = false;
+    bool switchedIsResident = false;
+    unsigned int error = GL_NO_ERROR;
+    const bool loaded = runOnContext(window, [&] {
+        TechEngine::GlRenderDevice device;
+        std::array<TechEngine::TextureHandle, 2> textures;
+        atStart = countSamplers();
+        for (std::size_t i = 0; i < textures.size(); i++) {
+            createErrors[i] = device.createTexture({TARGET_SIZE, TARGET_SIZE, 1, TechEngine::GpuTextureFormat::Rgba8}, textures[i]);
+            if (!createErrors[i]) {
+                device.makeTextureResident(textures[i]);
+            }
+        }
+        if (!createErrors[0] && !createErrors[1]) {
+            afterShared = countSamplers();
+            first = device.getBindlessHandle(textures[0]);
+            device.setTextureSampler(textures[0], TechEngine::GpuSampler{TechEngine::GpuTextureWrap::Clamp, TechEngine::GpuTextureWrap::Mirror, TechEngine::GpuTextureFilter::Nearest});
+            switched = device.getBindlessHandle(textures[0]);
+            afterSwitch = countSamplers();
+            firstStaysResident = glIsTextureHandleResidentARB(first) == GL_TRUE;
+            switchedIsResident = switched != 0 && glIsTextureHandleResidentARB(switched) == GL_TRUE;
+            device.setTextureSampler(textures[0], TechEngine::GpuSampler{});
+            returned = device.getBindlessHandle(textures[0]);
+            afterReturn = countSamplers();
+        }
+        device.shutdown();
+        afterShutdown = countSamplers();
+        error = glGetError();
+    });
+
+    REQUIRE(loaded);
+    REQUIRE(createErrors[0] == std::error_code{});
+    REQUIRE(createErrors[1] == std::error_code{});
+    CHECK(atStart == 0);
+    CHECK(afterShared == 1);
+    CHECK(afterSwitch == 2);
+    CHECK(afterReturn == 2);
+    CHECK(switched != first);
+    CHECK(returned == first);
+    CHECK(firstStaysResident);
+    CHECK(switchedIsResident);
+    CHECK(afterShutdown == 0);
+    CHECK(error == GL_NO_ERROR);
+}

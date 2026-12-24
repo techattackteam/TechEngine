@@ -4,10 +4,13 @@
 #include <TechEngine/core/assets/ImportBlock.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/serialization/BlobHeader.hpp>
+#include <TechEngine/core/serialization/FieldLabels.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -33,10 +36,16 @@ namespace TechEngine {
         Mirror,
     };
 
+    // Indexed by the enum above, so reordering it moves its name.
+    inline constexpr std::array<std::string_view, 3> TEXTURE_WRAP_NAMES = {"Repeat", "Clamp", "Mirror"};
+
     enum class TextureFilter : std::uint8_t {
         Linear = 0,
         Nearest,
     };
+
+    // Indexed by the enum above, so reordering it moves its name.
+    inline constexpr std::array<std::string_view, 2> TEXTURE_FILTER_NAMES = {"Linear", "Nearest"};
 
     struct TextureSampler {
         TextureWrap wrapU = TextureWrap::Repeat;
@@ -44,6 +53,20 @@ namespace TechEngine {
         TextureFilter filter = TextureFilter::Linear;
 
         bool operator==(const TextureSampler&) const = default;
+
+        template<typename Archive>
+        friend void visit(Archive& archive, TextureSampler& value) {
+            // The archives have no enum field, so each enum travels as a byte. An unknown byte reads back as the default.
+            std::uint8_t wrapU = static_cast<std::uint8_t>(value.wrapU);
+            archive.field("wrapU", wrapU, {.options = TEXTURE_WRAP_NAMES});
+            value.wrapU = wrapU < TEXTURE_WRAP_NAMES.size() ? static_cast<TextureWrap>(wrapU) : TextureWrap::Repeat;
+            std::uint8_t wrapV = static_cast<std::uint8_t>(value.wrapV);
+            archive.field("wrapV", wrapV, {.options = TEXTURE_WRAP_NAMES});
+            value.wrapV = wrapV < TEXTURE_WRAP_NAMES.size() ? static_cast<TextureWrap>(wrapV) : TextureWrap::Repeat;
+            std::uint8_t filter = static_cast<std::uint8_t>(value.filter);
+            archive.field("filter", filter, {.options = TEXTURE_FILTER_NAMES});
+            value.filter = filter < TEXTURE_FILTER_NAMES.size() ? static_cast<TextureFilter>(filter) : TextureFilter::Linear;
+        }
     };
 
     struct Texture {

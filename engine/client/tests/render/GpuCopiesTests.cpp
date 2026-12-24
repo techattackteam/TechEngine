@@ -1436,3 +1436,53 @@ TEST_CASE("a mesh replacement that fails keeps the old geometry range and slots"
     CHECK(headless.copies.findCopy(MESH_SLOT)->geometry == range);
     CHECK(headless.copies.findCopy(MESH_SLOT)->meshSlots == std::vector<GpuMeshSlot>{GpuMeshSlot{0, 3, MATERIAL_SLOT}});
 }
+
+TEST_CASE("a sampler change keeps the texture, uploads no pixels and gives every material that names it the new handle", "[client][render][upload][replace][sampler]") {
+    HeadlessCopies headless;
+    const Texture first = makeTexture(TextureFormat::Bc7Srgb, 4, 4);
+    Texture edited = first;
+    edited.sampler.wrapU = TechEngine::TextureWrap::Mirror;
+    Material material = makeMaterial();
+    material.baseColorTexture.id = TEXTURE_ID;
+    headless.apply(uploadOf(TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, TEXTURE_ID, &first, 1), FIRST_FRAME);
+    headless.apply(uploadOf(MATERIAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, MATERIAL_ID, &material, 2, {TEXTURE_SLOT}), FIRST_FRAME);
+    headless.apply(uploadOf(SECOND_MATERIAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, SECOND_MATERIAL_ID, &material, 3, {TEXTURE_SLOT}), FIRST_FRAME);
+    const TechEngine::TextureHandle texture = headless.copies.findCopy(TEXTURE_SLOT)->texture;
+    const std::uint64_t firstHandle = headless.textureHandle(TEXTURE_SLOT);
+    const std::size_t uploads = headless.device.getPixelUploadCount();
+    const std::size_t liveObjects = headless.device.getLiveObjectCount();
+    REQUIRE(uploads > 0);
+
+    ResourceUploadRecord edit = uploadOf(TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, TEXTURE_ID, &edited, 4);
+    edit.isSamePixels = true;
+    headless.apply(edit, 3);
+
+    const std::uint64_t editedHandle = headless.textureHandle(TEXTURE_SLOT);
+    CHECK(headless.finished.back() == FinishedUpload{TEXTURE_SLOT, 4});
+    CHECK(headless.copies.findCopy(TEXTURE_SLOT)->texture == texture);
+    CHECK(headless.copies.findCopy(TEXTURE_SLOT)->textureHeight == 4);
+    CHECK(headless.device.getPixelUploadCount() == uploads);
+    CHECK(editedHandle != firstHandle);
+    CHECK(handleAt(headless.materialRecord(MATERIAL_SLOT), BASE_COLOR_INPUT) == editedHandle);
+    CHECK(handleAt(headless.materialRecord(SECOND_MATERIAL_SLOT), BASE_COLOR_INPUT) == editedHandle);
+
+    headless.copies.dropFinished(3);
+    CHECK(headless.device.getLiveObjectCount() == liveObjects);
+    CHECK(headless.textureHandle(TEXTURE_SLOT) == editedHandle);
+}
+
+TEST_CASE("a sampler change on a slot with no valid texture uploads the pixels", "[client][render][upload][replace][sampler]") {
+    HeadlessCopies headless;
+    Texture broken = makeTexture(TextureFormat::Bc7Srgb, 4, 4);
+    broken.width = 0;
+    const Texture edited = makeTexture(TextureFormat::Bc7Srgb, 4, 4);
+    headless.apply(uploadOf(TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, TEXTURE_ID, &broken, 1), FIRST_FRAME);
+    const std::size_t uploads = headless.device.getPixelUploadCount();
+
+    ResourceUploadRecord edit = uploadOf(TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, TEXTURE_ID, &edited, 2);
+    edit.isSamePixels = true;
+    headless.apply(edit, 2);
+
+    CHECK(headless.textureHandle(TEXTURE_SLOT) != 0);
+    CHECK(headless.device.getPixelUploadCount() == uploads + edited.mips.size());
+}
