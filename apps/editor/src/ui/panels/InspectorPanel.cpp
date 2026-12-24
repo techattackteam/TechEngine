@@ -9,6 +9,7 @@
 #include <TechEngine/core/components/light/SpotLight.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 
+#include <assets/index/AssetPaths.hpp>
 #include <edit/EditorCommands.hpp>
 #include <edit/assets/AssetDragPayload.hpp>
 #include <edit/fields/FieldRange.hpp>
@@ -147,10 +148,39 @@ namespace TechEngine {
         return width;
     }
 
-    void InspectorPanel::drawAssets(const EditorSnapshot&) {
-        // TODO(S14-T12): with several assets selected, show only how many. With one, show its name, then a property table
-        // that draws each field through drawField with a FieldOwner that names the asset. An engine asset's fields are
-        // disabled, and an asset with no fields says that it has none to edit.
+    void InspectorPanel::drawAssets(const EditorSnapshot& snapshot) {
+        if (snapshot.selectedAssets.size() > 1) {
+            ImGui::Text("%zu assets selected", snapshot.selectedAssets.size());
+            return;
+        }
+
+        const AssetRow& asset = snapshot.inspectedAsset;
+        if (asset.path.empty()) {
+            ImGui::TextDisabled("This asset no longer exists");
+            return;
+        }
+        const std::string_view name = AssetPaths::nameOf(asset.path);
+        ImGui::TextUnformatted(name.data(), name.data() + name.size());
+        if (asset.isEngineOwned) {
+            ImGui::TextDisabled("Engine assets are read-only");
+        }
+        ImGui::Separator();
+        if (asset.fields.empty()) {
+            ImGui::TextDisabled("This asset has no fields to edit");
+            return;
+        }
+
+        // Two assets of one type draw the same fields, and ImGui would keep a half-typed value from one to the other.
+        ImGui::PushID(asset.path.data(), asset.path.data() + asset.path.size());
+        ImGui::BeginDisabled(asset.isEngineOwned);
+        if (beginPropertyTable("##properties", m_labelWidth)) {
+            for (const FieldRow& field: asset.fields) {
+                drawField(snapshot, FieldOwner{{}, asset.id}, field);
+            }
+            endPropertyTable();
+        }
+        ImGui::EndDisabled();
+        ImGui::PopID();
     }
 
     void InspectorPanel::drawName(const EditorSnapshot& snapshot) {

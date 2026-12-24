@@ -33,8 +33,14 @@ namespace TechEngine {
         m_selectionSequence = sequence;
     }
 
-    void EditSession::setAssetSelection(std::vector<ResourceId>, const std::uint64_t) {
-        // TODO(S14-T12): the counterpart of setSelection: it takes the assets, and clears the entities and the active one.
+    void EditSession::setAssetSelection(std::vector<ResourceId> assets, std::uint64_t sequence) {
+        if (sequence < m_selectionSequence) {
+            return;
+        }
+        m_selectedAssets = std::move(assets);
+        m_selection.clear();
+        m_active = {};
+        m_selectionSequence = sequence;
     }
 
     std::span<const Entity> EditSession::getSelection() const {
@@ -82,8 +88,9 @@ namespace TechEngine {
         m_unsavedAssets.erase(id);
     }
 
-    void EditSession::removeAsset(const ResourceId) {
-        // TODO(S14-T12): drop the id from the unsaved set and from the asset selection.
+    void EditSession::removeAsset(const ResourceId id) {
+        m_unsavedAssets.erase(id);
+        m_selectedAssets.erase(std::remove(m_selectedAssets.begin(), m_selectedAssets.end(), id), m_selectedAssets.end());
     }
 
     const std::unordered_set<ResourceId>& EditSession::getUnsavedAssets() const {

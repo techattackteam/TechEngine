@@ -169,14 +169,25 @@ namespace TechEngine {
         snapshot.collectFolderContents(m_openFolder, m_contents);
     }
 
-    void AssetBrowserPanel::adoptSelection(const EditorSnapshot&) {
-        // TODO(S14-T12): when the snapshot's selection is newer than m_selectionSequence, another panel made it, so drop the
-        // highlight and take its sequence. A snapshot from before the browser's own last selection changes nothing.
+    void AssetBrowserPanel::adoptSelection(const EditorSnapshot& snapshot) {
+        // An unsent click is newer than any selection the snapshot can hold.
+        if (m_isSelectionUnsent || snapshot.selectionSequence <= m_selectionSequence) {
+            return;
+        }
+        m_selection.clear();
+        m_selectionSequence = snapshot.selectionSequence;
     }
 
-    void AssetBrowserPanel::sendSelection(const EditorSnapshot&) {
-        // TODO(S14-T12): send the ids of the selected assets through m_hierarchy, and keep the sequence it sent. Folders and
-        // sources have no id, so a selection of only those sends an empty list.
+    void AssetBrowserPanel::sendSelection(const EditorSnapshot& snapshot) {
+        std::vector<ResourceId> assets;
+        for (const std::string& path: m_selection) {
+            const auto entry = std::ranges::find(snapshot.listing, path, &ListedEntry::path);
+            if (entry != snapshot.listing.end() && entry->kind == ListedKind::Asset) {
+                assets.push_back(entry->id);
+            }
+        }
+        m_hierarchy->selectAssets(std::move(assets));
+        m_selectionSequence = m_hierarchy->getSentSequence();
         m_isSelectionUnsent = false;
     }
 
@@ -290,10 +301,11 @@ namespace TechEngine {
             ImGui::SetNavID(0, ImGuiNavLayer_Main, ImGui::GetCurrentContext()->NavFocusScopeId, ImRect());
         }
 
-        // TODO(S14-T12): m_isSelectionUnsent becomes true when a click makes a request, also one that leaves m_selection as it
-        // was: ImGui selects the first tile by itself when the window appears, which must not be sent, and a click on that
-        // tile must. Send on the release of the mouse, so a tile dragged into the Inspector does not replace the selection
-        // it is dropped on: a drag drops the mark.
+        // A tile that is pressed may still become a drag into the Inspector, which must not change what the Inspector shows.
+        const bool isPressed = ImGui::IsMouseDown(ImGuiMouseButton_Left) || ImGui::IsMouseDown(ImGuiMouseButton_Right);
+        if (m_isSelectionUnsent && !isPressed) {
+            sendSelection(snapshot);
+        }
 
         // Opened only now, because opening rebuilds m_contents and clears the selection the requests refer to.
         if (!m_pendingFolder.empty()) {
@@ -637,6 +649,13 @@ namespace TechEngine {
     }
 
     void AssetBrowserPanel::applySelectionRequests(const EditorSnapshot& snapshot, ImGuiMultiSelectIO* io) {
+        // When the window appears, ImGui moves its nav cursor to the first tile and selects it, which nobody asked for.
+        const ImGuiContext* context = ImGui::GetCurrentContext();
+        const bool isFirstFocus = context->NavJustMovedToId != 0 && context->NavJustMovedToIsInit;
+        if (io->Requests.Size > 0 && !isFirstFocus) {
+            m_isSelectionUnsent = true;
+        }
+
         const ImGuiSelectionUserData itemCount = static_cast<ImGuiSelectionUserData>(m_contents.size());
         for (const ImGuiSelectionRequest& request: io->Requests) {
             if (request.Type == ImGuiSelectionRequestType_SetAll) {
@@ -677,6 +696,7 @@ namespace TechEngine {
     }
 
     void AssetBrowserPanel::beginTileDrag(const EditorSnapshot& snapshot, const ListedEntry& entry, const bool selected) {
+        m_isSelectionUnsent = false;
         std::vector<std::string> dragged;
         if (selected) {
             // m_selection is in click order; the grid's order is the one the drop sees.

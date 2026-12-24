@@ -54,5 +54,10 @@ namespace TechEngine {
 
         // Writes the held payload to the asset's indexed path. The caller clears the unsaved mark.
         std::error_code save(ResourceId id);
+
+    private:
+        bool hold(ResourceId id);
+
+        void release(const EditedHandle& handle);
     };
 }
