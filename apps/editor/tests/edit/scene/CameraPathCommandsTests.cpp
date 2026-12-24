@@ -462,6 +462,43 @@ TEST_CASE("update key records what it replaced, and only that, as one transactio
     CHECK(edit.editRevision() == before + 1);
 }
 
+TEST_CASE("update key records no move the scene refuses, and still records the lens", "[editor][edit][commands][path]") {
+    CameraPathEditScene edit;
+    const Entity path = edit.addPath();
+    const Entity key = edit.addKey(path, 1.0f, Vec3(1.0f, 2.0f, 3.0f));
+    edit.setField(path, TechEngine::componentTypeId<Transform>(), TechEngineTests::TRANSFORM_SCALE_X_FIELD, FieldValue{0.0f});
+    REQUIRE(edit.scene.getComponent<Transform>(path).getLocal().scale.x == 0.0f);
+    const TransformValues oldLocal = edit.scene.getComponent<Transform>(key).getLocal();
+    const std::size_t recordsBefore = edit.session.getRecords().size();
+    const std::size_t transactionsBefore = edit.session.getTransactions().size();
+    const std::uint64_t before = edit.editRevision();
+    const TechEngineTests::LogCaptureGuard logs{TechEngine::Level::Warn};
+
+    SECTION("the pose alone changes nothing") {
+        UpdateCameraPathKeyCommand{edit.session, key, makePose(Vec3(-2.0f, 1.0f, 7.0f), Quat(1.0f, 0.0f, 0.0f, 0.0f), 60.0f, 0.0f)}.apply(edit.scene);
+
+        CHECK(edit.session.getRecords().size() == recordsBefore);
+        CHECK(edit.session.getTransactions().size() == transactionsBefore);
+        CHECK(edit.editRevision() == before);
+    }
+
+    SECTION("the pose with a new exposure changes the exposure") {
+        UpdateCameraPathKeyCommand{edit.session, key, makePose(Vec3(-2.0f, 1.0f, 7.0f), Quat(1.0f, 0.0f, 0.0f, 0.0f), 60.0f, 9.5f)}.apply(edit.scene);
+
+        CHECK(edit.scene.getComponent<CameraPathKey>(key).exposure == 9.5f);
+        REQUIRE(edit.session.getRecords().size() == recordsBefore + 1);
+        const FieldEditRecord* field = findRecord<FieldEditRecord>(edit.session.getRecords(), key);
+        REQUIRE(field != nullptr);
+        CHECK(field->field == KEY_EXPOSURE_FIELD);
+        CHECK(edit.session.getTransactions().size() == transactionsBefore + 1);
+        CHECK(edit.editRevision() == before + 1);
+    }
+
+    CHECK(findRecord<LocalTransformRecord>(edit.session.getRecords(), key) == nullptr);
+    CHECK(edit.scene.getComponent<Transform>(key).getLocal().position == oldLocal.position);
+    CHECK(logs.getMessages().size() == 1);
+}
+
 TEST_CASE("update key refuses a dead key and an entity without a CameraPathKey", "[editor][edit][commands][path]") {
     CameraPathEditScene edit;
     const Entity path = edit.addPath();

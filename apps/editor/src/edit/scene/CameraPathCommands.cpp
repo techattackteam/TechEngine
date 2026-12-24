@@ -86,10 +86,11 @@ namespace TechEngine {
         if (world.position != m_pose.position || world.rotation != m_pose.rotation) {
             world.position = m_pose.position;
             world.rotation = m_pose.rotation;
-            // TODO(S14-T24): record the local transform from before this write, unless the write is refused.
-            edit.record(LocalTransformRecord{m_key, transform.getLocal()});
+            const TransformValues oldLocal = transform.getLocal();
             const bool moved = transform.setWorld(world);
-            if (!moved) {
+            if (moved) {
+                edit.record(LocalTransformRecord{m_key, oldLocal});
+            } else {
                 TE_LOGGER_WARN("UpdateCameraPathKeyCommand could not move key {0}; only its lens is updated", m_key);
             }
         }

@@ -1,8 +1,12 @@
 #include <TechEngine/base/diagnostics/Log.hpp>
+#include <TechEngine/core/components/Hierarchy.hpp>
 #include <TechEngine/core/components/Name.hpp>
+#include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
+#include <TechEngine/core/scene/ComponentTypeId.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 
+#include <edit/scene/ComponentCapture.hpp>
 #include <edit/scene/HierarchyCommands.hpp>
 #include <edit/scene/SceneEdit.hpp>
 #include <edit/session/EditRecord.hpp>
@@ -83,10 +87,25 @@ namespace TechEngine {
     }
 
     void DestroyEntityCommand::captureSubtree(Scene& scene, const Entity root, std::vector<EntityDestroyedRecord>& out) const {
-        out.push_back(EntityDestroyedRecord{root});
-        for (const Entity child: scene.getChildren(root)) {
-            captureSubtree(scene, child, out);
+        const std::vector<Entity> children = scene.getChildren(root);
+        for (auto child = children.rbegin(); child != children.rend(); child++) {
+            captureSubtree(scene, *child, out);
         }
+
+        EntityDestroyedRecord record;
+        record.entity = root;
+        record.parent = scene.getParent(root);
+        record.position = getSiblingPosition(scene, root);
+        for (const ComponentTypeRecord& type: m_registry->records()) {
+            if (type.id == componentTypeId<Hierarchy>()) {
+                continue;
+            }
+            void* component = scene.componentRaw(root, type.id);
+            if (component != nullptr) {
+                captureComponent(type, component, record.components.emplace_back());
+            }
+        }
+        out.push_back(std::move(record));
     }
 
     ReparentEntityCommand::ReparentEntityCommand(EditSession& session, const ComponentRegistry& registry, std::vector<Entity> children, const Entity parent, const std::size_t position)
