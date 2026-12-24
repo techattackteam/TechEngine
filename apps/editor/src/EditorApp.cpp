@@ -56,6 +56,7 @@ namespace TechEngine {
     static constexpr std::string_view ENGINE_CLIENT_ASSETS = "engine://assets/client";
     static constexpr std::string_view ENGINE_SHADERS_FOLDER = "engine://assets/client/shaders";
     static constexpr std::string_view ENGINE_RENDERER_SETTINGS_PATH = "engine://assets/client/Renderer.terenderer";
+    static constexpr std::string_view RENDERER_SETTINGS_EXTENSION = ".terenderer";
     static constexpr std::string_view STARTUP_SCENE_PATH = "project://assets/common/Startup.tescene";
     static constexpr std::string_view SETTINGS_FOLDER = "project://editorSettings";
     static constexpr std::string_view LAYOUT_PATH = "project://editorSettings/layout.ini";
@@ -157,8 +158,16 @@ namespace TechEngine {
         }
 
         refreshRendererSettings(importer, ENGINE_RENDERER_SETTINGS_PATH);
-        // TODO(S14-T12): refresh each .terenderer file of the project too. Find them in the listing by extension, not in the
-        // records: a file of an older version has no record until its refresh.
+        // From the listing, because a file of an older version has no record until its refresh.
+        std::vector<std::string> settingsPaths;
+        for (const ListedEntry& entry: m_assets.getListing()) {
+            if (AssetPaths::lowerExtensionOf(entry.path) == RENDERER_SETTINGS_EXTENSION) {
+                settingsPaths.push_back(entry.path);
+            }
+        }
+        for (const std::string& settingsPath: settingsPaths) {
+            refreshRendererSettings(importer, settingsPath);
+        }
     }
 
     void EditorApp::refreshRendererSettings(const ShaderImporter& importer, const std::string_view path) {
@@ -169,8 +178,12 @@ namespace TechEngine {
             return;
         }
         AssetRecord indexed;
-        if (!m_assets.find(settings.id, indexed)) {
-            m_assets.add(std::move(settings));
+        if (m_assets.find(settings.id, indexed)) {
+            return;
+        }
+        const std::error_code rebuildError = m_assets.rebuild(m_files);
+        if (rebuildError) {
+            TE_LOGGER_ERROR("Failed to index the assets again after refreshing {0}: {1}", path, rebuildError.message());
         }
     }
 

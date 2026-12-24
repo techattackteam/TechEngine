@@ -276,7 +276,8 @@ namespace TechEngine {
 
     void AssetBrowserPanel::drawGrid(const EditorSnapshot& snapshot) {
         const int columnCount = std::max(1, static_cast<int>(ImGui::GetContentRegionAvail().x / TILE_COLUMN_WIDTH));
-        const ImGuiMultiSelectFlags selectFlags = ImGuiMultiSelectFlags_BoxSelect2d | ImGuiMultiSelectFlags_ClearOnClickVoid;
+        // Without SelectOnClickRelease, a press on an unselected tile starts a box select, so the tile could not be dragged.
+        const ImGuiMultiSelectFlags selectFlags = ImGuiMultiSelectFlags_BoxSelect2d | ImGuiMultiSelectFlags_ClearOnClickVoid | ImGuiMultiSelectFlags_SelectOnClickRelease;
         ImGuiMultiSelectIO* selectionIO = ImGui::BeginMultiSelect(selectFlags, static_cast<int>(m_selection.size()), static_cast<int>(m_contents.size()));
         applySelectionRequests(snapshot, selectionIO);
         if (ImGui::BeginTable("##tiles", columnCount, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoPadOuterX | ImGuiTableFlags_NoSavedSettings)) {

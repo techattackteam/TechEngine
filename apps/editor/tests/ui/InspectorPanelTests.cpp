@@ -1,3 +1,4 @@
+#include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
@@ -61,6 +62,18 @@ struct HeadlessInspector {
         return text;
     }
 
+    // In the last rendered frame.
+    static bool drewColor(const ImU32 color) {
+        for (const ImDrawList* drawList: ImGui::GetDrawData()->CmdLists) {
+            for (const ImDrawVert& vertex: drawList->VtxBuffer) {
+                if (vertex.col == color) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     void selectNewEntity() {
         const Entity entity = TechEngineTests::AppTestAccess::scene(app).createEntity();
         REQUIRE(entity.valid());
@@ -71,17 +84,17 @@ struct HeadlessInspector {
     }
 
     // Released outside the panel, so a press on a header does not also toggle it.
-    void drag(const float y) {
+    void drag(const float y, const int steps = 4, const float stepWidth = 10.0f) {
         ImGuiIO& io = ImGui::GetIO();
         io.AddMousePosEvent(DRAG_X, y);
         frame();
         io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
         frame();
-        for (int i = 1; i <= 4; i++) {
-            io.AddMousePosEvent(DRAG_X + static_cast<float>(i) * 10.0f, y);
+        for (int i = 1; i <= steps; i++) {
+            io.AddMousePosEvent(DRAG_X + static_cast<float>(i) * stepWidth, y);
             frame();
         }
-        io.AddMousePosEvent(DRAG_X + 40.0f, OUTSIDE_Y);
+        io.AddMousePosEvent(DRAG_X + static_cast<float>(steps) * stepWidth, OUTSIDE_Y);
         frame();
         io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
         frame();
@@ -128,6 +141,21 @@ TEST_CASE("each drag of an Inspector field is one undo step, also when the same 
     CHECK(inspector.gestureCounter == last);
 }
 
+// ImGui edits a drag field after 3 pixels, but IsMouseDragging is true only after 6, and a slow drag has frames in between.
+TEST_CASE("a drag that moves one pixel a frame is one undo step", "[editor][ui][inspector][transaction]") {
+    HeadlessInspector inspector;
+    inspector.selectNewEntity();
+    const float row = inspector.findDragRow();
+    const std::size_t transactions = inspector.app.session.getTransactions().size();
+    const std::size_t records = inspector.app.session.getRecords().size();
+
+    inspector.drag(row, 20, 1.0f);
+
+    REQUIRE(inspector.app.session.getTransactions().size() == transactions + 1);
+    CHECK(inspector.app.session.getRecords().size() == records + 1);
+    CHECK(inspector.app.session.getTransactions()[transactions].gesture != 0);
+}
+
 TEST_CASE("the Inspector shows the one selected asset's fields, and only the count of several", "[editor][ui][inspector][assets]") {
     HeadlessInspector inspector;
     EditorSnapshot& snapshot = inspector.snapshot;
@@ -157,4 +185,23 @@ TEST_CASE("the Inspector shows the one selected asset's fields, and only the cou
         CHECK(text.find('3') != std::string::npos);
         CHECK(text.find("Roughness") == std::string::npos);
     }
+}
+
+TEST_CASE("a project asset's color swatch is drawn in its color", "[editor][ui][inspector][assets]") {
+    HeadlessInspector inspector;
+    EditorSnapshot& snapshot = inspector.snapshot;
+    snapshot.selectedAssets = {ResourceId{0xA5}};
+    snapshot.inspectedAsset.id = ResourceId{0xA5};
+    snapshot.inspectedAsset.path = "project://assets/client/Paint.tematerial";
+    FieldRow& field = snapshot.inspectedAsset.fields.emplace_back();
+    field.name = "baseColorFactor";
+    field.label = "Base Color";
+    field.kind = TechEngine::FieldKind::Vec3;
+    field.labels.color = true;
+    field.value = FieldValue{TechEngine::Vec3(1.0f, 0.0f, 1.0f)};
+
+    inspector.frameText();
+    inspector.frameText();
+
+    CHECK(HeadlessInspector::drewColor(IM_COL32(255, 0, 255, 255)));
 }

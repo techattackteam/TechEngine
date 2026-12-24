@@ -326,9 +326,11 @@ namespace TechEngine {
         takeSlot(settings.skyCubeShader, copy.skyCubeShader);
         takeSlot(settings.skyPrefilterShader, copy.skyPrefilterShader);
         takeSlot(settings.skyShShader, copy.skyShShader);
-        // TODO(S14-T12): raise it only when findCopy(record.slot), the copy this one replaces, is missing or holds another
-        // slot for one of the nine shaders, so a new tonemap or anti-aliasing rebuilds no program.
-        m_shaderGeneration++;
+        const GpuCopy* storedCopy = findCopy(record.slot);
+        if (storedCopy == nullptr || storedCopy->forwardShader != copy.forwardShader || storedCopy->shapeShader != copy.shapeShader || storedCopy->gridShader != copy.gridShader || storedCopy->finalShader != copy.finalShader || storedCopy->dfgShader != copy.dfgShader ||
+            storedCopy->skyShader != copy.skyShader || storedCopy->skyCubeShader != copy.skyCubeShader || storedCopy->skyPrefilterShader != copy.skyPrefilterShader || storedCopy->skyShShader != copy.skyShShader) {
+            m_shaderGeneration++;
+        }
         return {};
     }
 

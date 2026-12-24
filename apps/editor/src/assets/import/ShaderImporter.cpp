@@ -281,8 +281,9 @@ namespace TechEngine {
         RendererSettings settings;
         RendererSettings current;
         const std::error_code currentError = current.read(bytes);
-        // TODO(S14-T12): return currentError when formatVersion is the current one: the file is broken, not old, and a
-        // project's file must not be replaced by the defaults.
+        if (currentError && formatVersion >= RENDERER_SETTINGS_KIND.version) {
+            return currentError;
+        }
         if (!currentError) {
             settings.tonemap = current.tonemap;
             settings.antiAliasing = current.antiAliasing;

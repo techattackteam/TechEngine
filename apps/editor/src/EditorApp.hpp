@@ -133,6 +133,9 @@ namespace TechEngine {
         void requestOpenScene(ResourceId scene, std::string path);
 
         // Main thread only.
+        void handleCloseRequest();
+
+        // Main thread only.
         void handleCloseChoice(CloseChoice choice);
 
         void shutdown() override;
@@ -158,8 +161,6 @@ namespace TechEngine {
         void switchScene();
 
         void rememberSceneCamera();
-
-        void handleCloseRequest();
 
         void buildImGuiFrame();
 

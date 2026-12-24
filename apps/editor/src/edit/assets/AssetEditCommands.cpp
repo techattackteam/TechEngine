@@ -1,8 +1,10 @@
-#include "TechEngine/base/diagnostics/Log.hpp"
+#include <TechEngine/base/diagnostics/Log.hpp>
+
 #include <edit/assets/AssetEditCommands.hpp>
 #include <edit/assets/AssetEditor.hpp>
 #include <edit/session/EditSession.hpp>
 
+#include <system_error>
 #include <utility>
 
 namespace TechEngine {
@@ -17,10 +19,7 @@ namespace TechEngine {
         : m_session(&session), m_editor(&editor), m_asset(asset), m_field(field), m_value(std::move(value)), m_gesture(gesture) {
     }
 
-    void EditAssetFieldCommand::apply(Scene& scene) {
-        // TODO(S14-T12): set the field through m_editor, and warn on its error. When it changed, record an
-        // AssetFieldEditRecord in a transaction of m_gesture and mark the asset unsaved. The scene's edit revision stays,
-        // because the scene did not change, so SceneEdit does not fit here.
+    void EditAssetFieldCommand::apply(Scene&) {
         bool changed = false;
         FieldValue oldValue;
         const std::error_code error = m_editor->setField(m_asset, m_field, m_value, changed, oldValue);

@@ -83,6 +83,7 @@ namespace {
         using TechEngine::EditorApp::canRun;
         using TechEngine::EditorApp::describeFrameExtraction;
         using TechEngine::EditorApp::handleCloseChoice;
+        using TechEngine::EditorApp::handleCloseRequest;
         using TechEngine::EditorApp::mainThreadUpdate;
         using TechEngine::EditorApp::pollRuntime;
         using TechEngine::EditorApp::publishEdits;
@@ -206,6 +207,12 @@ namespace {
         void selectAsset(const TechEngine::ResourceId id) {
             getSession().setAssetSelection({id}, 1);
             publishEdits(AppTestAccess::scene(*this));
+        }
+
+        void markAssetUnsaved(const TechEngine::ResourceId id) {
+            getSession().markAssetUnsaved(id);
+            publishEdits(AppTestAccess::scene(*this));
+            showFrame();
         }
 
         // What the simulation thread does last.
@@ -758,6 +765,28 @@ TEST_CASE("a close prompt with no scene to open closes the editor on Discard and
     editor.shutdown();
 }
 
+TEST_CASE("a close asks first when only an asset is unsaved", "[editor][window][save][os]") {
+    static constexpr ImGuiPopupFlags ANY_POPUP = ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel;
+    ScratchDirectory scratch{"editorCloseUnsavedAsset"};
+    writeProjectLayout(scratch);
+    writeRendererSettings(scratch);
+    EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+    editor.bootstrap();
+    editor.publishEdits(editor.scene());
+    editor.showFrame();
+
+    editor.handleCloseRequest();
+    editor.showFrame();
+    CHECK_FALSE(ImGui::IsPopupOpen("", ANY_POPUP));
+
+    editor.markAssetUnsaved(DEV_RENDERER_SETTINGS_ID);
+    editor.handleCloseRequest();
+    editor.showFrame();
+    CHECK(ImGui::IsPopupOpen("", ANY_POPUP));
+    CHECK_FALSE(editor.stopRequested());
+    editor.shutdown();
+}
+
 TEST_CASE("File, Run starts nothing when its export fails", "[editor][window][run][os]") {
     ScratchDirectory scratch{"editorRunExportFails"};
     writeProjectLayout(scratch);
@@ -1029,6 +1058,11 @@ TEST_CASE("the startup names the engine's shaders in the project's own renderer 
     TechEngine::AssetRecord forward;
     REQUIRE(editor.getAssetIndex().find(settings->forwardShader.id, forward));
     CHECK(forward.path == "engine://assets/client/shaders/forward/Forward.teshader");
+    const std::vector<TechEngine::ListedEntry>& listing = editor.getAssetIndex().getListing();
+    const auto listed = std::ranges::find(listing, "project://" + std::string(DEV_RENDERER_SETTINGS_FILE), &TechEngine::ListedEntry::path);
+    REQUIRE(listed != listing.end());
+    CHECK(listed->kind == TechEngine::ListedKind::Asset);
+    CHECK(listed->id == DEV_RENDERER_SETTINGS_ID);
     editor.shutdown();
 }
 

@@ -24,6 +24,7 @@
 #include <ui/widgets/PropertyTable.hpp>
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <array>
@@ -107,9 +108,13 @@ namespace TechEngine {
         m_nameEntities.clear();
         m_textFields.clear();
         m_textFieldsEntity = {};
+        m_dragWidget = 0;
     }
 
     void InspectorPanel::onDraw(const EditorSnapshot& snapshot) {
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            m_dragWidget = 0;
+        }
         if (!snapshot.selectedAssets.empty()) {
             m_labelWidth = measureLabelWidth(snapshot);
             drawAssets(snapshot);
@@ -172,14 +177,19 @@ namespace TechEngine {
 
         // Two assets of one type draw the same fields, and ImGui would keep a half-typed value from one to the other.
         ImGui::PushID(asset.path.data(), asset.path.data() + asset.path.size());
-        ImGui::BeginDisabled(asset.isEngineOwned);
+        // BeginDisabled(false) is not a no-op: inside it ImGui draws color swatches and the color picker with an alpha of 0.
+        if (asset.isEngineOwned) {
+            ImGui::BeginDisabled();
+        }
         if (beginPropertyTable("##properties", m_labelWidth)) {
             for (const FieldRow& field: asset.fields) {
                 drawField(snapshot, FieldOwner{{}, asset.id}, field);
             }
             endPropertyTable();
         }
-        ImGui::EndDisabled();
+        if (asset.isEngineOwned) {
+            ImGui::EndDisabled();
+        }
         ImGui::PopID();
     }
 
@@ -751,9 +761,19 @@ namespace TechEngine {
     }
 
     std::uint64_t InspectorPanel::getDragGesture() {
-        // TODO(S14-T12): the same number for every edit one held widget sends, and a new one from m_gestureCounter for the
-        // next hold, also when it is the same widget again. An edit no held widget sends, such as a click, is 0.
-        return 0;
+        const ImGuiID active = ImGui::GetActiveID();
+        // A press on one widget also ends the text edit of another, and that edit must not join the press's gesture.
+        const bool isTextEditEnding = ImGui::GetCurrentContext()->DeactivatedItemData.ID != 0;
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) || active == 0 || isTextEditEnding) {
+            return 0;
+        }
+
+        if (m_dragWidget != active) {
+            (*m_gestureCounter)++;
+            m_dragWidget = active;
+            m_dragGesture = *m_gestureCounter;
+        }
+        return m_dragGesture;
     }
 
     void InspectorPanel::sendAxes(const EditorSnapshot& snapshot, const TransformPart part, const Vec3& values, const std::array<bool, 3>& changedAxes) {

@@ -1,5 +1,6 @@
 #include <TechEngine/app/App.hpp>
 #include <TechEngine/base/diagnostics/Log.hpp>
+#include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/SceneAsset.hpp>
 #include <TechEngine/platform/files/FileAccess.hpp>
 
@@ -10,6 +11,7 @@
 #include <cstddef>
 #include <memory>
 #include <system_error>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -39,8 +41,9 @@ namespace TechEngine {
         SceneFile file;
         const bool hasFile = m_session->getSceneFile(file);
         if (!hasFile) {
-            // TODO(S14-T12): with no unsaved scene edit there is nothing to lose, so return true without the warning, or a
-            // close after a failed open could never save its assets and stop.
+            if (!m_session->hasUnsavedEdits()) {
+                return true;
+            }
             TE_LOGGER_WARN("The scene was not saved: the editor did not open it from a file, so saving could overwrite one it never loaded");
             return false;
         }
@@ -59,8 +62,17 @@ namespace TechEngine {
     }
 
     bool SaveSceneCommand::saveAssets() const {
-        // TODO(S14-T12): save each unsaved asset through m_assetEditor, and call recordAssetSave only on success. It erases
-        // from the set getUnsavedAssets returns, so walk a copy.
+        // A copy, because recordAssetSave erases from the set.
+        const std::unordered_set<ResourceId> unsaved = m_session->getUnsavedAssets();
+        for (const ResourceId id: unsaved) {
+            const std::error_code saveError = m_assetEditor->save(id);
+            if (saveError) {
+                TE_LOGGER_WARN("Failed to save the asset {0:#018x}: {1}", id.value(), saveError.message());
+                continue;
+            }
+            m_session->recordAssetSave(id);
+            TE_LOGGER_INFO("Saved the asset {0:#018x}", id.value());
+        }
         return m_session->getUnsavedAssets().empty();
     }
 }

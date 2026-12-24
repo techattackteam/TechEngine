@@ -1,3 +1,4 @@
+#include <TechEngine/base/diagnostics/Log.hpp>
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/renderer/RendererSettings.hpp>
 #include <TechEngine/core/resources/ResourceCache.hpp>
@@ -5,17 +6,19 @@
 #include <TechEngine/core/texture/Texture.hpp>
 #include <TechEngine/platform/files/FileAccess.hpp>
 
-#include "TechEngine/base/diagnostics/Log.hpp"
-#include "edit/fields/FieldCollector.hpp"
-#include "edit/fields/FieldSetter.hpp"
 #include <assets/index/AssetIndex.hpp>
 #include <edit/assets/AssetEditor.hpp>
+#include <edit/fields/FieldCollector.hpp>
+#include <edit/fields/FieldSetter.hpp>
 #include <edit/session/EditSession.hpp>
 #include <edit/snapshot/EditorSnapshot.hpp>
 #include <project/ProjectError.hpp>
 
 #include <algorithm>
-#include <type_traits>
+#include <cstddef>
+#include <span>
+#include <system_error>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -141,7 +144,7 @@ namespace TechEngine {
                     }
                     holdsTexture = true;
 
-                    m_resources->runLoadingPhase();
+                    const std::error_code loadError = m_resources->runLoadingPhase();
                     ResourceState textureState = ResourceState::Missing;
                     if (!m_resources->getState(textureHandle, textureState) || textureState != ResourceState::Ready) {
                         std::error_code textureError;
@@ -151,6 +154,9 @@ namespace TechEngine {
                             return textureError;
                         }
                         return ProjectError::FieldRefused;
+                    }
+                    if (loadError) {
+                        TE_LOGGER_WARN("The texture {0} loaded, but another asset did not: {1}", textureRecord.path, loadError.message());
                     }
                 }
 
@@ -171,10 +177,30 @@ namespace TechEngine {
             held->second);
     }
 
-    std::error_code AssetEditor::save(const ResourceId) {
-        // TODO(S14-T12): write the held payload to its indexed path.
-        return ReadError::UnknownResource;
+    std::error_code AssetEditor::save(const ResourceId id) {
+        const auto held = m_held.find(id);
+        if (held == m_held.end()) {
+            return ReadError::UnknownResource;
+        }
+
+        AssetRecord record;
+        if (!m_index->find(id, record)) {
+            return ReadError::UnknownResource;
+        }
+
+        return std::visit(
+            [this, &record](const auto handle) -> std::error_code {
+                const auto* payload = m_resources->resolve(handle);
+                if (payload == nullptr) {
+                    return ReadError::UnknownResource;
+                }
+                std::vector<std::byte> bytes;
+                payload->write(bytes);
+                return m_files->write(record.path, bytes);
+            },
+            held->second);
     }
+
     bool AssetEditor::hold(ResourceId id) {
         AssetRecord record;
         if (!m_index->find(id, record)) {
@@ -202,6 +228,7 @@ namespace TechEngine {
         m_held.emplace(id, held);
         return true;
     }
+
     void AssetEditor::release(const EditedHandle& handle) {
         std::visit(
             [this](const auto& h) {

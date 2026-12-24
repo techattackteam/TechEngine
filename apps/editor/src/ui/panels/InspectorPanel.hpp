@@ -47,9 +47,12 @@ namespace TechEngine {
         std::vector<ComponentDrawer> m_drawers;
 
         const TransformSpace* m_transformSpace = nullptr;
+        float m_labelWidth = 0.0f;
+
         // Shared with the gizmo, because the session takes an equal number for the same drag.
         std::uint64_t* m_gestureCounter = nullptr;
-        float m_labelWidth = 0.0f;
+        ImGuiID m_dragWidget = 0;
+        std::uint64_t m_dragGesture = 0;
 
         TextEditField m_nameField;
         std::vector<Entity> m_nameEntities;

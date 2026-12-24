@@ -1057,6 +1057,19 @@ TEST_CASE("refreshRendererSettings refuses a file of the current version that do
     CHECK(fixture.readBytes(ENGINE_SETTINGS_PATH) == broken);
 }
 
+TEST_CASE("refreshRendererSettings refuses a file of a newer version and leaves it as it was", "[editor][assets][shader][engine][os]") {
+    ShaderImportFixture fixture{"shaderRefreshNewer"};
+    const TechEngine::BlobKind newerKind{TechEngine::RENDERER_SETTINGS_KIND.magic, static_cast<std::uint16_t>(TechEngine::RENDERER_SETTINGS_KIND.version + 1)};
+    const std::vector<std::byte> newer = TechEngineTests::assetBytes(newerKind, ENGINE_SETTINGS_ID, "x");
+    TechEngineTests::writeBytes(fixture.scratch, ENGINE_SETTINGS_FILE, newer);
+    const std::vector<TechEngine::AssetRecord> records{engineShaderRecord(ENGINE_FORWARD_ID, "forward/Forward")};
+    TechEngine::AssetRecord out;
+
+    CHECK(fixture.importer().refreshRendererSettings(ENGINE_SETTINGS_PATH, ENGINE_SHADERS, records, out) != std::error_code{});
+
+    CHECK(fixture.readBytes(ENGINE_SETTINGS_PATH) == newer);
+}
+
 TEST_CASE("refreshRendererSettings refuses a settings path with no mount name", "[editor][assets][shader][engine][os]") {
     ShaderImportFixture fixture{"shaderRefreshNoAlias"};
     const std::vector<TechEngine::AssetRecord> records{engineShaderRecord(ENGINE_FORWARD_ID, "forward/Forward")};
