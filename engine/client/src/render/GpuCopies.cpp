@@ -240,20 +240,21 @@ namespace TechEngine {
         TextureDescription description = describeTexture(texture);
         description.debugName = debugName;
 
-        if (record.isSamePixels && copy.texture.valid()) {
+        const GpuCopy* previous = findCopy(record.slot);
+        if (record.isSamePixels && previous != nullptr && previous->texture.valid()) {
+            copy.texture = previous->texture;
             m_device->setTextureSampler(copy.texture, description.sampler);
-            return {};
-        }
-
-        const std::error_code createError = m_device->createTexture(description, copy.texture);
-        if (createError) {
-            return createError;
-        }
-        for (std::size_t level = 0; level < texture.mips.size(); level++) {
-            m_device->updateTexture(copy.texture, static_cast<std::uint32_t>(level), texture.mips[level]);
+        } else {
+            const std::error_code createError = m_device->createTexture(description, copy.texture);
+            if (createError) {
+                return createError;
+            }
+            for (std::size_t level = 0; level < texture.mips.size(); level++) {
+                m_device->updateTexture(copy.texture, static_cast<std::uint32_t>(level), texture.mips[level]);
+            }
+            m_device->makeTextureResident(copy.texture);
         }
         copy.textureHeight = texture.height;
-        m_device->makeTextureResident(copy.texture);
         refreshMaterialsNaming(record.slot, m_device->getBindlessHandle(copy.texture));
         return {};
     }

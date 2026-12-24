@@ -159,8 +159,12 @@ namespace TechEngine {
 
     GpuTexture* RenderObjects::findTextureToSetSampler(const TextureHandle texture) {
         GpuTexture* gpuTexture = findTexture(texture, "setTextureSampler");
-        TE_CHECK(gpuTexture != nullptr, "RenderDevice::setTextureSampler called with an invalid texture handle");
-        if (gpuTexture->samples > 1) {
+        if (gpuTexture == nullptr) {
+            return nullptr;
+        }
+        const bool hasSamples = gpuTexture->samples > 1;
+        TE_CHECK(!hasSamples, "RenderDevice::setTextureSampler called on a multisampled texture");
+        if (hasSamples) {
             return nullptr;
         }
         return gpuTexture;

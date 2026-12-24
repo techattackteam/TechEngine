@@ -133,23 +133,20 @@ namespace TechEngine {
         gpuTexture->bindlessHandles[getSamplerIndex(gpuTexture->sampler)] = handle;
     }
 
-    void GlRenderDevice::setTextureSampler(const TextureHandle texture, [[maybe_unused]] const GpuSampler& sampler) {
+    void GlRenderDevice::setTextureSampler(const TextureHandle texture, const GpuSampler& sampler) {
         GpuTexture* gpuTexture = m_objects.findTextureToSetSampler(texture);
         if (gpuTexture == nullptr) {
             return;
         }
-        if (gpuTexture->samples > 1) {
-            TE_LOGGER_WARN("GlRenderDevice: cannot set a sampler on a multisampled texture");
+        const bool isResident = gpuTexture->bindlessHandles[getSamplerIndex(gpuTexture->sampler)] != 0;
+        gpuTexture->sampler = sampler;
+        std::uint64_t& handle = gpuTexture->bindlessHandles[getSamplerIndex(sampler)];
+        // A stored handle is still resident, and making it resident again is a GL error.
+        if (!isResident || handle != 0) {
             return;
         }
-
-        if (gpuTexture->bindlessHandles[getSamplerIndex(sampler)] != 0) {
-            glMakeTextureHandleResidentARB(gpuTexture->bindlessHandles[getSamplerIndex(sampler)]);
-        } else {
-            const std::uint64_t handle = glGetTextureSamplerHandleARB(gpuTexture->id, acquireSampler(sampler));
-            glMakeTextureHandleResidentARB(handle);
-            gpuTexture->bindlessHandles[getSamplerIndex(sampler)] = handle;
-        }
+        handle = glGetTextureSamplerHandleARB(gpuTexture->id, acquireSampler(sampler));
+        glMakeTextureHandleResidentARB(handle);
     }
 
     std::uint64_t GlRenderDevice::getBindlessHandle(const TextureHandle texture) const {

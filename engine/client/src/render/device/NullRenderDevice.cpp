@@ -2,7 +2,6 @@
 #include <TechEngine/client/ClientError.hpp>
 #include <TechEngine/platform/window/Window.hpp>
 
-#include "glad/gl.h"
 #include <render/device/NullRenderDevice.hpp>
 
 #include <algorithm>
@@ -84,13 +83,16 @@ namespace TechEngine {
         gpuTexture->bindlessHandles[getSamplerIndex(gpuTexture->sampler)] = m_nextBindlessHandle++;
     }
 
-    void NullRenderDevice::setTextureSampler(const TextureHandle texture, [[maybe_unused]] const GpuSampler& sampler) {
+    void NullRenderDevice::setTextureSampler(const TextureHandle texture, const GpuSampler& sampler) {
         GpuTexture* gpuTexture = m_objects.findTextureToSetSampler(texture);
         if (gpuTexture == nullptr) {
             return;
         }
-        if (gpuTexture->bindlessHandles[getSamplerIndex(sampler)] == 0) {
-            gpuTexture->bindlessHandles[getSamplerIndex(sampler)] = m_nextBindlessHandle++;
+        const bool isResident = gpuTexture->bindlessHandles[getSamplerIndex(gpuTexture->sampler)] != 0;
+        gpuTexture->sampler = sampler;
+        std::uint64_t& handle = gpuTexture->bindlessHandles[getSamplerIndex(sampler)];
+        if (isResident && handle == 0) {
+            handle = m_nextBindlessHandle++;
         }
     }
 

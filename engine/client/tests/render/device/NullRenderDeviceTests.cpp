@@ -683,7 +683,7 @@ TEST_CASE("The null device gives a texture one bindless handle per sampler, the 
     CHECK(uploads == 0);
 }
 
-TEST_CASE("A sampler set before makeTextureResident leaves the texture with no handle, and a multisampled texture refuses one", "[client][render][texture][sampler]") {
+TEST_CASE("A sampler set before makeTextureResident leaves the texture with no handle, and a multisampled or destroyed texture refuses one", "[client][render][texture][sampler]") {
     TechEngine::NullRenderDevice device;
     TechEngine::TextureHandle texture;
     TechEngine::TextureHandle multisampled;
@@ -695,15 +695,20 @@ TEST_CASE("A sampler set before makeTextureResident leaves the texture with no h
     const std::uint64_t beforeResident = device.getBindlessHandle(texture);
     device.makeTextureResident(texture);
     const std::uint64_t afterResident = device.getBindlessHandle(texture);
-    std::size_t checks = 0;
+    device.destroyTexture(texture);
+    std::size_t checksAfterMultisampled = 0;
+    std::size_t checksAfterDestroyed = 0;
     {
         const TechEngineTests::AssertHandlerGuard asserts;
         device.setTextureSampler(multisampled, sampler);
-        checks = TechEngineTests::g_fired.size();
+        checksAfterMultisampled = TechEngineTests::g_fired.size();
+        device.setTextureSampler(texture, sampler);
+        checksAfterDestroyed = TechEngineTests::g_fired.size();
     }
     device.shutdown();
 
     CHECK(beforeResident == 0);
     CHECK(afterResident != 0);
-    CHECK(checks == 1);
+    CHECK(checksAfterMultisampled == 1);
+    CHECK(checksAfterDestroyed == 2);
 }
