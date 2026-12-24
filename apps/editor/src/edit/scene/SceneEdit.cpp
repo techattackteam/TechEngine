@@ -34,10 +34,6 @@ namespace TechEngine {
         m_isChanged = true;
     }
 
-    void SceneEdit::markChanged() {
-        m_isChanged = true;
-    }
-
     bool SceneEdit::hasChanged() const {
         return m_isChanged;
     }

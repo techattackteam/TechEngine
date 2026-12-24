@@ -75,16 +75,11 @@ TEST_CASE("a scene edit that ends without a commit discards its records and keep
     CHECK(std::get<RenameRecord>(edit.session.getRecords()[0]).oldName == "Kept");
 }
 
-TEST_CASE("a commit with no change keeps the edit revision, and a change with no record still raises it", "[editor][edit][transaction]") {
+TEST_CASE("a commit with no record keeps the edit revision and leaves no transaction", "[editor][edit][transaction]") {
     EditTestScene edit;
     const std::uint64_t revisionBefore = edit.snapshot().editRevision;
 
     SceneEdit{edit.session, edit.scene, "TestCommand"}.commit();
     CHECK(edit.snapshot().editRevision == revisionBefore);
-
-    SceneEdit changed(edit.session, edit.scene, "TestCommand");
-    changed.markChanged();
-    changed.commit();
-    CHECK(edit.snapshot().editRevision == revisionBefore + 1);
     CHECK(edit.session.getTransactions().empty());
 }

@@ -14,6 +14,8 @@ namespace TechEngine {
     inline constexpr std::uint32_t CAMERA_PATH_KEY_TIME_FIELD = 0;
     inline constexpr std::uint32_t CAMERA_PATH_KEY_SPEED_UP_FIELD = 2;
     inline constexpr std::uint32_t CAMERA_PATH_KEY_SLOW_DOWN_FIELD = 3;
+    inline constexpr std::uint32_t CAMERA_PATH_KEY_FIELD_OF_VIEW_FIELD = 4;
+    inline constexpr std::uint32_t CAMERA_PATH_KEY_EXPOSURE_FIELD = 5;
 
     class SetCameraPathPreviewCommand final : public Command {
     private:

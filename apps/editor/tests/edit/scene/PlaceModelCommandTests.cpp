@@ -19,6 +19,8 @@
 #include <edit/scene/AssetEditHarness.hpp>
 #include <edit/scene/HierarchyCommands.hpp>
 #include <edit/scene/PlaceModelCommand.hpp>
+#include <edit/session/EditRecord.hpp>
+#include <edit/session/EditSession.hpp>
 #include <edit/snapshot/EditorSnapshot.hpp>
 
 #include <catch2/catch_approx.hpp>
@@ -33,12 +35,14 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <variant>
 #include <vector>
 
 using Catch::Approx;
 using TechEngine::AssetRecord;
 using TechEngine::DestroyEntityCommand;
 using TechEngine::Entity;
+using TechEngine::EntityCreatedRecord;
 using TechEngine::MaterialSlot;
 using TechEngine::MeshRenderer;
 using TechEngine::Model;
@@ -637,4 +641,27 @@ TEST_CASE("a model with a zero scale on its last node places nothing and removes
     CHECK(roots[0] == existing);
     CHECK(fixture.edit.snapshot().hierarchy.size() == 1);
     CHECK(fixture.editRevision() == revisionBefore);
+    CHECK(fixture.edit.session.getRecords().empty());
+    CHECK(fixture.edit.session.getTransactions().empty());
+}
+
+TEST_CASE("placing a model records each entity it created, a parent before its children, as one transaction", "[editor][edit][commands][place][os]") {
+    PlaceFixture fixture{"placeRecords"};
+    fixture.addModel(makeKart(), KART_MODEL_PATH);
+    const std::uint64_t revisionBefore = fixture.editRevision();
+
+    fixture.place(KART_MODEL_PATH);
+
+    const std::vector<Entity> roots = fixture.edit.scene.getRoots();
+    REQUIRE(roots.size() == 1);
+    const PlacedKart kart = walkKart(fixture.edit, roots[0]);
+    std::vector<Entity> recorded;
+    for (const TechEngine::EditRecord& record: fixture.edit.session.getRecords()) {
+        REQUIRE(std::holds_alternative<EntityCreatedRecord>(record));
+        recorded.push_back(std::get<EntityCreatedRecord>(record).entity);
+    }
+    CHECK(recorded == std::vector<Entity>{kart.root, kart.body, kart.wheel});
+    REQUIRE(fixture.edit.session.getTransactions().size() == 1);
+    CHECK(fixture.edit.session.getTransactions()[0].recordCount == 3);
+    CHECK(fixture.editRevision() == revisionBefore + 1);
 }

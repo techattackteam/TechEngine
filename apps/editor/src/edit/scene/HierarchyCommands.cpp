@@ -1,8 +1,12 @@
 #include <TechEngine/base/diagnostics/Log.hpp>
+#include <TechEngine/core/components/Hierarchy.hpp>
 #include <TechEngine/core/components/Name.hpp>
+#include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
+#include <TechEngine/core/scene/ComponentTypeId.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 
+#include <edit/scene/ComponentCapture.hpp>
 #include <edit/scene/HierarchyCommands.hpp>
 #include <edit/scene/SceneEdit.hpp>
 #include <edit/session/EditRecord.hpp>
@@ -17,11 +21,18 @@ namespace TechEngine {
         Entity parent;
     };
 
+    static std::size_t getSiblingPosition(const Scene& scene, const Entity entity) {
+        const Entity parent = scene.getParent(entity);
+        const std::vector<Entity> siblings = parent.valid() ? scene.getChildren(parent) : scene.getRoots();
+        return static_cast<std::size_t>(std::ranges::find(siblings, entity) - siblings.begin());
+    }
+
     CreateEntityCommand::CreateEntityCommand(EditSession& session, const Entity parent) : m_session(&session), m_parent(parent) {
     }
 
     void CreateEntityCommand::apply(Scene& scene) {
-        Entity newEntity = scene.createEntity();
+        SceneEdit edit(*m_session, scene, "CreateEntityCommand");
+        const Entity newEntity = scene.createEntity();
 
         if (m_parent.valid()) {
             const bool parented = scene.setParent(newEntity, m_parent, 0, ReparentMode::PreserveWorld);
@@ -32,7 +43,8 @@ namespace TechEngine {
             }
         }
 
-        m_session->recordSceneChange();
+        edit.record(EntityCreatedRecord{newEntity});
+        edit.commit();
     }
 
     DestroyEntityCommand::DestroyEntityCommand(EditSession& session, const ComponentRegistry& registry, std::vector<Entity> entities) : m_session(&session), m_registry(&registry), m_entities(std::move(entities)) {
@@ -49,12 +61,16 @@ namespace TechEngine {
             // Read before the destroy, which takes the entity's components and its parent with it.
             const ComponentTypeRecord* ordered = m_registry->findOrderedByParent(scene, entity);
             const Entity parent = scene.getParent(entity);
+            std::vector<EntityDestroyedRecord> records;
+            captureSubtree(scene, entity, records);
             const bool destroyed = scene.destroyEntity(entity);
             if (!destroyed) {
                 TE_LOGGER_WARN("DestroyEntityCommand failed to destroy entity {0}", entity);
                 continue;
             }
-            edit.markChanged();
+            for (EntityDestroyedRecord& record: records) {
+                edit.record(std::move(record));
+            }
             if (ordered != nullptr) {
                 orderedParents.push_back(OrderedParent{ordered->orderUnderParent, parent});
             }
@@ -68,6 +84,28 @@ namespace TechEngine {
         }
         m_session->removeDeadFromSelection(scene);
         edit.commit();
+    }
+
+    void DestroyEntityCommand::captureSubtree(Scene& scene, const Entity root, std::vector<EntityDestroyedRecord>& out) const {
+        const std::vector<Entity> children = scene.getChildren(root);
+        for (auto child = children.rbegin(); child != children.rend(); child++) {
+            captureSubtree(scene, *child, out);
+        }
+
+        EntityDestroyedRecord record;
+        record.entity = root;
+        record.parent = scene.getParent(root);
+        record.position = getSiblingPosition(scene, root);
+        for (const ComponentTypeRecord& type: m_registry->records()) {
+            if (type.id == componentTypeId<Hierarchy>()) {
+                continue;
+            }
+            void* component = scene.componentRaw(root, type.id);
+            if (component != nullptr) {
+                captureComponent(type, component, record.components.emplace_back());
+            }
+        }
+        out.push_back(std::move(record));
     }
 
     ReparentEntityCommand::ReparentEntityCommand(EditSession& session, const ComponentRegistry& registry, std::vector<Entity> children, const Entity parent, const std::size_t position)
@@ -91,12 +129,13 @@ namespace TechEngine {
                 if (!scene.getParent(child).valid()) {
                     continue;
                 }
+                ReparentRecord record = captureReparent(scene, child);
                 const bool unparented = scene.unparent(child, ReparentMode::PreserveWorld);
                 if (!unparented) {
                     TE_LOGGER_WARN("Failed to make entity {0} a root", child);
                     continue;
                 }
-                edit.markChanged();
+                edit.record(std::move(record));
             }
             edit.commit();
             return;
@@ -114,13 +153,14 @@ namespace TechEngine {
         Entity previous = getInsertAnchor(scene);
         for (const Entity child: m_children) {
             const std::size_t position = getPositionAfter(scene, child, previous);
+            ReparentRecord record = captureReparent(scene, child);
             const bool parented = scene.setParent(child, m_parent, position, ReparentMode::PreserveWorld);
             if (!parented) {
                 TE_LOGGER_WARN("Failed to reparent entity {0} under {1} at position {2}", child, m_parent, position);
                 continue;
             }
             previous = child;
-            edit.markChanged();
+            edit.record(std::move(record));
         }
         edit.commit();
     }
@@ -168,6 +208,15 @@ namespace TechEngine {
             }
         }
         return position;
+    }
+
+    ReparentRecord ReparentEntityCommand::captureReparent(const Scene& scene, const Entity child) const {
+        ReparentRecord record;
+        record.entity = child;
+        record.oldLocal = scene.getComponent<Transform>(child).getLocal();
+        record.oldParent = scene.getParent(child);
+        record.oldPosition = getSiblingPosition(scene, child);
+        return record;
     }
 
     RenameEntityCommand::RenameEntityCommand(EditSession& session, const ComponentRegistry& registry, std::vector<Entity> entities, std::string name) : m_session(&session), m_registry(&registry), m_entities(std::move(entities)), m_name(std::move(name)) {

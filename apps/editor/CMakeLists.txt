@@ -39,6 +39,7 @@ techengine_app(editor
           src/edit/project/SaveSceneCommand.cpp
           src/edit/project/SetStartupSceneCommand.cpp
           src/edit/scene/CameraPathCommands.cpp
+          src/edit/scene/ComponentCapture.cpp
           src/edit/scene/GizmoEditCommand.cpp
           src/edit/scene/HierarchyCommands.cpp
           src/edit/scene/InspectorCommands.cpp
@@ -118,6 +119,7 @@ techengine_app(editor
           src/edit/project/SaveSceneCommand.hpp
           src/edit/project/SetStartupSceneCommand.hpp
           src/edit/scene/CameraPathCommands.hpp
+          src/edit/scene/ComponentCapture.hpp
           src/edit/scene/GizmoEditCommand.hpp
           src/edit/scene/HierarchyCommands.hpp
           src/edit/scene/InspectorCommands.hpp

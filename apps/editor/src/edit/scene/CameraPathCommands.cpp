@@ -38,6 +38,7 @@ namespace TechEngine {
             TE_LOGGER_WARN("AddCameraPathKeyCommand applied to entity {0}, which is not a live camera path", m_path);
             return;
         }
+        SceneEdit edit(*m_session, scene, "AddCameraPathKeyCommand");
         const Entity key = scene.createEntity();
         if (!key.valid()) {
             TE_LOGGER_WARN("AddCameraPathKeyCommand could not create a key under camera path {0}", m_path);
@@ -63,7 +64,8 @@ namespace TechEngine {
         value.exposure = m_pose.exposure;
         scene.addComponent<CameraPathKey>(key, value);
         CameraPath::orderKeys(scene, m_path);
-        m_session->recordSceneChange();
+        edit.record(EntityCreatedRecord{key});
+        edit.commit();
     }
 
     UpdateCameraPathKeyCommand::UpdateCameraPathKeyCommand(EditSession& session, const Entity key, const CameraPathSample pose) : m_session(&session), m_key(key), m_pose(pose) {
@@ -78,28 +80,31 @@ namespace TechEngine {
             TE_LOGGER_WARN("UpdateCameraPathKeyCommand applied to entity {0}, which is not a live camera path key", m_key);
             return;
         }
+        SceneEdit edit(*m_session, scene, "UpdateCameraPathKeyCommand");
         Transform& transform = scene.getComponent<Transform>(m_key);
         TransformValues world = transform.getWorld();
-        bool transformChanged = false;
         if (world.position != m_pose.position || world.rotation != m_pose.rotation) {
             world.position = m_pose.position;
             world.rotation = m_pose.rotation;
-            transformChanged = transform.setWorld(world);
-            if (!transformChanged) {
+            const TransformValues oldLocal = transform.getLocal();
+            const bool moved = transform.setWorld(world);
+            if (moved) {
+                edit.record(LocalTransformRecord{m_key, oldLocal});
+            } else {
                 TE_LOGGER_WARN("UpdateCameraPathKeyCommand could not move key {0}; only its lens is updated", m_key);
             }
         }
 
         CameraPathKey& key = scene.getComponent<CameraPathKey>(m_key);
-        const bool lensChanged = key.verticalFieldOfView != m_pose.verticalFieldOfView || key.exposure != m_pose.exposure;
-        if (lensChanged) {
+        if (key.verticalFieldOfView != m_pose.verticalFieldOfView) {
+            edit.record(FieldEditRecord{m_key, componentTypeId<CameraPathKey>(), CAMERA_PATH_KEY_FIELD_OF_VIEW_FIELD, FieldValue{key.verticalFieldOfView}});
             key.verticalFieldOfView = m_pose.verticalFieldOfView;
+        }
+        if (key.exposure != m_pose.exposure) {
+            edit.record(FieldEditRecord{m_key, componentTypeId<CameraPathKey>(), CAMERA_PATH_KEY_EXPOSURE_FIELD, FieldValue{key.exposure}});
             key.exposure = m_pose.exposure;
         }
-
-        if (transformChanged || lensChanged) {
-            m_session->recordSceneChange();
-        }
+        edit.commit();
     }
 
     SetCameraPathRampsCommand::SetCameraPathRampsCommand(EditSession& session, const Entity key, const float speedUp, const float slowDown) : m_session(&session), m_key(key), m_speedUp(speedUp), m_slowDown(slowDown) {

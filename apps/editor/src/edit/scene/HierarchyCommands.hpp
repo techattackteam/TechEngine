@@ -11,6 +11,8 @@
 namespace TechEngine {
     class ComponentRegistry;
     class EditSession;
+    struct EntityDestroyedRecord;
+    struct ReparentRecord;
 
     class CreateEntityCommand final : public Command {
     private:
@@ -33,6 +35,10 @@ namespace TechEngine {
         DestroyEntityCommand(EditSession& session, const ComponentRegistry& registry, std::vector<Entity> entities);
 
         void apply(Scene& scene) override;
+
+    private:
+        // Every child comes before its parent, and a later sibling before an earlier one.
+        void captureSubtree(Scene& scene, Entity root, std::vector<EntityDestroyedRecord>& out) const;
     };
 
     class ReparentEntityCommand final : public Command {
@@ -57,6 +63,8 @@ namespace TechEngine {
         Entity getInsertAnchor(const Scene& scene) const;
 
         std::size_t getPositionAfter(const Scene& scene, Entity child, Entity anchor) const;
+
+        ReparentRecord captureReparent(const Scene& scene, Entity child) const;
     };
 
     class RenameEntityCommand final : public Command {
