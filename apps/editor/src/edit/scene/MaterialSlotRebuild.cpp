@@ -8,15 +8,16 @@
 #include <TechEngine/core/scene/SceneAsset.hpp>
 
 #include <edit/scene/MaterialSlotRebuild.hpp>
+#include <edit/session/EditRecord.hpp>
 
 #include <string>
 #include <system_error>
 #include <vector>
 
 namespace TechEngine {
-    void rebuildMaterialSlots(Scene& scene, ResourceCache& cache, const ResourceHandle<SceneBytes> sceneHandle, const std::span<const Entity> entities) {
+    void rebuildMaterialSlots(Scene& scene, ResourceCache& cache, const ResourceHandle<SceneBytes> sceneHandle, const std::span<const Entity> entities, std::vector<DroppedMaterialsRecord>& dropped) {
         TE_CHECK(sceneHandle.valid(), "Material slots are rebuilt over a scene with no cache entry");
-        std::vector<std::string> dropped;
+        std::vector<MaterialSlot> droppedSlots;
         for (const Entity entity: entities) {
             if (!scene.contains(entity) || !scene.hasComponent<MeshRenderer>(entity)) {
                 continue;
@@ -27,11 +28,23 @@ namespace TechEngine {
                 continue;
             }
 
-            dropped.clear();
-            renderer.rebuildSlots(*mesh, dropped);
+            droppedSlots.clear();
+            renderer.rebuildSlots(*mesh, droppedSlots);
             const std::string& name = scene.getComponent<Name>(entity).value;
-            for (const std::string& slotName: dropped) {
-                TE_LOGGER_WARN("Entity {0} '{1}' dropped the material of slot '{2}', which mesh {3:#018x} no longer has", entity, name, slotName, renderer.mesh.id.value());
+            for (const MaterialSlot& slot: droppedSlots) {
+                TE_LOGGER_WARN("Entity {0} '{1}' dropped the material of slot '{2}', which mesh {3:#018x} no longer has", entity, name, slot.name, renderer.mesh.id.value());
+            }
+
+            if (droppedSlots.size() > 0) {
+                DroppedMaterialsRecord record;
+                record.entity = entity;
+                for (const MaterialSlot& slot: droppedSlots) {
+                    DroppedMaterial droppedMaterial;
+                    droppedMaterial.slot = slot.name;
+                    droppedMaterial.material = slot.material.id;
+                    record.materials.push_back(droppedMaterial);
+                }
+                dropped.push_back(record);
             }
 
             for (MaterialSlot& slot: renderer.slots) {
@@ -57,6 +70,7 @@ namespace TechEngine {
                 entities.push_back(entity);
             });
         }
-        rebuildMaterialSlots(scene, cache, sceneHandle, entities);
+        std::vector<DroppedMaterialsRecord> dropped;
+        rebuildMaterialSlots(scene, cache, sceneHandle, entities, dropped);
     }
 }

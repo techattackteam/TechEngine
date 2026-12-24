@@ -10,10 +10,13 @@
 #include <TechEngine/core/scene/ComponentTypeId.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
+#include <TechEngine/testing/AssertCapture.hpp>
 
 #include <edit/fields/FieldValue.hpp>
+#include <edit/session/EditRecord.hpp>
 #include <edit/session/EditSession.hpp>
 #include <edit/session/EditTestScene.hpp>
+#include <edit/session/EditTransaction.hpp>
 #include <edit/snapshot/EditorSnapshot.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -24,22 +27,29 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
 
 using TechEngine::ComponentRow;
 using TechEngine::EditorSnapshot;
+using TechEngine::EditSession;
+using TechEngine::EditTransaction;
 using TechEngine::Entity;
 using TechEngine::FieldKind;
 using TechEngine::FieldRow;
 using TechEngine::FieldValue;
 using TechEngine::HierarchyRow;
 using TechEngine::Quat;
+using TechEngine::RenameRecord;
+using TechEngine::ResourceId;
 using TechEngine::Transform;
 using TechEngine::Vec3;
+using TechEngineTests::AssertFired;
 using TechEngineTests::componentRowFor;
 using TechEngineTests::EditTestScene;
+using TechEngineTests::FatalAssertGuard;
 using TechEngineTests::findComponentRow;
 using TechEngineTests::InspectedSample;
 using TechEngineTests::rowFor;
@@ -64,6 +74,21 @@ using TechEngineTests::SAMPLE_UINT64_FIELD;
 using TechEngineTests::SAMPLE_WEIGHT_FIELD;
 using TechEngineTests::setEuler;
 using TechEngineTests::TRANSFORM_FIELD_COUNT;
+
+static constexpr ResourceId FIRST_ASSET_ID{0xA55E700000000001};
+static constexpr ResourceId SECOND_ASSET_ID{0xA55E700000000002};
+
+static void commitRename(EditSession& session, const Entity entity, const std::string_view oldName, const std::uint64_t gesture = 0) {
+    session.beginTransaction(gesture);
+    session.record(RenameRecord{entity, std::string(oldName)});
+    session.commitTransaction();
+}
+
+static void checkTransaction(const EditTransaction& transaction, const std::size_t firstRecord, const std::size_t recordCount, const std::uint64_t gesture) {
+    CHECK(transaction.firstRecord == firstRecord);
+    CHECK(transaction.recordCount == recordCount);
+    CHECK(transaction.gesture == gesture);
+}
 
 static void checkRow(const HierarchyRow& row, const Entity entity, const std::uint32_t depth, const std::string_view name, const std::size_t childCount) {
     CHECK(row.entity == entity);
@@ -840,7 +865,8 @@ TEST_CASE("a scene switch clears the selection, the records and the previews, an
     EditTestScene edit;
     const Entity entity = edit.createNamed("Selected");
     edit.selectOnly(entity);
-    edit.session.record(TechEngine::RenameRecord{entity, "Before"}, 7);
+    commitRename(edit.session, entity, "Before", 7);
+    edit.session.markAssetUnsaved(FIRST_ASSET_ID);
     edit.session.setCameraPathPreview(TechEngine::CameraPathPreview{.active = true, .path = entity, .time = 2.0f});
     TechEngine::DeletePreview preview;
     preview.sequence = 3;
@@ -859,6 +885,8 @@ TEST_CASE("a scene switch clears the selection, the records and the previews, an
     CHECK_FALSE(after.active.valid());
     CHECK(after.selectionSequence == before.selectionSequence);
     CHECK(edit.session.getRecords().empty());
+    CHECK(edit.session.getTransactions().empty());
+    CHECK(edit.session.getUnsavedAssets() == std::unordered_set<ResourceId>{FIRST_ASSET_ID});
     CHECK_FALSE(edit.session.getCameraPathPreview().active);
     CHECK(after.deletePreview.paths.empty());
     CHECK(after.editRevision > before.editRevision);
@@ -869,8 +897,178 @@ TEST_CASE("a scene switch clears the selection, the records and the previews, an
     CHECK(after.openScene.path == file.path);
 
     SECTION("a record in the old gesture is kept again for an entity it already held") {
-        edit.session.record(TechEngine::RenameRecord{entity, "After"}, 7);
+        commitRename(edit.session, entity, "After", 7);
 
         CHECK(edit.session.getRecords().size() == 1);
+        CHECK(edit.session.getTransactions().size() == 1);
     }
+}
+
+TEST_CASE("a commit groups the records since its begin into one transaction, and the next commit starts another", "[editor][edit][transaction]") {
+    EditTestScene edit;
+    const Entity first = edit.createNamed("First");
+    const Entity second = edit.createNamed("Second");
+
+    edit.session.beginTransaction();
+    edit.session.record(RenameRecord{first, "A"});
+    edit.session.record(RenameRecord{second, "B"});
+    edit.session.commitTransaction();
+    commitRename(edit.session, first, "C");
+
+    CHECK(edit.session.getRecords().size() == 3);
+    REQUIRE(edit.session.getTransactions().size() == 2);
+    checkTransaction(edit.session.getTransactions()[0], 0, 2, 0);
+    checkTransaction(edit.session.getTransactions()[1], 2, 1, 0);
+}
+
+TEST_CASE("a rollback discards its own records only, and the next transaction starts where it did", "[editor][edit][transaction]") {
+    EditTestScene edit;
+    const Entity entity = edit.createNamed("Entity");
+    commitRename(edit.session, entity, "Kept");
+
+    edit.session.beginTransaction();
+    edit.session.record(RenameRecord{entity, "Discarded"});
+    edit.session.record(RenameRecord{entity, "Discarded too"});
+    edit.session.rollbackTransaction();
+
+    REQUIRE(edit.session.getRecords().size() == 1);
+    CHECK(std::get<RenameRecord>(edit.session.getRecords()[0]).oldName == "Kept");
+    CHECK(edit.session.getTransactions().size() == 1);
+
+    commitRename(edit.session, entity, "Next");
+    REQUIRE(edit.session.getRecords().size() == 2);
+    CHECK(std::get<RenameRecord>(edit.session.getRecords()[1]).oldName == "Next");
+    REQUIRE(edit.session.getTransactions().size() == 2);
+    checkTransaction(edit.session.getTransactions()[1], 1, 1, 0);
+}
+
+TEST_CASE("a transaction with no records leaves nothing behind", "[editor][edit][transaction]") {
+    EditTestScene edit;
+    const Entity entity = edit.createNamed("Entity");
+
+    edit.session.beginTransaction();
+    edit.session.commitTransaction();
+    edit.session.beginTransaction(4);
+    edit.session.commitTransaction();
+    edit.session.beginTransaction();
+    edit.session.rollbackTransaction();
+    CHECK(edit.session.getTransactions().empty());
+
+    commitRename(edit.session, entity, "First");
+    REQUIRE(edit.session.getTransactions().size() == 1);
+    checkTransaction(edit.session.getTransactions()[0], 0, 1, 0);
+}
+
+TEST_CASE("the frames of one gesture are one transaction, which grows when a later frame reaches another entity", "[editor][edit][transaction]") {
+    EditTestScene edit;
+    const Entity first = edit.createNamed("First");
+    const Entity second = edit.createNamed("Second");
+
+    commitRename(edit.session, first, "First before", 1);
+    commitRename(edit.session, first, "First during", 1);
+    commitRename(edit.session, second, "Second before", 1);
+    commitRename(edit.session, first, "First after", 2);
+
+    REQUIRE(edit.session.getRecords().size() == 3);
+    CHECK(std::get<RenameRecord>(edit.session.getRecords()[0]).oldName == "First before");
+    CHECK(std::get<RenameRecord>(edit.session.getRecords()[1]).oldName == "Second before");
+    CHECK(std::get<RenameRecord>(edit.session.getRecords()[2]).oldName == "First after");
+    REQUIRE(edit.session.getTransactions().size() == 2);
+    checkTransaction(edit.session.getTransactions()[0], 0, 2, 1);
+    checkTransaction(edit.session.getTransactions()[1], 2, 1, 2);
+}
+
+TEST_CASE("a rolled back frame of a gesture keeps the earlier frames, and the next frame records its entity again", "[editor][edit][transaction]") {
+    EditTestScene edit;
+    const Entity first = edit.createNamed("First");
+    const Entity second = edit.createNamed("Second");
+    commitRename(edit.session, first, "First before", 3);
+
+    edit.session.beginTransaction(3);
+    edit.session.record(RenameRecord{first, "First during"});
+    edit.session.record(RenameRecord{second, "Discarded"});
+    edit.session.rollbackTransaction();
+    REQUIRE(edit.session.getRecords().size() == 1);
+    commitRename(edit.session, second, "Second before", 3);
+    commitRename(edit.session, first, "First later", 3);
+
+    REQUIRE(edit.session.getRecords().size() == 2);
+    CHECK(std::get<RenameRecord>(edit.session.getRecords()[0]).oldName == "First before");
+    CHECK(std::get<RenameRecord>(edit.session.getRecords()[1]).oldName == "Second before");
+    REQUIRE(edit.session.getTransactions().size() == 1);
+    checkTransaction(edit.session.getTransactions()[0], 0, 2, 3);
+}
+
+TEST_CASE("an asset edit is recorded by its resource id", "[editor][edit][transaction]") {
+    EditSession session;
+
+    session.beginTransaction();
+    session.record(TechEngine::AssetFieldEditRecord{FIRST_ASSET_ID, 2, FieldValue{0.5f}});
+    session.commitTransaction();
+
+    REQUIRE(session.getRecords().size() == 1);
+    const TechEngine::AssetFieldEditRecord* record = std::get_if<TechEngine::AssetFieldEditRecord>(&session.getRecords()[0]);
+    REQUIRE(record != nullptr);
+    CHECK(record->asset == FIRST_ASSET_ID);
+    CHECK(record->field == 2);
+    CHECK(record->oldValue == FieldValue{0.5f});
+    REQUIRE(session.getTransactions().size() == 1);
+    checkTransaction(session.getTransactions()[0], 0, 1, 0);
+}
+
+TEST_CASE("a transaction used out of order stops on a check", "[editor][edit][transaction]") {
+    EditTestScene edit;
+    const Entity entity = edit.createNamed("Entity");
+    const FatalAssertGuard guard;
+
+    SECTION("a record with none open") {
+        CHECK_THROWS_AS(edit.session.record(RenameRecord{entity, "A"}), AssertFired);
+    }
+
+    SECTION("a commit with none open") {
+        CHECK_THROWS_AS(edit.session.commitTransaction(), AssertFired);
+    }
+
+    SECTION("a rollback with none open") {
+        CHECK_THROWS_AS(edit.session.rollbackTransaction(), AssertFired);
+    }
+
+    SECTION("a record after the commit") {
+        commitRename(edit.session, entity, "A");
+        CHECK_THROWS_AS(edit.session.record(RenameRecord{entity, "B"}), AssertFired);
+    }
+
+    SECTION("a second begin") {
+        edit.session.beginTransaction();
+        CHECK_THROWS_AS(edit.session.beginTransaction(), AssertFired);
+    }
+
+    SECTION("an asset edit in a gesture") {
+        edit.session.beginTransaction(1);
+        CHECK_THROWS_AS(edit.session.record(TechEngine::AssetFieldEditRecord{FIRST_ASSET_ID, 0, FieldValue{true}}), AssertFired);
+    }
+}
+
+TEST_CASE("an asset stays unsaved until its own save, whatever the scene does", "[editor][edit][save]") {
+    EditSession session;
+
+    session.markAssetUnsaved(FIRST_ASSET_ID);
+    session.markAssetUnsaved(FIRST_ASSET_ID);
+    session.markAssetUnsaved(SECOND_ASSET_ID);
+    CHECK(session.getUnsavedAssets() == std::unordered_set<ResourceId>{FIRST_ASSET_ID, SECOND_ASSET_ID});
+    CHECK_FALSE(session.hasUnsavedEdits());
+
+    session.recordSceneChange();
+    session.recordSave();
+    CHECK(session.getUnsavedAssets().size() == 2);
+
+    session.recordSceneChange();
+    session.recordAssetSave(FIRST_ASSET_ID);
+    CHECK(session.getUnsavedAssets() == std::unordered_set<ResourceId>{SECOND_ASSET_ID});
+    CHECK(session.hasUnsavedEdits());
+
+    session.recordAssetSave(FIRST_ASSET_ID);
+    CHECK(session.getUnsavedAssets() == std::unordered_set<ResourceId>{SECOND_ASSET_ID});
+    session.markAssetUnsaved(FIRST_ASSET_ID);
+    CHECK(session.getUnsavedAssets().size() == 2);
 }

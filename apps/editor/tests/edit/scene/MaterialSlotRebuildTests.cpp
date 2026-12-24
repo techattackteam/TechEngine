@@ -9,6 +9,7 @@
 
 #include <edit/scene/AssetEditHarness.hpp>
 #include <edit/scene/MaterialSlotRebuild.hpp>
+#include <edit/session/EditRecord.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -18,6 +19,8 @@
 #include <vector>
 
 using TechEngine::AssetRef;
+using TechEngine::DroppedMaterial;
+using TechEngine::DroppedMaterialsRecord;
 using TechEngine::Entity;
 using TechEngine::Material;
 using TechEngine::MaterialSlot;
@@ -44,6 +47,12 @@ static Entity createHoldingMesh(AssetEditHarness& edit, const std::string_view n
     return entity;
 }
 
+static std::vector<DroppedMaterialsRecord> rebuildSlotsOf(AssetEditHarness& edit, const std::vector<Entity>& entities) {
+    std::vector<DroppedMaterialsRecord> dropped;
+    rebuildMaterialSlots(edit.scene, edit.cache, edit.sceneHandle, entities, dropped);
+    return dropped;
+}
+
 static const MeshRenderer& rendererOf(const AssetEditHarness& edit, const Entity entity) {
     return edit.scene.getComponent<MeshRenderer>(entity);
 }
@@ -63,7 +72,7 @@ TEST_CASE("a slot that takes a non-null default gets a handle to its Ready entry
     AssetEditHarness edit;
     const Entity entity = createHoldingMesh(edit, "Crate", EDIT_PAINTED_MESH_ID);
 
-    rebuildMaterialSlots(edit.scene, edit.cache, edit.sceneHandle, std::vector<Entity>{entity});
+    rebuildSlotsOf(edit, {entity});
 
     const MeshRenderer& renderer = rendererOf(edit, entity);
     REQUIRE(renderer.slots.size() == 1);
@@ -74,12 +83,12 @@ TEST_CASE("a slot that takes a non-null default gets a handle to its Ready entry
 TEST_CASE("a second rebuild over the same entities acquires nothing more", "[editor][edit][assets]") {
     AssetEditHarness edit;
     const Entity entity = createHoldingMesh(edit, "Crate", EDIT_PAINTED_MESH_ID);
-    rebuildMaterialSlots(edit.scene, edit.cache, edit.sceneHandle, std::vector<Entity>{entity});
+    rebuildSlotsOf(edit, {entity});
     const ResourceHandle<Material> handle = rendererOf(edit, entity).slots.at(0).material.handle;
     std::uint32_t acquiresBefore = 0;
     REQUIRE(edit.cache.getAcquireCount(handle, acquiresBefore));
 
-    rebuildMaterialSlots(edit.scene, edit.cache, edit.sceneHandle, std::vector<Entity>{entity});
+    rebuildSlotsOf(edit, {entity});
 
     std::uint32_t acquiresAfter = 0;
     REQUIRE(edit.cache.getAcquireCount(handle, acquiresAfter));
@@ -93,7 +102,7 @@ TEST_CASE("a material that cannot be held keeps its id with an empty handle, and
     edit.scene.getComponent<MeshRenderer>(lost).slots = {MaterialSlot{"Slot 0", AssetRef<Material>{EDIT_SCENE_ID, {}}}};
     const Entity painted = createHoldingMesh(edit, "Painted", EDIT_PAINTED_MESH_ID);
 
-    rebuildMaterialSlots(edit.scene, edit.cache, edit.sceneHandle, std::vector<Entity>{lost, painted});
+    rebuildSlotsOf(edit, {lost, painted});
 
     const MeshRenderer& lostRenderer = rendererOf(edit, lost);
     REQUIRE(lostRenderer.slots.size() == 1);
@@ -109,7 +118,7 @@ TEST_CASE("a material no file holds is held as Missing, and the slot keeps its i
     const Entity entity = createHoldingMesh(edit, "Lost", EDIT_MESH_ID);
     edit.scene.getComponent<MeshRenderer>(entity).slots = {MaterialSlot{"Slot 0", AssetRef<Material>{EDIT_UNKNOWN_ID, {}}}};
 
-    rebuildMaterialSlots(edit.scene, edit.cache, edit.sceneHandle, std::vector<Entity>{entity});
+    rebuildSlotsOf(edit, {entity});
 
     const MeshRenderer& renderer = rendererOf(edit, entity);
     REQUIRE(renderer.slots.size() == 1);
@@ -129,7 +138,7 @@ TEST_CASE("a renderer whose mesh is not Ready keeps its slot list as it was", "[
     const std::vector<MaterialSlot> before{MaterialSlot{"Old", {}}};
     renderer.slots = before;
 
-    rebuildMaterialSlots(edit.scene, edit.cache, edit.sceneHandle, std::vector<Entity>{entity});
+    rebuildSlotsOf(edit, {entity});
 
     CHECK(rendererOf(edit, entity).slots == before);
 }
@@ -142,7 +151,7 @@ TEST_CASE("an entity that is gone or has no renderer is skipped, and the rest ar
     REQUIRE(bare.valid());
     const Entity painted = createHoldingMesh(edit, "Painted", EDIT_PAINTED_MESH_ID);
 
-    rebuildMaterialSlots(edit.scene, edit.cache, edit.sceneHandle, std::vector<Entity>{gone, bare, painted});
+    rebuildSlotsOf(edit, {gone, bare, painted});
 
     CHECK_FALSE(edit.scene.hasComponent<MeshRenderer>(bare));
     const MeshRenderer& renderer = rendererOf(edit, painted);
@@ -162,4 +171,25 @@ TEST_CASE("the whole-scene rebuild reaches a renderer below a root", "[editor][e
     const MeshRenderer& renderer = rendererOf(edit, child);
     REQUIRE(renderer.slots.size() == 1);
     checkHeldMaterial(edit, renderer.slots[0], EDIT_MATERIAL_ID);
+}
+
+TEST_CASE("a rebuild reports each entity's dropped slots with their material ids, and nothing for an entity that lost none", "[editor][edit][assets]") {
+    AssetEditHarness edit;
+    const Entity customized = createHoldingMesh(edit, "Customized", EDIT_MESH_ID);
+    edit.scene.getComponent<MeshRenderer>(customized).slots = {
+        MaterialSlot{"Glass", AssetRef<Material>{EDIT_MATERIAL_ID, {}}},
+        MaterialSlot{"Slot 0", AssetRef<Material>{EDIT_MATERIAL_ID, {}}},
+        MaterialSlot{"Cleared", {}},
+    };
+    const Entity plain = createHoldingMesh(edit, "Plain", EDIT_MESH_ID);
+    const Entity renamed = createHoldingMesh(edit, "Renamed", EDIT_MESH_ID);
+    edit.scene.getComponent<MeshRenderer>(renamed).slots = {MaterialSlot{"Old", AssetRef<Material>{EDIT_UNKNOWN_ID, {}}}};
+
+    const std::vector<DroppedMaterialsRecord> dropped = rebuildSlotsOf(edit, {customized, plain, renamed});
+
+    REQUIRE(dropped.size() == 2);
+    CHECK(dropped[0].entity == customized);
+    CHECK(dropped[0].materials == std::vector<DroppedMaterial>{DroppedMaterial{"Glass", EDIT_MATERIAL_ID}, DroppedMaterial{"Cleared", ResourceId{}}});
+    CHECK(dropped[1].entity == renamed);
+    CHECK(dropped[1].materials == std::vector<DroppedMaterial>{DroppedMaterial{"Old", EDIT_UNKNOWN_ID}});
 }

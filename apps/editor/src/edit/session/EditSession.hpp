@@ -6,6 +6,7 @@
 
 #include <edit/assets/DeletePreview.hpp>
 #include <edit/session/EditRecord.hpp>
+#include <edit/session/EditTransaction.hpp>
 
 #include <array>
 #include <cstdint>
@@ -39,13 +40,21 @@ namespace TechEngine {
         std::uint64_t m_selectionSequence = 0;
         // Set only while the live scene is the one in this file, so a save never overwrites a file the editor did not load.
         SceneFile m_sceneFile;
+
         std::vector<EditRecord> m_records;
-        // The gesture of the last record kept with one, and the entities it holds a record for.
+        std::vector<EditTransaction> m_transactions;
+        EditTransaction m_openTransaction;
+        bool m_isTransactionOpen = false;
+        // The last gesture begun, and the entities it holds a record for.
         std::uint64_t m_gesture = 0;
         std::unordered_set<Entity> m_gestureEntities;
+
         std::uint64_t m_editRevision = 0;
         std::uint64_t m_savedRevision = 0;
         std::uint64_t m_sceneRevision = 0;
+        // Not the scene's, so a scene switch keeps them.
+        std::unordered_set<ResourceId> m_unsavedAssets;
+
         DeletePreview m_deletePreview;
         // TODO(E11): Play and Stop set this. Until then nothing but a test leaves Stopped.
         PlayState m_playState = PlayState::Stopped;
@@ -68,7 +77,14 @@ namespace TechEngine {
 
         void recordSave();
 
+        // The scene's edits only, never an asset's.
         bool hasUnsavedEdits() const;
+
+        void markAssetUnsaved(ResourceId id);
+
+        void recordAssetSave(ResourceId id);
+
+        const std::unordered_set<ResourceId>& getUnsavedAssets() const;
 
         void setPlayState(PlayState state);
 
@@ -86,16 +102,29 @@ namespace TechEngine {
         bool getSceneFile(SceneFile& out) const;
 
         // A gesture of 0 keeps every record. Otherwise only an entity's first record in the gesture is kept, so a drag of
-        // many frames leaves each entity one record: its value from before the drag.
-        void record(EditRecord record, std::uint64_t gesture = 0);
+        // many frames leaves each entity one record, its value from before the drag, and one transaction.
+        void beginTransaction(std::uint64_t gesture = 0);
+
+        // Only inside a transaction.
+        void record(EditRecord record);
+
+        // A transaction with no records leaves nothing.
+        void commitTransaction();
+
+        void rollbackTransaction();
 
         std::span<const EditRecord> getRecords() const;
+
+        std::span<const EditTransaction> getTransactions() const;
 
         void setDeletePreview(DeletePreview preview);
 
         void buildSnapshot(const Scene& scene, const ComponentRegistry& registry, EditorSnapshot& out) const;
 
     private:
+        // False for a record of an asset edit, which names no entity.
+        static bool findEntity(const EditRecord& record, Entity& out);
+
         void collectComponents(const Scene& scene, const ComponentRegistry& registry, EditorSnapshot& out) const;
 
         void markMixedFields(const Scene& scene, const ComponentTypeRecord& record, ComponentRow& row) const;

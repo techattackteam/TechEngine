@@ -7,6 +7,7 @@
 
 #include <edit/fields/FieldValue.hpp>
 #include <edit/scene/CameraPathCommands.hpp>
+#include <edit/scene/SceneEdit.hpp>
 #include <edit/session/EditRecord.hpp>
 #include <edit/session/EditSession.hpp>
 
@@ -121,19 +122,18 @@ namespace TechEngine {
 
         CameraPathKey& key = scene.getComponent<CameraPathKey>(m_key);
         const ComponentTypeId keyType = componentTypeId<CameraPathKey>();
+        SceneEdit edit(*m_session, scene, "SetCameraPathRampsCommand");
         const float oldSpeedUp = key.speedUp;
         const float oldSlowDown = key.slowDown;
         if (oldSpeedUp != m_speedUp) {
             key.speedUp = m_speedUp;
-            m_session->record(FieldEditRecord{m_key, keyType, CAMERA_PATH_KEY_SPEED_UP_FIELD, FieldValue{oldSpeedUp}});
+            edit.record(FieldEditRecord{m_key, keyType, CAMERA_PATH_KEY_SPEED_UP_FIELD, FieldValue{oldSpeedUp}});
         }
         if (oldSlowDown != m_slowDown) {
             key.slowDown = m_slowDown;
-            m_session->record(FieldEditRecord{m_key, keyType, CAMERA_PATH_KEY_SLOW_DOWN_FIELD, FieldValue{oldSlowDown}});
+            edit.record(FieldEditRecord{m_key, keyType, CAMERA_PATH_KEY_SLOW_DOWN_FIELD, FieldValue{oldSlowDown}});
         }
-        if (oldSpeedUp != m_speedUp || oldSlowDown != m_slowDown) {
-            m_session->recordSceneChange();
-        }
+        edit.commit();
     }
 
     DistributeCameraPathTimesCommand::DistributeCameraPathTimesCommand(EditSession& session, const Entity path, const CameraPathTiming timing, const float value) : m_session(&session), m_path(path), m_timing(timing), m_value(value) {
@@ -188,8 +188,8 @@ namespace TechEngine {
         }
 
         const ComponentTypeId keyType = componentTypeId<CameraPathKey>();
+        SceneEdit edit(*m_session, scene, "DistributeCameraPathTimesCommand");
         float newTime = keys[0].time;
-        bool changed = false;
         for (std::size_t i = 0; i < lengths.size(); i++) {
             newTime += lengths[i] > 0.0f ? lengths[i] * secondsPerMetre : keys[i + 1].time - keys[i].time;
             CameraPathKey& key = scene.getComponent<CameraPathKey>(keys[i + 1].entity);
@@ -198,12 +198,11 @@ namespace TechEngine {
                 continue;
             }
             key.time = newTime;
-            m_session->record(FieldEditRecord{keys[i + 1].entity, keyType, CAMERA_PATH_KEY_TIME_FIELD, FieldValue{oldTime}});
-            changed = true;
+            edit.record(FieldEditRecord{keys[i + 1].entity, keyType, CAMERA_PATH_KEY_TIME_FIELD, FieldValue{oldTime}});
         }
-        if (changed) {
+        if (edit.hasChanged()) {
             CameraPath::orderKeys(scene, m_path);
-            m_session->recordSceneChange();
         }
+        edit.commit();
     }
 }

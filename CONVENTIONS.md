@@ -29,6 +29,7 @@ restate them; it covers what a formatter cannot decide.
 | Functions / methods | `camelCase` | `getParent()`, `setParent()` |
 | Getters | `getSomething()` | `getParent()`, `getChildren()` |
 | Members | `m_camelCase` | `m_frameCount` |
+| **`bool` members** | `m_isCamelCase` | `m_isTransactionOpen` |
 | Locals / params | `camelCase` | `passIndex` |
 | Files (paired `.hpp`/`.cpp`) | `PascalCase`, match primary type | `Log.hpp` / `Log.cpp` |
 | Include path | `<TechEngine/<module>/<utility>/File.hpp>` | `<TechEngine/base/diagnostics/Log.hpp>` |
@@ -40,6 +41,10 @@ restate them; it covers what a formatter cannot decide.
 - **No `te_` / snake_case prefixes on C++ identifiers.** `baseVersion`, not `te_base_version`.
 - Name getters `getSomething()`. Keep predicate names such as `isReady()`, `hasComponent()`
   and `contains()` for boolean questions.
+- **A `bool` member starts with `is`**: `m_isTransactionOpen`, not `m_transactionOpen`, which reads
+  like the transaction itself. Use `is` for a `bool` local too where it reads naturally; `hasEntity`
+  and `found` already read as a yes or no. Older members without it keep their names until their
+  own rename.
 - Include path is always `TechEngine/<module>/`, basename-collision-proof (ADR-008 §1).
 - **`TE_` is what separates a macro from a constant**: both are `SCREAMING_SNAKE`, so the
   prefix carries the distinction. A macro has no namespace; the prefix *is* its namespace.

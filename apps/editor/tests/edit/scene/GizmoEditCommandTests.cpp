@@ -126,6 +126,8 @@ TEST_CASE("a gizmo drag of many frames leaves one record per entity, holding its
     REQUIRE(otherRecord != nullptr);
     checkOldLocal(*activeRecord, activeBefore);
     checkOldLocal(*otherRecord, otherBefore);
+    REQUIRE(edit.session.getTransactions().size() == 1);
+    CHECK(edit.session.getTransactions()[0].recordCount == 2);
 }
 
 TEST_CASE("the next gizmo drag starts its own records, from where the last drag left each entity", "[editor][edit][commands][gizmo]") {
@@ -142,6 +144,7 @@ TEST_CASE("the next gizmo drag starts its own records, from where the last drag 
     const LocalTransformRecord* second = std::get_if<LocalTransformRecord>(&edit.session.getRecords()[1]);
     REQUIRE(second != nullptr);
     checkOldLocal(*second, afterFirstDrag);
+    CHECK(edit.session.getTransactions().size() == 2);
 }
 
 TEST_CASE("gizmo edits with no gesture each leave their own record", "[editor][edit][commands][gizmo]") {
@@ -152,6 +155,7 @@ TEST_CASE("gizmo edits with no gesture each leave their own record", "[editor][e
     applyGizmo(edit, {entity}, entity, composeWorld(Vec3(2.0f, 0.0f, 0.0f), Vec3(0.0f)), NO_GESTURE);
 
     CHECK(edit.session.getRecords().size() == 2);
+    CHECK(edit.session.getTransactions().size() == 2);
 }
 
 TEST_CASE("a gizmo edit moves every other selected entity by the change it makes to the active one", "[editor][edit][commands][gizmo]") {

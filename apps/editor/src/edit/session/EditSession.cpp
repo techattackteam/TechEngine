@@ -1,3 +1,4 @@
+#include <TechEngine/base/diagnostics/Assert.hpp>
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/core/components/Camera.hpp>
 #include <TechEngine/core/components/CameraPath.hpp>
@@ -7,6 +8,7 @@
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 
+#include "TechEngine/base/diagnostics/Log.hpp"
 #include <edit/fields/FieldCollector.hpp>
 #include <edit/session/EditSession.hpp>
 #include <edit/snapshot/EditorSnapshot.hpp>
@@ -63,6 +65,18 @@ namespace TechEngine {
         return m_editRevision != m_savedRevision;
     }
 
+    void EditSession::markAssetUnsaved(const ResourceId id) {
+        m_unsavedAssets.insert(id);
+    }
+
+    void EditSession::recordAssetSave(const ResourceId id) {
+        m_unsavedAssets.erase(id);
+    }
+
+    const std::unordered_set<ResourceId>& EditSession::getUnsavedAssets() const {
+        return m_unsavedAssets;
+    }
+
     void EditSession::setPlayState(const PlayState state) {
         m_playState = state;
     }
@@ -88,6 +102,7 @@ namespace TechEngine {
         m_selection.clear();
         m_active = {};
         m_records.clear();
+        m_transactions.clear();
         m_gesture = 0;
         m_gestureEntities.clear();
         m_cameraPathPreview = {};
@@ -105,27 +120,67 @@ namespace TechEngine {
         return true;
     }
 
-    void EditSession::record(EditRecord record, const std::uint64_t gesture) {
-        if (gesture != 0) {
-            if (gesture != m_gesture) {
-                m_gesture = gesture;
-                m_gestureEntities.clear();
-            }
-            const Entity entity = std::visit(
-                [](const auto& typed) {
-                    return typed.entity;
-                },
-                record);
+    void EditSession::beginTransaction(const std::uint64_t gesture) {
+        TE_CHECK(!m_isTransactionOpen, "A transaction is already open");
+        m_isTransactionOpen = true;
+        m_openTransaction.firstRecord = m_records.size();
+        m_openTransaction.recordCount = 0;
+        m_openTransaction.gesture = gesture;
+        if (gesture != 0 && gesture != m_gesture) {
+            m_gesture = gesture;
+            m_gestureEntities.clear();
+        }
+    }
+
+    void EditSession::record(EditRecord record) {
+        TE_CHECK(m_isTransactionOpen, "A record needs an open transaction");
+        if (m_openTransaction.gesture != 0) {
+            Entity entity;
+            const bool hasEntity = findEntity(record, entity);
+            TE_CHECK(hasEntity, "A gesture keeps one record per entity, so it cannot hold an asset edit");
             const bool firstInGesture = m_gestureEntities.insert(entity).second;
             if (!firstInGesture) {
                 return;
             }
         }
         m_records.push_back(std::move(record));
+        m_openTransaction.recordCount++;
+    }
+
+    void EditSession::commitTransaction() {
+        TE_CHECK(m_isTransactionOpen, "A transaction must be open to commit it");
+        m_isTransactionOpen = false;
+        if (m_openTransaction.recordCount > 0) {
+            if (!m_transactions.empty() && m_transactions.back().gesture != 0 && m_transactions.back().gesture == m_openTransaction.gesture) {
+                m_transactions.back().recordCount += m_openTransaction.recordCount;
+            } else {
+                m_transactions.push_back(m_openTransaction);
+            }
+        }
+    }
+
+    void EditSession::rollbackTransaction() {
+        TE_CHECK(m_isTransactionOpen, "A transaction must be open to rollback it");
+        m_isTransactionOpen = false;
+        if (m_openTransaction.gesture != 0) {
+            // Otherwise the gesture's next frame would skip these entities, and their old values would be lost.
+            for (std::size_t i = m_openTransaction.firstRecord; i < m_records.size(); i++) {
+                Entity entity;
+                const bool hasEntity = findEntity(m_records[i], entity);
+                if (hasEntity) {
+                    m_gestureEntities.erase(entity);
+                }
+            }
+        }
+        m_records.resize(m_openTransaction.firstRecord);
     }
 
     std::span<const EditRecord> EditSession::getRecords() const {
         return m_records;
+    }
+
+    std::span<const EditTransaction> EditSession::getTransactions() const {
+        return m_transactions;
     }
 
     void EditSession::setDeletePreview(DeletePreview preview) {
@@ -160,6 +215,19 @@ namespace TechEngine {
         out.openScene = m_sceneFile;
         out.sceneRevision = m_sceneRevision;
         out.deletePreview = m_deletePreview;
+    }
+
+    bool EditSession::findEntity(const EditRecord& record, Entity& out) {
+        return std::visit(
+            [&out](const auto& typed) {
+                if constexpr (requires { typed.entity; }) {
+                    out = typed.entity;
+                    return true;
+                } else {
+                    return false;
+                }
+            },
+            record);
     }
 
     void EditSession::collectComponents(const Scene& scene, const ComponentRegistry& registry, EditorSnapshot& out) const {

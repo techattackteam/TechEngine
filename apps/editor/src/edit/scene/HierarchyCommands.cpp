@@ -4,6 +4,8 @@
 #include <TechEngine/core/scene/Scene.hpp>
 
 #include <edit/scene/HierarchyCommands.hpp>
+#include <edit/scene/SceneEdit.hpp>
+#include <edit/session/EditRecord.hpp>
 #include <edit/session/EditSession.hpp>
 
 #include <algorithm>
@@ -37,16 +39,10 @@ namespace TechEngine {
     }
 
     void DestroyEntityCommand::apply(Scene& scene) {
-        bool anyDestroyed = false;
+        SceneEdit edit(*m_session, scene, "DestroyEntityCommand");
         std::vector<OrderedParent> orderedParents;
         for (const Entity entity: m_entities) {
-            if (!entity.valid()) {
-                TE_LOGGER_WARN("DestroyEntityCommand applied with an invalid entity");
-                continue;
-            }
-
-            if (!scene.contains(entity)) {
-                TE_LOGGER_WARN("DestroyEntityCommand applied with a dead entity");
+            if (!edit.isLive(entity)) {
                 continue;
             }
 
@@ -58,20 +54,20 @@ namespace TechEngine {
                 TE_LOGGER_WARN("DestroyEntityCommand failed to destroy entity {0}", entity);
                 continue;
             }
-            anyDestroyed = true;
+            edit.markChanged();
             if (ordered != nullptr) {
                 orderedParents.push_back(OrderedParent{ordered->orderUnderParent, parent});
             }
         }
 
-        if (!anyDestroyed) {
+        if (!edit.hasChanged()) {
             return;
         }
         for (const OrderedParent& ordered: orderedParents) {
             ordered.order(scene, ordered.parent);
         }
         m_session->removeDeadFromSelection(scene);
-        m_session->recordSceneChange();
+        edit.commit();
     }
 
     ReparentEntityCommand::ReparentEntityCommand(EditSession& session, const ComponentRegistry& registry, std::vector<Entity> children, const Entity parent, const std::size_t position)
@@ -79,13 +75,9 @@ namespace TechEngine {
     }
 
     void ReparentEntityCommand::apply(Scene& scene) {
+        SceneEdit edit(*m_session, scene, "ReparentEntityCommand");
         for (const Entity child: m_children) {
-            if (!child.valid()) {
-                TE_LOGGER_WARN("ReparentEntityCommand applied with an invalid child");
-                return;
-            }
-            if (!scene.contains(child)) {
-                TE_LOGGER_WARN("ReparentEntityCommand applied with a dead child");
+            if (!edit.isLive(child)) {
                 return;
             }
             if (m_registry->findOrderedByParent(scene, child) != nullptr) {
@@ -94,7 +86,6 @@ namespace TechEngine {
             }
         }
 
-        bool anyMoved = false;
         if (!m_parent.valid()) {
             for (const Entity child: m_children) {
                 if (!scene.getParent(child).valid()) {
@@ -105,11 +96,9 @@ namespace TechEngine {
                     TE_LOGGER_WARN("Failed to make entity {0} a root", child);
                     continue;
                 }
-                anyMoved = true;
+                edit.markChanged();
             }
-            if (anyMoved) {
-                m_session->recordSceneChange();
-            }
+            edit.commit();
             return;
         }
 
@@ -131,11 +120,9 @@ namespace TechEngine {
                 continue;
             }
             previous = child;
-            anyMoved = true;
+            edit.markChanged();
         }
-        if (anyMoved) {
-            m_session->recordSceneChange();
-        }
+        edit.commit();
     }
 
     bool ReparentEntityCommand::isMoved(const Entity entity) const {
@@ -187,14 +174,9 @@ namespace TechEngine {
     }
 
     void RenameEntityCommand::apply(Scene& scene) {
-        bool changed = false;
+        SceneEdit edit(*m_session, scene, "RenameEntityCommand");
         for (Entity entity: m_entities) {
-            if (!entity.valid()) {
-                TE_LOGGER_WARN("RenameEntityCommand applied with an invalid entity");
-                continue;
-            }
-            if (!scene.contains(entity)) {
-                TE_LOGGER_WARN("RenameEntityCommand applied with a dead entity");
+            if (!edit.isLive(entity)) {
                 continue;
             }
             if (m_registry->findOrderedByParent(scene, entity) != nullptr) {
@@ -211,13 +193,10 @@ namespace TechEngine {
             record.entity = entity;
             record.oldName = std::move(name.value);
             name.value = m_name;
-            m_session->record(std::move(record));
-            changed = true;
+            edit.record(std::move(record));
         }
 
-        if (changed) {
-            m_session->recordSceneChange();
-        }
+        edit.commit();
     }
 
     SelectEntityCommand::SelectEntityCommand(EditSession& session, std::vector<Entity> selection, const Entity active, const std::uint64_t sequence) : m_session(&session), m_selection(std::move(selection)), m_active(active), m_sequence(sequence) {

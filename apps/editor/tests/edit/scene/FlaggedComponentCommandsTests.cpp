@@ -130,6 +130,8 @@ TEMPLATE_TEST_CASE("ticking the flag on one entity turns it off on the one that 
     CHECK(turnedOff->field == edit.flagField());
     CHECK(turnedOff->oldValue == FieldValue{true});
     CHECK(findRecord<FieldEditRecord>(records, other) == nullptr);
+    REQUIRE(edit.session.getTransactions().size() == 1);
+    CHECK(edit.session.getTransactions()[0].recordCount == 2);
 }
 
 TEMPLATE_TEST_CASE("ticking the flag on an entity in a loaded scene where several have it leaves only that one, recording each one turned off", "[editor][edit][commands][flag]", CameraMain, DirectionalLightSun, SkyLightActive) {

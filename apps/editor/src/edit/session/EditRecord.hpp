@@ -2,6 +2,7 @@
 
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/core/components/Transform.hpp>
+#include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/ComponentTypeId.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 
@@ -49,5 +50,24 @@ namespace TechEngine {
         std::vector<std::byte> payload;
     };
 
-    using EditRecord = std::variant<FieldEditRecord, RotationEditRecord, RenameRecord, ComponentAddedRecord, ComponentRemovedRecord, LocalTransformRecord>;
+    struct DroppedMaterial {
+        std::string slot;
+        ResourceId material;
+
+        bool operator==(const DroppedMaterial&) const = default;
+    };
+
+    // The slots a mesh change took from a MeshRenderer, because its new mesh does not have them.
+    struct DroppedMaterialsRecord {
+        Entity entity;
+        std::vector<DroppedMaterial> materials;
+    };
+
+    struct AssetFieldEditRecord {
+        ResourceId asset;
+        std::uint32_t field = 0;
+        FieldValue oldValue;
+    };
+
+    using EditRecord = std::variant<FieldEditRecord, RotationEditRecord, RenameRecord, ComponentAddedRecord, ComponentRemovedRecord, LocalTransformRecord, DroppedMaterialsRecord, AssetFieldEditRecord>;
 }

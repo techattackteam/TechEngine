@@ -3,8 +3,8 @@
 #include <TechEngine/core/scene/Scene.hpp>
 
 #include <edit/scene/GizmoEditCommand.hpp>
+#include <edit/scene/SceneEdit.hpp>
 #include <edit/session/EditRecord.hpp>
-#include <edit/session/EditSession.hpp>
 
 #include <utility>
 
@@ -20,14 +20,9 @@ namespace TechEngine {
         // Read before any write: moving an ancestor of the active entity moves the active entity too.
         const Mat4 activeWorld = scene.getComponent<Transform>(m_active).getWorldMatrix();
 
-        bool changed = false;
+        SceneEdit edit(*m_session, scene, "GizmoEditCommand", m_gesture);
         for (const Entity entity: m_entities) {
-            if (!entity.valid()) {
-                TE_LOGGER_WARN("GizmoEditCommand applied with an invalid entity");
-                continue;
-            }
-            if (!scene.contains(entity)) {
-                TE_LOGGER_WARN("GizmoEditCommand applied with a dead entity");
+            if (!edit.isLive(entity)) {
                 continue;
             }
 
@@ -47,13 +42,10 @@ namespace TechEngine {
             LocalTransformRecord record;
             record.entity = entity;
             record.oldLocal = oldLocal;
-            m_session->record(std::move(record), m_gesture);
-            changed = true;
+            edit.record(std::move(record));
         }
 
-        if (changed) {
-            m_session->recordSceneChange();
-        }
+        edit.commit();
     }
 
     Mat4 GizmoEditCommand::getTargetWorld(const Entity entity, const Mat4& entityWorld, const Mat4& activeWorld) const {
