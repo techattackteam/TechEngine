@@ -8,6 +8,8 @@
 #include <TechEngine/core/scene/Scene.hpp>
 #include <TechEngine/core/scene/SceneCommandBuffer.hpp>
 
+#include <catch2/catch_test_macros.hpp>
+
 #include <concepts>
 
 namespace TechEngineTests {
@@ -32,5 +34,12 @@ namespace TechEngineTests {
         registry.registerComponent<TechEngine::Hierarchy>(TechEngine::Hierarchy::tag);
         registry.registerComponent<TechEngine::Transform>(TechEngine::Transform::tag);
         registry.registerComponent<TechEngine::Name>(TechEngine::Name::tag);
+    }
+
+    inline TechEngine::Entity createChild(TechEngine::Scene& scene, const TechEngine::Entity parent) {
+        const TechEngine::Entity child = scene.createEntity();
+        const bool parented = scene.setParent(child, parent, scene.getChildCount(parent));
+        REQUIRE(parented);
+        return child;
     }
 }

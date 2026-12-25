@@ -39,6 +39,7 @@ using TechEngine::SpotCone;
 using TechEngine::SpotLight;
 using TechEngine::Vec3;
 using TechEngine::Writer;
+using TechEngineTests::createChild;
 using TechEngineTests::FieldRecorder;
 using TechEngineTests::RecordedField;
 
@@ -92,13 +93,6 @@ TEST_CASE("a new DirectionalLight is a sun with the real sun's angular diameter"
 
     CHECK(light.sun);
     CHECK(light.angularDiameter == 0.53f);
-}
-
-static Entity createChild(Scene& scene, const Entity parent) {
-    const Entity child = scene.createEntity();
-    const bool parented = scene.setParent(child, parent, scene.getChildren(parent).size());
-    REQUIRE(parented);
-    return child;
 }
 
 static void addDirectionalLight(Scene& scene, const Entity entity, const bool sun) {
@@ -215,64 +209,43 @@ TEST_CASE("a scene saves and loads every SkyLight field", "[core][light][scene]"
 }
 
 template<typename Light, bool Light::* Flag>
-static void checkTwoFlaggedLoadWarnsOnce() {
-    std::vector<std::byte> bytes;
-    {
-        ComponentRegistry registry;
-        TechEngineTests::registerBuiltInSceneComponents(registry);
-        registry.registerComponent<Light, Flag>(Light::tag);
-        Scene source(registry);
-        source.addComponent<Light>(source.createEntity(), Light{});
-        source.addComponent<Light>(source.createEntity(), Light{});
-        SceneAsset{LIGHT_SCENE_ID}.write(source, bytes);
-    }
-
-    ComponentRegistry registry;
+static ComponentRegistry& registerFlaggedLight(ComponentRegistry& registry) {
     TechEngineTests::registerBuiltInSceneComponents(registry);
     registry.registerComponent<Light, Flag>(Light::tag);
-    Scene loaded(registry);
-    const TechEngineTests::LogCaptureGuard logs{TechEngine::Level::Warn};
-
-    SceneAsset asset;
-    REQUIRE(!asset.read(bytes, loaded));
-    CHECK(logs.getMessages().size() == 1);
-    CHECK(ComponentFlag::count(loaded, Flag) == 2);
+    return registry;
 }
 
 template<typename Light, bool Light::* Flag>
-static void checkOneFlaggedLoadDoesNotWarn() {
+static void checkLoadWarnings(const bool isSecondFlagged, const std::size_t expectedWarnings) {
     std::vector<std::byte> bytes;
     {
         ComponentRegistry registry;
-        TechEngineTests::registerBuiltInSceneComponents(registry);
-        registry.registerComponent<Light, Flag>(Light::tag);
-        Scene source(registry);
-        Light cleared;
-        cleared.*Flag = false;
+        Scene source(registerFlaggedLight<Light, Flag>(registry));
+        Light second;
+        second.*Flag = isSecondFlagged;
         source.addComponent<Light>(source.createEntity(), Light{});
-        source.addComponent<Light>(source.createEntity(), cleared);
+        source.addComponent<Light>(source.createEntity(), second);
         SceneAsset{LIGHT_SCENE_ID}.write(source, bytes);
     }
 
     ComponentRegistry registry;
-    TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<Light, Flag>(Light::tag);
-    Scene loaded(registry);
+    Scene loaded(registerFlaggedLight<Light, Flag>(registry));
     const TechEngineTests::LogCaptureGuard logs{TechEngine::Level::Warn};
 
     SceneAsset asset;
     REQUIRE(!asset.read(bytes, loaded));
-    CHECK(logs.getMessages().empty());
+    CHECK(logs.getMessages().size() == expectedWarnings);
+    CHECK(ComponentFlag::count(loaded, Flag) == (isSecondFlagged ? 2 : 1));
 }
 
 TEST_CASE("a loaded scene with two suns or two active sky lights warns once and keeps both", "[core][light][scene][flag]") {
-    checkTwoFlaggedLoadWarnsOnce<DirectionalLight, &DirectionalLight::sun>();
-    checkTwoFlaggedLoadWarnsOnce<SkyLight, &SkyLight::active>();
+    checkLoadWarnings<DirectionalLight, &DirectionalLight::sun>(true, 1);
+    checkLoadWarnings<SkyLight, &SkyLight::active>(true, 1);
 }
 
 TEST_CASE("a loaded scene with one sun or one active sky light does not warn", "[core][light][scene][flag]") {
-    checkOneFlaggedLoadDoesNotWarn<DirectionalLight, &DirectionalLight::sun>();
-    checkOneFlaggedLoadDoesNotWarn<SkyLight, &SkyLight::active>();
+    checkLoadWarnings<DirectionalLight, &DirectionalLight::sun>(false, 0);
+    checkLoadWarnings<SkyLight, &SkyLight::active>(false, 0);
 }
 
 TEST_CASE("a new SkyLight is active, draws as the background, names no image and leaves the image unscaled", "[core][light]") {

@@ -82,6 +82,17 @@ static std::vector<std::byte> writeShaderNamed(const ResourceId id) {
     return bytes;
 }
 
+static std::vector<std::byte> writeVersion(const std::uint16_t version, const std::vector<ResourceId>& shaders) {
+    std::vector<std::byte> bytes;
+    Writer writer{bytes};
+    writer.writeHeader(TechEngine::BlobKind{TechEngine::RENDERER_SETTINGS_KIND.magic, version});
+    writer.write(SETTINGS_ID.value());
+    for (const ResourceId shader: shaders) {
+        writer.write(shader.value());
+    }
+    return bytes;
+}
+
 class RendererSettingsLoadHarness {
 public:
     TechEngine::JobSystem jobs;
@@ -92,6 +103,12 @@ public:
         cache.setSource(source);
         cache.registerLoader<RendererSettings>(TechEngine::RENDERER_SETTINGS_KIND, TechEngine::RENDERER_SETTINGS_TYPE_TAG, &RendererSettings::loadPayload);
         cache.registerLoader<Shader>(TechEngine::SHADER_KIND, TechEngine::SHADER_TYPE_TAG, &Shader::loadPayload);
+    }
+
+    void addShadersAfterForward() {
+        for (const ResourceId id: {SHAPE_SHADER_ID, GRID_SHADER_ID, FINAL_SHADER_ID, DFG_SHADER_ID, SKY_SHADER_ID, SKY_CUBE_SHADER_ID, SKY_PREFILTER_SHADER_ID, SKY_SH_SHADER_ID}) {
+            source.addAsset(id, writeShaderNamed(id));
+        }
     }
 };
 
@@ -180,126 +197,56 @@ TEST_CASE("read rejects renderer settings bytes that break the container and lea
     }
 
     SECTION("a version 7 settings asset, which held no anti-aliasing") {
-        std::vector<std::byte> older;
-        Writer writer{older};
-        writer.writeHeader(TechEngine::BlobKind{TechEngine::RENDERER_SETTINGS_KIND.magic, 7});
-        writer.write(SETTINGS_ID.value());
-        writer.write(FORWARD_SHADER_ID.value());
-        writer.write(SHAPE_SHADER_ID.value());
-        writer.write(GRID_SHADER_ID.value());
-        writer.write(FINAL_SHADER_ID.value());
-        writer.write(DFG_SHADER_ID.value());
-        writer.write(SKY_SHADER_ID.value());
-        writer.write(SKY_CUBE_SHADER_ID.value());
-        writer.write(SKY_PREFILTER_SHADER_ID.value());
-        writer.write(SKY_SH_SHADER_ID.value());
-        writer.write(static_cast<std::uint8_t>(TechEngine::Tonemap::PbrNeutral));
-        bytes = std::move(older);
+        bytes = writeVersion(7, {FORWARD_SHADER_ID, SHAPE_SHADER_ID, GRID_SHADER_ID, FINAL_SHADER_ID, DFG_SHADER_ID, SKY_SHADER_ID, SKY_CUBE_SHADER_ID, SKY_PREFILTER_SHADER_ID, SKY_SH_SHADER_ID});
+        bytes.push_back(static_cast<std::byte>(TechEngine::Tonemap::PbrNeutral));
         expected = ReadError::BadVersion;
     }
 
     SECTION("a version 6 settings asset, which named no sky cube, sky prefilter or sky SH shader") {
-        std::vector<std::byte> older;
-        Writer writer{older};
-        writer.writeHeader(TechEngine::BlobKind{TechEngine::RENDERER_SETTINGS_KIND.magic, 6});
-        writer.write(SETTINGS_ID.value());
-        writer.write(FORWARD_SHADER_ID.value());
-        writer.write(SHAPE_SHADER_ID.value());
-        writer.write(GRID_SHADER_ID.value());
-        writer.write(FINAL_SHADER_ID.value());
-        writer.write(DFG_SHADER_ID.value());
-        writer.write(SKY_SHADER_ID.value());
-        writer.write(static_cast<std::uint8_t>(TechEngine::Tonemap::PbrNeutral));
-        bytes = std::move(older);
+        bytes = writeVersion(6, {FORWARD_SHADER_ID, SHAPE_SHADER_ID, GRID_SHADER_ID, FINAL_SHADER_ID, DFG_SHADER_ID, SKY_SHADER_ID});
+        bytes.push_back(static_cast<std::byte>(TechEngine::Tonemap::PbrNeutral));
         expected = ReadError::BadVersion;
     }
 
     SECTION("a version 5 settings asset, which named no sky shader") {
-        std::vector<std::byte> older;
-        Writer writer{older};
-        writer.writeHeader(TechEngine::BlobKind{TechEngine::RENDERER_SETTINGS_KIND.magic, 5});
-        writer.write(SETTINGS_ID.value());
-        writer.write(FORWARD_SHADER_ID.value());
-        writer.write(SHAPE_SHADER_ID.value());
-        writer.write(GRID_SHADER_ID.value());
-        writer.write(FINAL_SHADER_ID.value());
-        writer.write(DFG_SHADER_ID.value());
-        writer.write(static_cast<std::uint8_t>(TechEngine::Tonemap::PbrNeutral));
-        bytes = std::move(older);
+        bytes = writeVersion(5, {FORWARD_SHADER_ID, SHAPE_SHADER_ID, GRID_SHADER_ID, FINAL_SHADER_ID, DFG_SHADER_ID});
+        bytes.push_back(static_cast<std::byte>(TechEngine::Tonemap::PbrNeutral));
         expected = ReadError::BadVersion;
     }
 
     SECTION("a version 4 settings asset, which named no DFG shader") {
-        std::vector<std::byte> older;
-        Writer writer{older};
-        writer.writeHeader(TechEngine::BlobKind{TechEngine::RENDERER_SETTINGS_KIND.magic, 4});
-        writer.write(SETTINGS_ID.value());
-        writer.write(FORWARD_SHADER_ID.value());
-        writer.write(SHAPE_SHADER_ID.value());
-        writer.write(GRID_SHADER_ID.value());
-        writer.write(FINAL_SHADER_ID.value());
-        writer.write(static_cast<std::uint8_t>(TechEngine::Tonemap::PbrNeutral));
-        bytes = std::move(older);
+        bytes = writeVersion(4, {FORWARD_SHADER_ID, SHAPE_SHADER_ID, GRID_SHADER_ID, FINAL_SHADER_ID});
+        bytes.push_back(static_cast<std::byte>(TechEngine::Tonemap::PbrNeutral));
         expected = ReadError::BadVersion;
     }
 
     SECTION("a version 3 settings asset, which named no final shader and no tonemap") {
-        std::vector<std::byte> older;
-        Writer writer{older};
-        writer.writeHeader(TechEngine::BlobKind{TechEngine::RENDERER_SETTINGS_KIND.magic, 3});
-        writer.write(SETTINGS_ID.value());
-        writer.write(FORWARD_SHADER_ID.value());
-        writer.write(SHAPE_SHADER_ID.value());
-        writer.write(GRID_SHADER_ID.value());
-        bytes = std::move(older);
+        bytes = writeVersion(3, {FORWARD_SHADER_ID, SHAPE_SHADER_ID, GRID_SHADER_ID});
         expected = ReadError::BadVersion;
     }
 
     SECTION("bytes cut right after the id") {
-        std::vector<std::byte> cut;
-        Writer writer{cut};
-        writer.writeHeader(TechEngine::RENDERER_SETTINGS_KIND);
-        writer.write(SETTINGS_ID.value());
-        bytes = std::move(cut);
+        bytes = writeVersion(TechEngine::RENDERER_SETTINGS_KIND.version, {});
         expected = ReadError::Truncated;
     }
 
     SECTION("a version 2 settings asset, which named only a forward shader") {
-        std::vector<std::byte> older;
-        Writer writer{older};
-        writer.writeHeader(TechEngine::BlobKind{TechEngine::RENDERER_SETTINGS_KIND.magic, 2});
-        writer.write(SETTINGS_ID.value());
-        writer.write(FORWARD_SHADER_ID.value());
-        bytes = std::move(older);
+        bytes = writeVersion(2, {FORWARD_SHADER_ID});
         expected = ReadError::BadVersion;
     }
 
     SECTION("a version 1 settings asset, which named a vertex and a fragment shader") {
-        std::vector<std::byte> older;
-        Writer writer{older};
-        writer.writeHeader(TechEngine::BlobKind{TechEngine::RENDERER_SETTINGS_KIND.magic, 1});
-        writer.write(SETTINGS_ID.value());
-        writer.write(FORWARD_SHADER_ID.value());
-        writer.write(FORWARD_SHADER_ID.value());
-        bytes = std::move(older);
+        bytes = writeVersion(1, {FORWARD_SHADER_ID, FORWARD_SHADER_ID});
         expected = ReadError::BadVersion;
     }
 
     SECTION("a version 0 settings asset") {
-        std::vector<std::byte> older;
-        Writer writer{older};
-        writer.writeHeader(TechEngine::BlobKind{TechEngine::RENDERER_SETTINGS_KIND.magic, 0});
-        writer.write(SETTINGS_ID.value());
-        bytes = std::move(older);
+        bytes = writeVersion(0, {});
         expected = ReadError::BadVersion;
     }
 
     SECTION("a newer settings version") {
-        std::vector<std::byte> newer;
-        Writer writer{newer};
-        writer.writeHeader(TechEngine::BlobKind{TechEngine::RENDERER_SETTINGS_KIND.magic, static_cast<std::uint16_t>(TechEngine::RENDERER_SETTINGS_KIND.version + 1)});
-        writer.write(SETTINGS_ID.value());
-        bytes = std::move(newer);
+        bytes = writeVersion(static_cast<std::uint16_t>(TechEngine::RENDERER_SETTINGS_KIND.version + 1), {});
         expected = ReadError::BadVersion;
     }
 
@@ -374,14 +321,7 @@ TEST_CASE("a cache loads renderer settings together with the shaders they name",
     const RendererSettings written = makeSettings();
     harness.source.addAsset(SETTINGS_ID, writeSettings(written));
     harness.source.addAsset(FORWARD_SHADER_ID, writeShaderNamed(FORWARD_SHADER_ID));
-    harness.source.addAsset(SHAPE_SHADER_ID, writeShaderNamed(SHAPE_SHADER_ID));
-    harness.source.addAsset(GRID_SHADER_ID, writeShaderNamed(GRID_SHADER_ID));
-    harness.source.addAsset(FINAL_SHADER_ID, writeShaderNamed(FINAL_SHADER_ID));
-    harness.source.addAsset(DFG_SHADER_ID, writeShaderNamed(DFG_SHADER_ID));
-    harness.source.addAsset(SKY_SHADER_ID, writeShaderNamed(SKY_SHADER_ID));
-    harness.source.addAsset(SKY_CUBE_SHADER_ID, writeShaderNamed(SKY_CUBE_SHADER_ID));
-    harness.source.addAsset(SKY_PREFILTER_SHADER_ID, writeShaderNamed(SKY_PREFILTER_SHADER_ID));
-    harness.source.addAsset(SKY_SH_SHADER_ID, writeShaderNamed(SKY_SH_SHADER_ID));
+    harness.addShadersAfterForward();
     ResourceHandle<RendererSettings> handle;
 
     REQUIRE(harness.cache.request(SETTINGS_ID, handle) == std::error_code{});
@@ -414,14 +354,7 @@ TEST_CASE("a shader the renderer settings name that does not load fails the load
     std::vector<std::byte> broken = writeShaderNamed(FORWARD_SHADER_ID);
     broken.resize(broken.size() - 1);
     harness.source.addAsset(FORWARD_SHADER_ID, std::move(broken));
-    harness.source.addAsset(SHAPE_SHADER_ID, writeShaderNamed(SHAPE_SHADER_ID));
-    harness.source.addAsset(GRID_SHADER_ID, writeShaderNamed(GRID_SHADER_ID));
-    harness.source.addAsset(FINAL_SHADER_ID, writeShaderNamed(FINAL_SHADER_ID));
-    harness.source.addAsset(DFG_SHADER_ID, writeShaderNamed(DFG_SHADER_ID));
-    harness.source.addAsset(SKY_SHADER_ID, writeShaderNamed(SKY_SHADER_ID));
-    harness.source.addAsset(SKY_CUBE_SHADER_ID, writeShaderNamed(SKY_CUBE_SHADER_ID));
-    harness.source.addAsset(SKY_PREFILTER_SHADER_ID, writeShaderNamed(SKY_PREFILTER_SHADER_ID));
-    harness.source.addAsset(SKY_SH_SHADER_ID, writeShaderNamed(SKY_SH_SHADER_ID));
+    harness.addShadersAfterForward();
     ResourceHandle<RendererSettings> handle;
 
     REQUIRE(harness.cache.request(SETTINGS_ID, handle) == std::error_code{});
