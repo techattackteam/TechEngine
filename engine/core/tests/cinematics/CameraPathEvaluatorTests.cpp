@@ -584,13 +584,17 @@ TEST_CASE("keys that share a look-at target orbit it with the target dead centre
     CHECK(std::abs(glm::dot(sampleAt(missing.build(), 0.0f).rotation, rotation)) == Approx(1.0f));
 }
 
+static CameraPathEvaluator buildLinearPath(const bool isLooping) {
+    CameraPath settings;
+    settings.loop = isLooping;
+    CameraPathScene fixture(settings);
+    fixture.addKey(1.0f, Vec3(0.0f), CameraPathInterpolation::Linear);
+    fixture.addKey(3.0f, Vec3(10.0f, 0.0f, 0.0f), CameraPathInterpolation::Linear);
+    return fixture.build();
+}
+
 TEST_CASE("a looping path wraps to its first key and counts the wrap as a cut, and a path that does not loop stops on its last key", "[core][camera][path]") {
-    CameraPath looping;
-    looping.loop = true;
-    CameraPathScene loop(looping);
-    loop.addKey(1.0f, Vec3(0.0f), CameraPathInterpolation::Linear);
-    loop.addKey(3.0f, Vec3(10.0f, 0.0f, 0.0f), CameraPathInterpolation::Linear);
-    const CameraPathEvaluator loopEvaluator = loop.build();
+    const CameraPathEvaluator loopEvaluator = buildLinearPath(true);
 
     CHECK(near(sampleAt(loopEvaluator, 1.5f).position, Vec3(2.5f, 0.0f, 0.0f)));
     CHECK(near(sampleAt(loopEvaluator, 3.5f).position, Vec3(2.5f, 0.0f, 0.0f)));
@@ -602,10 +606,7 @@ TEST_CASE("a looping path wraps to its first key and counts the wrap as a cut, a
     CHECK_FALSE(loopEvaluator.crossesCut(3.1f, 4.9f));
     CHECK_FALSE(loopEvaluator.crossesCut(1.0f, 2.9f));
 
-    CameraPathScene once;
-    once.addKey(1.0f, Vec3(0.0f), CameraPathInterpolation::Linear);
-    once.addKey(3.0f, Vec3(10.0f, 0.0f, 0.0f), CameraPathInterpolation::Linear);
-    const CameraPathEvaluator onceEvaluator = once.build();
+    const CameraPathEvaluator onceEvaluator = buildLinearPath(false);
     CHECK(near(sampleAt(onceEvaluator, 0.0f).position, Vec3(0.0f)));
     CHECK(near(sampleAt(onceEvaluator, 3.5f).position, Vec3(10.0f, 0.0f, 0.0f)));
     CHECK(near(sampleAt(onceEvaluator, 100.0f).position, Vec3(10.0f, 0.0f, 0.0f)));
@@ -683,22 +684,14 @@ TEST_CASE("a rebuild replaces the keys getKeys lists, and a path with no keys li
 }
 
 TEST_CASE("toPathTime wraps a looping path's time into its keys' span and clamps a path that does not loop", "[core][camera][path]") {
-    CameraPath looping;
-    looping.loop = true;
-    CameraPathScene loop(looping);
-    loop.addKey(1.0f, Vec3(0.0f), CameraPathInterpolation::Linear);
-    loop.addKey(3.0f, Vec3(10.0f, 0.0f, 0.0f), CameraPathInterpolation::Linear);
-    const CameraPathEvaluator loopEvaluator = loop.build();
+    const CameraPathEvaluator loopEvaluator = buildLinearPath(true);
     CHECK(loopEvaluator.toPathTime(2.0f) == Approx(2.0f));
     CHECK(loopEvaluator.toPathTime(3.5f) == Approx(1.5f));
     CHECK(loopEvaluator.toPathTime(7.5f) == Approx(1.5f));
     CHECK(loopEvaluator.toPathTime(0.5f) == Approx(2.5f));
     CHECK(loopEvaluator.toPathTime(3.0f) == Approx(1.0f));
 
-    CameraPathScene once;
-    once.addKey(1.0f, Vec3(0.0f), CameraPathInterpolation::Linear);
-    once.addKey(3.0f, Vec3(10.0f, 0.0f, 0.0f), CameraPathInterpolation::Linear);
-    const CameraPathEvaluator onceEvaluator = once.build();
+    const CameraPathEvaluator onceEvaluator = buildLinearPath(false);
     CHECK(onceEvaluator.toPathTime(0.0f) == 1.0f);
     CHECK(onceEvaluator.toPathTime(2.0f) == 2.0f);
     CHECK(onceEvaluator.toPathTime(100.0f) == 3.0f);
