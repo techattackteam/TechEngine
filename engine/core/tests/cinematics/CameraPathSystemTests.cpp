@@ -97,8 +97,7 @@ public:
     }
 
     Entity addKey(const Entity path, const CameraPathKey& key, const Vec3& position) {
-        const Entity entity = scene.createEntity();
-        REQUIRE(scene.setParent(entity, path, scene.getChildren(path).size()));
+        const Entity entity = TechEngineTests::createChild(scene, path);
         TransformValues local;
         local.position = position;
         REQUIRE(scene.getComponent<Transform>(entity).setLocal(local));

@@ -29,6 +29,7 @@ using TechEngine::FieldLabels;
 using TechEngine::ResourceId;
 using TechEngine::Scene;
 using TechEngine::SceneAsset;
+using TechEngineTests::createChild;
 using TechEngineTests::FieldRecorder;
 using TechEngineTests::RecordedField;
 
@@ -39,13 +40,6 @@ static ComponentRegistry& registerCameraComponents(ComponentRegistry& registry) 
     TechEngineTests::registerBuiltInSceneComponents(registry);
     registry.registerComponent<Camera, &Camera::main>(Camera::tag);
     return registry;
-}
-
-static Entity createChild(Scene& scene, const Entity parent) {
-    const Entity child = scene.createEntity();
-    const bool parented = scene.setParent(child, parent, scene.getChildren(parent).size());
-    REQUIRE(parented);
-    return child;
 }
 
 static void addCamera(Scene& scene, const Entity entity, const bool main) {

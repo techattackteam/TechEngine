@@ -39,6 +39,7 @@ using TechEngine::SpotCone;
 using TechEngine::SpotLight;
 using TechEngine::Vec3;
 using TechEngine::Writer;
+using TechEngineTests::createChild;
 using TechEngineTests::FieldRecorder;
 using TechEngineTests::RecordedField;
 
@@ -92,13 +93,6 @@ TEST_CASE("a new DirectionalLight is a sun with the real sun's angular diameter"
 
     CHECK(light.sun);
     CHECK(light.angularDiameter == 0.53f);
-}
-
-static Entity createChild(Scene& scene, const Entity parent) {
-    const Entity child = scene.createEntity();
-    const bool parented = scene.setParent(child, parent, scene.getChildren(parent).size());
-    REQUIRE(parented);
-    return child;
 }
 
 static void addDirectionalLight(Scene& scene, const Entity entity, const bool sun) {

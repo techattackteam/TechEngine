@@ -60,8 +60,7 @@ struct CameraPathScene {
     }
 
     Entity addKey(const CameraPathKey& key, const Vec3& position, const Quat& rotation = Quat(1.0f, 0.0f, 0.0f, 0.0f)) {
-        const Entity entity = scene.createEntity();
-        REQUIRE(scene.setParent(entity, path, scene.getChildren(path).size()));
+        const Entity entity = TechEngineTests::createChild(scene, path);
         TransformValues local;
         local.position = position;
         local.rotation = rotation;
