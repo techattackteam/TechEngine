@@ -238,6 +238,8 @@ namespace TechEngine {
 
         void propagateTransformSubtree(Entity root);
 
+        static bool decomposeLocalMatrix(const Mat4& matrix, TransformValues& result);
+
         bool isSystemExecuting() const;
 
         bool immediateStructuralMutationAllowed() const;
