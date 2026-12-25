@@ -240,6 +240,8 @@ namespace TechEngine {
 
         static bool decomposeLocalMatrix(const Mat4& matrix, TransformValues& result);
 
+        static bool decomposeRelativeTo(const Mat4& parentWorld, const Mat4& world, TransformValues& local);
+
         bool isSystemExecuting() const;
 
         bool immediateStructuralMutationAllowed() const;

@@ -106,6 +106,14 @@ namespace TechEngine {
         return true;
     }
 
+    bool Scene::decomposeRelativeTo(const Mat4& parentWorld, const Mat4& world, TransformValues& local) {
+        const float determinant = glm::determinant(Mat3(parentWorld));
+        if (!std::isfinite(determinant) || determinant == 0.0f) {
+            return false;
+        }
+        return decomposeLocalMatrix(glm::inverse(parentWorld) * world, local);
+    }
+
     Scene::Scene(ComponentRegistry& registry) : m_registry(&registry), m_storage(std::make_unique<ArchetypeStorage>(registry)), m_querySource(m_storage.get()) {
     }
 
@@ -247,11 +255,7 @@ namespace TechEngine {
         if (parent.valid() && !fromLocalToWorld(parent, parentWorld)) {
             return false;
         }
-        const float determinant = glm::determinant(Mat3(parentWorld));
-        if (!std::isfinite(determinant) || determinant == 0.0f) {
-            return false;
-        }
-        return decomposeLocalMatrix(glm::inverse(parentWorld) * world, local);
+        return decomposeRelativeTo(parentWorld, world, local);
     }
 
     void Scene::propagateTransforms() {
@@ -340,13 +344,9 @@ namespace TechEngine {
         if (!fromLocalToWorld(child, childWorld) || !fromLocalToWorld(parent, parentWorld)) {
             return false;
         }
-        const float determinant = glm::determinant(Mat3(parentWorld));
-        if (!std::isfinite(determinant) || determinant == 0.0f) {
-            return false;
-        }
 
         TransformValues newLocal;
-        if (!decomposeLocalMatrix(glm::inverse(parentWorld) * childWorld, newLocal) || !setParent(child, parent, position)) {
+        if (!decomposeRelativeTo(parentWorld, childWorld, newLocal) || !setParent(child, parent, position)) {
             return false;
         }
         const bool updated = getComponent<Transform>(child).setLocal(newLocal);
