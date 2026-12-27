@@ -11,7 +11,6 @@
 #include <scene/ArchetypeStorage.hpp>
 
 #include <glm/glm.hpp>
-#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
@@ -28,10 +27,6 @@ namespace TechEngine {
     };
 
     static thread_local SceneExecutionState g_sceneExecutionState;
-
-    static Mat4 transformMatrix(const TransformValues& values) {
-        return glm::translate(Mat4(1.0f), values.position) * glm::mat4_cast(values.rotation) * glm::scale(Mat4(1.0f), values.scale);
-    }
 
     static float frobeniusNorm(const Mat3& matrix) {
         return std::sqrt(glm::dot(matrix[0], matrix[0]) + glm::dot(matrix[1], matrix[1]) + glm::dot(matrix[2], matrix[2]));
@@ -78,7 +73,7 @@ namespace TechEngine {
         return true;
     }
 
-    static bool decomposeLocalMatrix(const Mat4& matrix, TransformValues& result) {
+    bool Scene::decomposeLocalMatrix(const Mat4& matrix, TransformValues& result) {
         constexpr float tolerance = 0.0001f;
         Vec3 axes[3] = {Vec3(matrix[0]), Vec3(matrix[1]), Vec3(matrix[2])};
         Vec3 scale;
@@ -97,7 +92,7 @@ namespace TechEngine {
         }
 
         const TransformValues candidate = {Vec3(matrix[3]), glm::quat_cast(Mat3(axes[0], axes[1], axes[2])), scale};
-        const Mat4 reconstructed = transformMatrix(candidate);
+        const Mat4 reconstructed = Transform::toMatrix(candidate);
         for (int column = 0; column < 4; column++) {
             for (int row = 0; row < 4; row++) {
                 const float expected = matrix[column][row];
@@ -109,6 +104,14 @@ namespace TechEngine {
         }
         result = candidate;
         return true;
+    }
+
+    bool Scene::decomposeRelativeTo(const Mat4& parentWorld, const Mat4& world, TransformValues& local) {
+        const float determinant = glm::determinant(Mat3(parentWorld));
+        if (!std::isfinite(determinant) || determinant == 0.0f) {
+            return false;
+        }
+        return decomposeLocalMatrix(glm::inverse(parentWorld) * world, local);
     }
 
     Scene::Scene(ComponentRegistry& registry) : m_registry(&registry), m_storage(std::make_unique<ArchetypeStorage>(registry)), m_querySource(m_storage.get()) {
@@ -233,14 +236,14 @@ namespace TechEngine {
             if (!hasComponent<Transform>(entity)) {
                 return false;
             }
-            current = transformMatrix(getComponent<Transform>(entity).getLocal()) * current;
+            current = Transform::toMatrix(getComponent<Transform>(entity).getLocal()) * current;
         }
         world = current;
         return true;
     }
 
     bool Scene::fromWorldToLocal(const Entity entity, const TransformValues& world, TransformValues& local) const {
-        return fromWorldToLocal(entity, transformMatrix(world), local);
+        return fromWorldToLocal(entity, Transform::toMatrix(world), local);
     }
 
     bool Scene::fromWorldToLocal(const Entity entity, const Mat4& world, TransformValues& local) const {
@@ -252,11 +255,7 @@ namespace TechEngine {
         if (parent.valid() && !fromLocalToWorld(parent, parentWorld)) {
             return false;
         }
-        const float determinant = glm::determinant(Mat3(parentWorld));
-        if (!std::isfinite(determinant) || determinant == 0.0f) {
-            return false;
-        }
-        return decomposeLocalMatrix(glm::inverse(parentWorld) * world, local);
+        return decomposeRelativeTo(parentWorld, world, local);
     }
 
     void Scene::propagateTransforms() {
@@ -345,13 +344,9 @@ namespace TechEngine {
         if (!fromLocalToWorld(child, childWorld) || !fromLocalToWorld(parent, parentWorld)) {
             return false;
         }
-        const float determinant = glm::determinant(Mat3(parentWorld));
-        if (!std::isfinite(determinant) || determinant == 0.0f) {
-            return false;
-        }
 
         TransformValues newLocal;
-        if (!decomposeLocalMatrix(glm::inverse(parentWorld) * childWorld, newLocal) || !setParent(child, parent, position)) {
+        if (!decomposeRelativeTo(parentWorld, childWorld, newLocal) || !setParent(child, parent, position)) {
             return false;
         }
         const bool updated = getComponent<Transform>(child).setLocal(newLocal);

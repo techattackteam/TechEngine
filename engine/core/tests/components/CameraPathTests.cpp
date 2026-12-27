@@ -35,6 +35,7 @@ using TechEngine::Name;
 using TechEngine::ResourceId;
 using TechEngine::Scene;
 using TechEngine::SceneAsset;
+using TechEngineTests::createChild;
 using TechEngineTests::FieldRecorder;
 using TechEngineTests::RecordedField;
 
@@ -45,13 +46,6 @@ static ComponentRegistry& registerCameraPathComponents(ComponentRegistry& regist
     registry.registerComponent<CameraPath, &CameraPath::active>(CameraPath::tag);
     registry.registerComponent<CameraPathKey>(CameraPathKey::tag, &CameraPath::orderKeys);
     return registry;
-}
-
-static Entity createChild(Scene& scene, const Entity parent) {
-    const Entity child = scene.createEntity();
-    const bool parented = scene.setParent(child, parent, scene.getChildren(parent).size());
-    REQUIRE(parented);
-    return child;
 }
 
 static Entity addPath(Scene& scene, const bool active) {

@@ -18,7 +18,6 @@
 #include <string_view>
 #include <typeindex>
 #include <utility>
-#include <vector>
 
 template<std::size_t Index>
 using GraphComponent = TechEngineTests::IndexedComponent<Index>;

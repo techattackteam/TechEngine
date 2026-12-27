@@ -58,34 +58,12 @@ namespace TechEngine {
 
         template<ComponentValue T>
         bool addComponent(const Entity entity, const T& value) {
-            checkStructuralMutationAllowed();
-            const EntityLocation* location = m_entities.location(entity);
-            const ComponentDenseId type = denseId<T>();
-            if (location == nullptr || location->archetype->contains(type)) {
-                return false;
-            }
-
-            Archetype::Edge& edge = addEdge(*location->archetype, type);
-            move(entity, *location, edge, [type, &value](Archetype& destination, const std::size_t destinationRow) {
-                auto& storage = static_cast<ComponentStorage<T>&>(*destination.m_columns.at(type));
-                storage.set(destinationRow, value);
-            });
-            return true;
+            return addComponent(entity, denseId<T>(), &value);
         }
 
         template<ComponentValue T>
         bool removeComponent(const Entity entity) {
-            checkStructuralMutationAllowed();
-            const EntityLocation* location = m_entities.location(entity);
-            const ComponentDenseId type = denseId<T>();
-            if (location == nullptr || !location->archetype->contains(type)) {
-                return false;
-            }
-
-            Archetype::Edge& edge = removeEdge(*location->archetype, type);
-            move(entity, *location, edge, [](Archetype&, std::size_t) {
-            });
-            return true;
+            return removeComponent(entity, denseId<T>());
         }
 
         bool addComponent(Entity entity, ComponentDenseId type, const void* value);

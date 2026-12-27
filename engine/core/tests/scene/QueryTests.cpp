@@ -1,5 +1,4 @@
 #include <TechEngine/core/components/Hierarchy.hpp>
-#include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
 #include <TechEngine/core/scene/Query.hpp>
 #include <TechEngine/core/scene/Scene.hpp>

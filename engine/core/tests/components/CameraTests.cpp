@@ -29,6 +29,7 @@ using TechEngine::FieldLabels;
 using TechEngine::ResourceId;
 using TechEngine::Scene;
 using TechEngine::SceneAsset;
+using TechEngineTests::createChild;
 using TechEngineTests::FieldRecorder;
 using TechEngineTests::RecordedField;
 
@@ -39,13 +40,6 @@ static ComponentRegistry& registerCameraComponents(ComponentRegistry& registry) 
     TechEngineTests::registerBuiltInSceneComponents(registry);
     registry.registerComponent<Camera, &Camera::main>(Camera::tag);
     return registry;
-}
-
-static Entity createChild(Scene& scene, const Entity parent) {
-    const Entity child = scene.createEntity();
-    const bool parented = scene.setParent(child, parent, scene.getChildren(parent).size());
-    REQUIRE(parented);
-    return child;
 }
 
 static void addCamera(Scene& scene, const Entity entity, const bool main) {
@@ -160,13 +154,7 @@ TEST_CASE("finding a main camera clears the flag, so a scene that loses it warns
     CHECK(countNoCameraWarnings(logs) == 2);
 }
 
-TEST_CASE("a scene saves and loads every Camera field", "[core][camera][scene]") {
-    Camera saved;
-    saved.verticalFieldOfView = 45.0f;
-    saved.nearPlane = 0.25f;
-    saved.farPlane = 250.0f;
-    saved.exposure = 9.5f;
-    saved.main = false;
+static Camera saveAndLoad(const Camera& saved) {
     std::vector<std::byte> bytes;
     {
         ComponentRegistry registry;
@@ -183,7 +171,19 @@ TEST_CASE("a scene saves and loads every Camera field", "[core][camera][scene]")
     const std::vector<Entity> roots = loaded.getRoots();
     REQUIRE(roots.size() == 1);
     REQUIRE(loaded.hasComponent<Camera>(roots[0]));
-    const Camera& camera = loaded.getComponent<Camera>(roots[0]);
+    return loaded.getComponent<Camera>(roots[0]);
+}
+
+TEST_CASE("a scene saves and loads every Camera field", "[core][camera][scene]") {
+    Camera saved;
+    saved.verticalFieldOfView = 45.0f;
+    saved.nearPlane = 0.25f;
+    saved.farPlane = 250.0f;
+    saved.exposure = 9.5f;
+    saved.main = false;
+
+    const Camera camera = saveAndLoad(saved);
+
     CHECK(camera.verticalFieldOfView == saved.verticalFieldOfView);
     CHECK(camera.nearPlane == saved.nearPlane);
     CHECK(camera.farPlane == saved.farPlane);
@@ -194,22 +194,8 @@ TEST_CASE("a scene saves and loads every Camera field", "[core][camera][scene]")
 TEST_CASE("a scene does not save a camera's cut count, so a loaded camera starts at zero", "[core][camera][scene]") {
     Camera saved;
     saved.cutCount = 7;
-    std::vector<std::byte> bytes;
-    {
-        ComponentRegistry registry;
-        Scene source(registerCameraComponents(registry));
-        source.addComponent<Camera>(source.createEntity(), saved);
-        SceneAsset{CAMERA_SCENE_ID}.write(source, bytes);
-    }
 
-    ComponentRegistry registry;
-    Scene loaded(registerCameraComponents(registry));
-    SceneAsset asset;
-    const std::error_code readError = asset.read(bytes, loaded);
-    REQUIRE(!readError);
-    const std::vector<Entity> roots = loaded.getRoots();
-    REQUIRE(roots.size() == 1);
-    CHECK(loaded.getComponent<Camera>(roots[0]).cutCount == 0);
+    CHECK(saveAndLoad(saved).cutCount == 0);
 }
 
 static bool contains(const std::vector<Entity>& entities, const Entity entity) {
@@ -429,22 +415,8 @@ TEST_CASE("whatever a camera's two planes hold, its projection is finite and dep
 }
 
 TEST_CASE("a scene keeps a camera's reversed planes as written, and the loaded camera still projects", "[core][camera][planes][scene]") {
-    std::vector<std::byte> bytes;
-    {
-        ComponentRegistry registry;
-        Scene source(registerCameraComponents(registry));
-        source.addComponent<Camera>(source.createEntity(), cameraWithPlanes(10.0f, 1.0f));
-        SceneAsset{CAMERA_SCENE_ID}.write(source, bytes);
-    }
+    const Camera camera = saveAndLoad(cameraWithPlanes(10.0f, 1.0f));
 
-    ComponentRegistry registry;
-    Scene loaded(registerCameraComponents(registry));
-    SceneAsset asset;
-    const std::error_code readError = asset.read(bytes, loaded);
-    REQUIRE(!readError);
-    const std::vector<Entity> roots = loaded.getRoots();
-    REQUIRE(roots.size() == 1);
-    const Camera& camera = loaded.getComponent<Camera>(roots[0]);
     CHECK(camera.nearPlane == 10.0f);
     CHECK(camera.farPlane == 1.0f);
     CHECK(depthAt(camera.getProjection(1.0f), 10.0f) == Catch::Approx(-1.0f).margin(0.001));

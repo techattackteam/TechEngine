@@ -15,9 +15,9 @@ namespace TechEngine {
     }
 
     std::string_view EventRegistry::tagOf(EventTypeId id) const {
-        const auto it = m_indexById.find(id);
-        if (it != m_indexById.end()) {
-            return m_eventRecords[it->second].tag;
+        const EventTypeRecord* record = find(id);
+        if (record != nullptr) {
+            return record->tag;
         }
         return {};
     }
