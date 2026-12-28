@@ -16,6 +16,8 @@
 
 namespace TechEngine {
     static constexpr std::string_view UNNAMED_PASS = "Render pass";
+    // A lost context can report an error on every call, so a loop that waits for GL_NO_ERROR may never end.
+    static constexpr int MAX_OLDER_ERRORS = 10;
 
     GlRenderDevice::~GlRenderDevice() {
         TE_CHECK(getLiveObjectCount() == 0, "RenderDevice was not shutdown before destruction");
@@ -653,15 +655,19 @@ namespace TechEngine {
 
 #pragma region Errors
     void GlRenderDevice::dropOlderErrors(const std::string_view caller) const {
-        for (int i = 0; i < 10 || glGetError() != GL_NO_ERROR; ++i) {
-            const GLenum error = glGetError();
-            TE_LOGGER_ERROR("OpenGL error {0} while calling {1}", error, caller);
+        for (int i = 0; i < MAX_OLDER_ERRORS; i++) {
+            const unsigned int error = glGetError();
+            if (error == GL_NO_ERROR) {
+                return;
+            }
+            TE_LOGGER_ERROR("OpenGL error {0:#06x} was raised before {1}", error, caller);
         }
     }
 
     std::error_code GlRenderDevice::checkStorage(const std::string_view kind, const std::string_view debugName) const {
-        if (const GLenum error = glGetError(); error != GL_NO_ERROR) {
-            TE_LOGGER_ERROR("OpenGL error {0} while allocating {1} '{2}'", error, kind, debugName);
+        const unsigned int error = glGetError();
+        if (error != GL_NO_ERROR) {
+            TE_LOGGER_ERROR("OpenGL error {0:#06x} while allocating {1} '{2}'", error, kind, debugName);
             return ClientError::GpuAllocationFailed;
         }
         return {};
