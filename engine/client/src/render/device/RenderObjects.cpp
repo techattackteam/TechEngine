@@ -132,16 +132,7 @@ namespace TechEngine {
     }
 
     const GpuTexture* RenderObjects::findTextureToGenerateMipmaps(const TextureHandle texture) const {
-        const GpuTexture* gpuTexture = findTexture(texture, "generateMipmaps");
-        if (gpuTexture == nullptr) {
-            return nullptr;
-        }
-        const bool hasSamples = gpuTexture->samples > 1;
-        TE_CHECK(!hasSamples, "RenderDevice::generateMipmaps called on a multisampled texture");
-        if (hasSamples) {
-            return nullptr;
-        }
-        return gpuTexture;
+        return findSingleSampledTexture(texture, "generateMipmaps");
     }
 
     GpuTexture* RenderObjects::findTextureToMakeResident(const TextureHandle texture) {
@@ -158,27 +149,12 @@ namespace TechEngine {
     }
 
     GpuTexture* RenderObjects::findTextureToSetSampler(const TextureHandle texture) {
-        GpuTexture* gpuTexture = findTexture(texture, "setTextureSampler");
-        if (gpuTexture == nullptr) {
-            return nullptr;
-        }
-        const bool hasSamples = gpuTexture->samples > 1;
-        TE_CHECK(!hasSamples, "RenderDevice::setTextureSampler called on a multisampled texture");
-        if (hasSamples) {
-            return nullptr;
-        }
-        return gpuTexture;
+        return const_cast<GpuTexture*>(findSingleSampledTexture(texture, "setTextureSampler"));
     }
 
     const GpuTexture* RenderObjects::findTextureToRead(const TextureHandle texture, const std::uint32_t level, const std::uint32_t face, const std::size_t size) const {
-        const GpuTexture* gpuTexture = findTexture(texture, "readTexture");
+        const GpuTexture* gpuTexture = findSingleSampledTexture(texture, "readTexture");
         if (gpuTexture == nullptr) {
-            return nullptr;
-        }
-
-        const bool hasSamples = gpuTexture->samples > 1;
-        TE_CHECK(!hasSamples, "RenderDevice::readTexture called on a multisampled texture");
-        if (hasSamples) {
             return nullptr;
         }
 
@@ -212,6 +188,16 @@ namespace TechEngine {
 
     void RenderObjects::removeTexture(const TextureHandle texture) {
         m_textures.destroy(texture);
+    }
+
+    const GpuTexture* RenderObjects::findSingleSampledTexture(const TextureHandle texture, const std::string_view caller) const {
+        const GpuTexture* gpuTexture = findTexture(texture, caller);
+        if (gpuTexture == nullptr) {
+            return nullptr;
+        }
+        const bool hasSamples = gpuTexture->samples > 1;
+        TE_CHECK(!hasSamples, "RenderDevice::{0} called on a multisampled texture", caller);
+        return hasSamples ? nullptr : gpuTexture;
     }
 
     bool RenderObjects::isKnownFormat(const GpuTextureFormat format) const {

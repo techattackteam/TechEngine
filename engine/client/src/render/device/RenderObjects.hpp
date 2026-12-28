@@ -141,6 +141,8 @@ namespace TechEngine {
 #pragma endregion
 
     private:
+        const GpuTexture* findSingleSampledTexture(TextureHandle texture, std::string_view caller) const;
+
         bool isKnownFormat(GpuTextureFormat format) const;
 
         bool isAssetFormat(GpuTextureFormat format) const;
