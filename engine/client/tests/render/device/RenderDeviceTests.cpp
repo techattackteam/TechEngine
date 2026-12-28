@@ -1,6 +1,7 @@
 #include <TechEngine/client/ClientError.hpp>
 #include <TechEngine/platform/window/Window.hpp>
 #include <TechEngine/testing/AssertCapture.hpp>
+#include <TechEngine/testing/LogCapture.hpp>
 #include <TechEngine/testing/WindowTerminateGuard.hpp>
 
 #include <render/device/GlRenderDevice.hpp>
@@ -1682,11 +1683,12 @@ TEST_CASE("Every pipeline bind turns alpha-to-coverage on or off, so it never le
     CHECK(error == GL_NO_ERROR);
 }
 
-// GL names no way to list samplers. Drivers hand names out from 1, so the few a case makes are found in this range.
-static std::size_t countSamplers() {
+// GL names no way to list its objects. Drivers hand names out from 1, so the few a case makes are found in this range.
+// Pass glIsSampler, glIsTexture or glIsBuffer.
+static std::size_t countObjects(const PFNGLISTEXTUREPROC isObject) {
     std::size_t count = 0;
     for (unsigned int name = 1; name <= 256; name++) {
-        if (glIsSampler(name) == GL_TRUE) {
+        if (isObject(name) == GL_TRUE) {
             count++;
         }
     }
@@ -1709,7 +1711,7 @@ TEST_CASE("The GL device creates one sampler object per sampler in use, keeps a 
     runOnContext("Device sampler pool test", [&] {
         TechEngine::GlRenderDevice device;
         std::array<TechEngine::TextureHandle, 2> textures;
-        atStart = countSamplers();
+        atStart = countObjects(glIsSampler);
         for (std::size_t i = 0; i < textures.size(); i++) {
             createErrors[i] = device.createTexture({TARGET_SIZE, TARGET_SIZE, 1, TechEngine::GpuTextureFormat::Rgba8}, textures[i]);
             if (!createErrors[i]) {
@@ -1717,19 +1719,19 @@ TEST_CASE("The GL device creates one sampler object per sampler in use, keeps a 
             }
         }
         if (!createErrors[0] && !createErrors[1]) {
-            afterShared = countSamplers();
+            afterShared = countObjects(glIsSampler);
             first = device.getBindlessHandle(textures[0]);
             device.setTextureSampler(textures[0], TechEngine::GpuSampler{TechEngine::GpuTextureWrap::Clamp, TechEngine::GpuTextureWrap::Mirror, TechEngine::GpuTextureFilter::Nearest});
             switched = device.getBindlessHandle(textures[0]);
-            afterSwitch = countSamplers();
+            afterSwitch = countObjects(glIsSampler);
             firstStaysResident = glIsTextureHandleResidentARB(first) == GL_TRUE;
             switchedIsResident = switched != 0 && glIsTextureHandleResidentARB(switched) == GL_TRUE;
             device.setTextureSampler(textures[0], TechEngine::GpuSampler{});
             returned = device.getBindlessHandle(textures[0]);
-            afterReturn = countSamplers();
+            afterReturn = countObjects(glIsSampler);
         }
         device.shutdown();
-        afterShutdown = countSamplers();
+        afterShutdown = countObjects(glIsSampler);
         error = glGetError();
     });
 
@@ -1744,5 +1746,168 @@ TEST_CASE("The GL device creates one sampler object per sampler in use, keeps a 
     CHECK(firstStaysResident);
     CHECK(switchedIsResident);
     CHECK(afterShutdown == 0);
+    CHECK(error == GL_NO_ERROR);
+}
+
+static PFNGLNAMEDBUFFERSTORAGEPROC g_originalBufferStorage = nullptr;
+
+// GL refuses a size of 0, so the error the device reads is a real one.
+static void GLAD_API_PTR refusedBufferStorage(const GLuint buffer, const GLsizeiptr, const void* data, const GLbitfield flags) {
+    g_originalBufferStorage(buffer, 0, data, flags);
+}
+
+// Construct it on the context's thread after glad has loaded, or the load overwrites it.
+struct RefusedBufferStorageScope {
+    RefusedBufferStorageScope() {
+        g_originalBufferStorage = glad_glNamedBufferStorage;
+        glad_glNamedBufferStorage = refusedBufferStorage;
+    }
+
+    ~RefusedBufferStorageScope() {
+        glad_glNamedBufferStorage = g_originalBufferStorage;
+    }
+};
+
+static std::size_t countErrorLines(const TechEngineTests::LogCaptureGuard& logs) {
+    const std::vector<TechEngine::StoredLogRecord> records = logs.getRecords();
+    return static_cast<std::size_t>(std::ranges::count_if(records, [](const TechEngine::StoredLogRecord& record) {
+        return record.level == TechEngine::Level::Error;
+    }));
+}
+
+TEST_CASE("A texture larger than the GPU's maximum size returns GpuAllocationFailed and is logged by name, and leaves no object and no GL error", "[client][render][window][gpu]") {
+    const TechEngineTests::LogCaptureGuard logs;
+    std::array<TechEngine::TextureDescription, 3> descriptions;
+    descriptions[0].debugName = "Oversized plain";
+    descriptions[1].debugName = "Oversized multisampled";
+    descriptions[1].samples = 4;
+    descriptions[2].debugName = "Oversized cube";
+    descriptions[2].type = TechEngine::GpuTextureType::Cube;
+    std::array<std::error_code, 3> results;
+    std::array<unsigned int, 3> errors{};
+    bool anyHandleSet = false;
+    std::size_t liveObjects = 99;
+    std::size_t texturesBefore = 0;
+    std::size_t texturesAfter = 99;
+    std::error_code recoveredError;
+    bool recovered = false;
+    runOnContext("Device refused texture test", [&] {
+        TechEngine::GlRenderDevice device;
+        int maxSize = 0;
+        int maxCubeSize = 0;
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxSize);
+        glGetIntegerv(GL_MAX_CUBE_MAP_TEXTURE_SIZE, &maxCubeSize);
+        texturesBefore = countObjects(glIsTexture);
+        for (std::size_t i = 0; i < descriptions.size(); i++) {
+            const bool isCube = descriptions[i].type == TechEngine::GpuTextureType::Cube;
+            descriptions[i].width = isCube ? maxCubeSize + 1 : maxSize + 1;
+            descriptions[i].height = isCube ? maxCubeSize + 1 : 1;
+            descriptions[i].format = TechEngine::GpuTextureFormat::Rgba16F;
+            TechEngine::TextureHandle texture;
+            results[i] = device.createTexture(descriptions[i], texture);
+            errors[i] = glGetError();
+            anyHandleSet = anyHandleSet || texture.valid();
+        }
+        liveObjects = device.getLiveObjectCount();
+        texturesAfter = countObjects(glIsTexture);
+
+        TechEngine::TextureHandle texture;
+        recoveredError = device.createTexture({TARGET_SIZE, TARGET_SIZE, 1, TechEngine::GpuTextureFormat::Rgba8}, texture);
+        recovered = texture.valid();
+        device.shutdown();
+    });
+
+    for (std::size_t i = 0; i < descriptions.size(); i++) {
+        CAPTURE(descriptions[i].debugName);
+        CHECK(results[i] == TechEngine::ClientError::GpuAllocationFailed);
+        CHECK(errors[i] == GL_NO_ERROR);
+        CHECK(logs.contains(descriptions[i].debugName));
+    }
+    CHECK(countErrorLines(logs) == descriptions.size());
+    CHECK_FALSE(anyHandleSet);
+    CHECK(liveObjects == 0);
+    CHECK(texturesAfter == texturesBefore);
+    CHECK(recoveredError == std::error_code{});
+    CHECK(recovered);
+}
+
+TEST_CASE("A buffer the driver refuses returns GpuAllocationFailed and is logged by name, and leaves no object and no GL error", "[client][render][window][gpu]") {
+    const TechEngineTests::LogCaptureGuard logs;
+    std::error_code refusedError;
+    std::error_code recoveredError;
+    bool refusedHandleSet = false;
+    bool recovered = false;
+    std::size_t liveObjects = 99;
+    std::size_t buffersBefore = 0;
+    std::size_t buffersAfter = 99;
+    unsigned int error = GL_NO_ERROR;
+    runOnContext("Device refused buffer test", [&] {
+        TechEngine::GlRenderDevice device;
+        TechEngine::BufferDescription description;
+        description.size = 256;
+        description.usage = TechEngine::BufferUsage::Dynamic;
+        description.debugName = "Refused buffer";
+        TechEngine::BufferHandle buffer;
+        buffersBefore = countObjects(glIsBuffer);
+        {
+            const RefusedBufferStorageScope refused;
+            refusedError = device.createBuffer(description, buffer);
+        }
+        error = glGetError();
+        refusedHandleSet = buffer.valid();
+        liveObjects = device.getLiveObjectCount();
+        buffersAfter = countObjects(glIsBuffer);
+
+        recoveredError = device.createBuffer(description, buffer);
+        recovered = buffer.valid();
+        device.shutdown();
+    });
+
+    CHECK(refusedError == TechEngine::ClientError::GpuAllocationFailed);
+    CHECK(error == GL_NO_ERROR);
+    CHECK(logs.contains("Refused buffer"));
+    CHECK(countErrorLines(logs) == 1);
+    CHECK_FALSE(refusedHandleSet);
+    CHECK(liveObjects == 0);
+    CHECK(buffersAfter == buffersBefore);
+    CHECK(recoveredError == std::error_code{});
+    CHECK(recovered);
+}
+
+TEST_CASE("A GL error raised before a creation is logged and dropped, and the creation succeeds", "[client][render][window][gpu]") {
+    constexpr unsigned int NOT_A_CAPABILITY = 0xFFFF;
+    const TechEngineTests::LogCaptureGuard logs;
+    std::error_code bufferError;
+    std::error_code textureError;
+    std::size_t linesAfterBuffer = 0;
+    std::size_t linesAfterTexture = 0;
+    std::size_t linesAfterCleanCreation = 0;
+    std::error_code cleanError;
+    unsigned int error = GL_NO_ERROR;
+    runOnContext("Device older error test", [&] {
+        TechEngine::GlRenderDevice device;
+        TechEngine::BufferHandle buffer;
+        glEnable(NOT_A_CAPABILITY);
+        bufferError = device.createBuffer({256, TechEngine::BufferUsage::Dynamic, {}}, buffer);
+        linesAfterBuffer = countErrorLines(logs);
+
+        TechEngine::TextureHandle texture;
+        glEnable(NOT_A_CAPABILITY);
+        textureError = device.createTexture({TARGET_SIZE, TARGET_SIZE, 1, TechEngine::GpuTextureFormat::Rgba8}, texture);
+        linesAfterTexture = countErrorLines(logs);
+
+        TechEngine::TextureHandle clean;
+        cleanError = device.createTexture({TARGET_SIZE, TARGET_SIZE, 1, TechEngine::GpuTextureFormat::Rgba8}, clean);
+        linesAfterCleanCreation = countErrorLines(logs);
+        device.shutdown();
+        error = glGetError();
+    });
+
+    CHECK(bufferError == std::error_code{});
+    CHECK(textureError == std::error_code{});
+    CHECK(cleanError == std::error_code{});
+    CHECK(linesAfterBuffer == 1);
+    CHECK(linesAfterTexture == 2);
+    CHECK(linesAfterCleanCreation == 2);
     CHECK(error == GL_NO_ERROR);
 }

@@ -7,7 +7,8 @@
 
 using TechEngine::ClientError;
 
-static constexpr std::array<ClientError, 6> ALL_CODES{ClientError::AlreadyStarted, ClientError::RendererStartFailed, ClientError::InvalidRenderDescription, ClientError::ShaderCompileFailed, ClientError::ShaderLinkFailed, ClientError::IncompleteRenderTarget};
+static constexpr std::array<ClientError, 7> ALL_CODES{
+    ClientError::AlreadyStarted, ClientError::RendererStartFailed, ClientError::InvalidRenderDescription, ClientError::ShaderCompileFailed, ClientError::ShaderLinkFailed, ClientError::IncompleteRenderTarget, ClientError::GpuAllocationFailed};
 
 TEST_CASE("every ClientError code converts into the client category", "[client][clienterror]") {
     TechEngineTests::checkErrorCategory<ClientError>(ALL_CODES, TechEngine::clientErrorCategory(), "client");

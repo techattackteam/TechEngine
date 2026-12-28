@@ -16,6 +16,8 @@
 
 namespace TechEngine {
     static constexpr std::string_view UNNAMED_PASS = "Render pass";
+    // A lost context can report an error on every call, so a loop that waits for GL_NO_ERROR may never end.
+    static constexpr int MAX_OLDER_ERRORS = 10;
 
     GlRenderDevice::~GlRenderDevice() {
         TE_CHECK(getLiveObjectCount() == 0, "RenderDevice was not shutdown before destruction");
@@ -27,9 +29,15 @@ namespace TechEngine {
         if (descriptionError) {
             return descriptionError;
         }
+        dropOlderErrors("createBuffer");
         unsigned int id = 0;
         glCreateBuffers(1, &id);
         glNamedBufferStorage(id, description.size, description.initialData.data(), description.usage == BufferUsage::Dynamic ? GL_DYNAMIC_STORAGE_BIT : 0);
+        const std::error_code storageError = checkStorage("buffer", description.debugName);
+        if (storageError) {
+            glDeleteBuffers(1, &id);
+            return storageError;
+        }
         if (!description.debugName.empty()) {
             glObjectLabel(GL_BUFFER, id, static_cast<GLsizei>(description.debugName.size()), description.debugName.data());
         }
@@ -76,12 +84,18 @@ namespace TechEngine {
         if (descriptionError) {
             return descriptionError;
         }
+        dropOlderErrors("createTexture");
         unsigned int id = 0;
         glCreateTextures(getGlTextureTarget(description.type, description.samples), 1, &id);
         if (description.samples > 1) {
             glTextureStorage2DMultisample(id, description.samples, getGlTextureFormat(description.format), description.width, description.height, GL_TRUE);
         } else {
             glTextureStorage2D(id, description.mipLevels, getGlTextureFormat(description.format), description.width, description.height);
+        }
+        const std::error_code storageError = checkStorage("texture", description.debugName);
+        if (storageError) {
+            glDeleteTextures(1, &id);
+            return storageError;
         }
         if (!description.debugName.empty()) {
             glObjectLabel(GL_TEXTURE, id, static_cast<GLsizei>(description.debugName.size()), description.debugName.data());
@@ -636,6 +650,27 @@ namespace TechEngine {
         }
         m_window->swapBuffers();
         TE_PROFILER_GPU_COLLECT();
+    }
+#pragma endregion
+
+#pragma region Errors
+    void GlRenderDevice::dropOlderErrors(const std::string_view caller) const {
+        for (int i = 0; i < MAX_OLDER_ERRORS; i++) {
+            const unsigned int error = glGetError();
+            if (error == GL_NO_ERROR) {
+                return;
+            }
+            TE_LOGGER_ERROR("OpenGL error {0:#06x} was raised before {1}", error, caller);
+        }
+    }
+
+    std::error_code GlRenderDevice::checkStorage(const std::string_view kind, const std::string_view debugName) const {
+        const unsigned int error = glGetError();
+        if (error != GL_NO_ERROR) {
+            TE_LOGGER_ERROR("OpenGL error {0:#06x} while allocating {1} '{2}'", error, kind, debugName);
+            return ClientError::GpuAllocationFailed;
+        }
+        return {};
     }
 #pragma endregion
 

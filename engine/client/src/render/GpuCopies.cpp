@@ -41,7 +41,9 @@ namespace TechEngine {
                 const auto existing = m_copies.find(record.slot);
                 if (existing == m_copies.end()) {
                     m_copies.emplace(record.slot, std::move(copy));
-                } else if (!uploadError) {
+                } else if (uploadError) {
+                    existing->second.isStale = true;
+                } else {
                     GpuCopy replaced = std::exchange(existing->second, std::move(copy));
                     if (replaced.typeTag == MATERIAL_TYPE_TAG) {
                         replaced.materialRecord = DEFAULT_MATERIAL_RECORD;
@@ -241,7 +243,7 @@ namespace TechEngine {
         description.debugName = debugName;
 
         const GpuCopy* previous = findCopy(record.slot);
-        if (record.isSamePixels && previous != nullptr && previous->texture.valid()) {
+        if (record.isSamePixels && previous != nullptr && previous->texture.valid() && !previous->isStale) {
             copy.texture = previous->texture;
             m_device->setTextureSampler(copy.texture, description.sampler);
         } else {

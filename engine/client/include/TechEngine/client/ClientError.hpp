@@ -5,7 +5,7 @@
 #include <type_traits>
 
 namespace TechEngine {
-    enum class ClientError : std::uint8_t { AlreadyStarted = 1, RendererStartFailed, InvalidRenderDescription, ShaderCompileFailed, ShaderLinkFailed, IncompleteRenderTarget };
+    enum class ClientError : std::uint8_t { AlreadyStarted = 1, RendererStartFailed, InvalidRenderDescription, ShaderCompileFailed, ShaderLinkFailed, IncompleteRenderTarget, GpuAllocationFailed };
 
     const std::error_category& clientErrorCategory();
 
