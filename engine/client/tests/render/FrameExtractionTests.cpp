@@ -86,7 +86,7 @@ static void place(Scene& scene, const Entity entity, const Vec3 position) {
 
 static Entity createChild(Scene& scene, const Entity parent) {
     const Entity child = scene.createEntity();
-    const bool parented = scene.setParent(child, parent, scene.getChildren(parent).size());
+    const bool parented = scene.setParent(child, parent, scene.getChildCount(parent));
     REQUIRE(parented);
     return child;
 }

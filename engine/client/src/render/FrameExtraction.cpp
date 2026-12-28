@@ -172,17 +172,11 @@ namespace TechEngine {
             for (std::size_t i = 0; i + 1 < keys.size(); i++) {
                 const CameraPathEvaluator::Key& key = keys[i];
                 const CameraPathEvaluator::Key& next = keys[i + 1];
-                if (evaluator.breaksAfter(i)) {
+                const bool cut = evaluator.breaksAfter(i);
+                if (cut || key.interpolation == CameraPathInterpolation::Linear) {
                     out.cameraPathPoints.push_back(PacketCameraPathPoint{
                         .position = next.position,
-                        .cut = true,
-                    });
-                    continue;
-                }
-                if (key.interpolation == CameraPathInterpolation::Linear) {
-                    out.cameraPathPoints.push_back(PacketCameraPathPoint{
-                        .position = next.position,
-                        .cut = false,
+                        .cut = cut,
                     });
                     continue;
                 }
