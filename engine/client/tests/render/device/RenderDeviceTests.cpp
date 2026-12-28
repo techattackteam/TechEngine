@@ -103,7 +103,11 @@ static std::size_t countPixels(const Image& image, const DevicePixel color) {
 }
 
 template<typename Body>
-static bool runOnContext(TechEngine::Window& window, Body&& body) {
+static void runOnContext(const char* title, Body&& body) {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
+    TechEngine::Window window;
+    REQUIRE(window.open(320, 240, title) == std::error_code{});
     bool loaded = false;
     {
         std::jthread worker([&] {
@@ -116,7 +120,7 @@ static bool runOnContext(TechEngine::Window& window, Body&& body) {
             window.releaseContext();
         });
     }
-    return loaded;
+    REQUIRE(loaded);
 }
 
 struct DeviceTriangleScene {
@@ -171,11 +175,6 @@ struct DeviceTriangleScene {
 };
 
 TEST_CASE("The device creates and destroys each kind of object, and shutdown frees what is left", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device lifetime test") == std::error_code{});
-
     std::error_code setupError;
     std::error_code pipelineError;
     std::error_code dynamicError;
@@ -185,7 +184,7 @@ TEST_CASE("The device creates and destroys each kind of object, and shutdown fre
     std::size_t afterSecondShutdown = 0;
     bool handlesValid = false;
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device lifetime test", [&] {
         TechEngine::GlRenderDevice device;
         DeviceTriangleScene scene;
         scene.create(device, WHITE_FRAGMENT_SOURCE);
@@ -208,7 +207,6 @@ TEST_CASE("The device creates and destroys each kind of object, and shutdown fre
         error = glGetError();
     });
 
-    REQUIRE(loaded);
     CHECK(setupError == std::error_code{});
     CHECK(pipelineError == std::error_code{});
     CHECK(dynamicError == std::error_code{});
@@ -221,17 +219,12 @@ TEST_CASE("The device creates and destroys each kind of object, and shutdown fre
 }
 
 TEST_CASE("A description the device cannot build is refused with InvalidRenderDescription and creates nothing", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device description test") == std::error_code{});
-
     std::vector<std::error_code> results;
     bool anyHandleSet = false;
     std::size_t before = 0;
     std::size_t after = 0;
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device description test", [&] {
         TechEngine::GlRenderDevice device;
         TechEngine::ProgramHandle program;
         const std::error_code programError = device.createProgram({POSITION_VERTEX_SOURCE, WHITE_FRAGMENT_SOURCE}, program);
@@ -295,7 +288,6 @@ TEST_CASE("A description the device cannot build is refused with InvalidRenderDe
         error = glGetError();
     });
 
-    REQUIRE(loaded);
     REQUIRE(results.size() == 13);
     for (const std::error_code& result: results) {
         CHECK(result == TechEngine::ClientError::InvalidRenderDescription);
@@ -306,11 +298,6 @@ TEST_CASE("A description the device cannot build is refused with InvalidRenderDe
 }
 
 TEST_CASE("A shader that fails to compile or link returns its own error and creates nothing", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device shader test") == std::error_code{});
-
     std::error_code vertexError;
     std::error_code fragmentError;
     std::error_code linkError;
@@ -319,7 +306,7 @@ TEST_CASE("A shader that fails to compile or link returns its own error and crea
     std::size_t afterFailures = 0;
     std::size_t afterRecovery = 0;
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device shader test", [&] {
         TechEngine::GlRenderDevice device;
         TechEngine::ProgramHandle program;
         vertexError = device.createProgram({"#version 460 core\ninvalid shader source", WHITE_FRAGMENT_SOURCE}, program);
@@ -333,7 +320,6 @@ TEST_CASE("A shader that fails to compile or link returns its own error and crea
         error = glGetError();
     });
 
-    REQUIRE(loaded);
     CHECK(vertexError == TechEngine::ClientError::ShaderCompileFailed);
     CHECK(fragmentError == TechEngine::ClientError::ShaderCompileFailed);
     CHECK(linkError == TechEngine::ClientError::ShaderLinkFailed);
@@ -358,11 +344,6 @@ static std::string labelOfStorageBinding(const std::uint32_t binding) {
 }
 
 TEST_CASE("A texture's debug name becomes its GL label at one sample, at four and on a cube, and an unnamed texture has none", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device texture names test") == std::error_code{});
-
     std::array<TechEngine::TextureDescription, 4> descriptions;
     for (TechEngine::TextureDescription& description: descriptions) {
         description.width = TARGET_SIZE;
@@ -379,7 +360,7 @@ TEST_CASE("A texture's debug name becomes its GL label at one sample, at four an
     std::array<std::error_code, 4> createErrors;
     std::array<std::string, 4> labels;
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device texture names test", [&] {
         TechEngine::GlRenderDevice device;
         for (std::size_t i = 0; i < descriptions.size(); i++) {
             TechEngine::TextureHandle texture;
@@ -392,7 +373,6 @@ TEST_CASE("A texture's debug name becomes its GL label at one sample, at four an
         error = glGetError();
     });
 
-    REQUIRE(loaded);
     for (const std::error_code& createError: createErrors) {
         CHECK(createError == std::error_code{});
     }
@@ -404,11 +384,6 @@ TEST_CASE("A texture's debug name becomes its GL label at one sample, at four an
 }
 
 TEST_CASE("A buffer's debug name becomes its GL label, and each pass opens one debug group that its end closes", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device debug names test") == std::error_code{});
-
     constexpr std::uint32_t BINDING = 3;
     std::error_code setupError;
     std::string namedLabel;
@@ -418,7 +393,7 @@ TEST_CASE("A buffer's debug name becomes its GL label, and each pass opens one d
     int depthInUnnamedPass = -1;
     int depthAfter = -1;
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device debug names test", [&] {
         TechEngine::GlRenderDevice device;
         DeviceTriangleScene scene;
         scene.create(device, WHITE_FRAGMENT_SOURCE);
@@ -455,7 +430,6 @@ TEST_CASE("A buffer's debug name becomes its GL label, and each pass opens one d
         error = glGetError();
     });
 
-    REQUIRE(loaded);
     REQUIRE(setupError == std::error_code{});
     CHECK(namedLabel == "Named buffer");
     CHECK(unnamedLabel.empty());
@@ -466,17 +440,12 @@ TEST_CASE("A buffer's debug name becomes its GL label, and each pass opens one d
 }
 
 TEST_CASE("A pass clears only its extent, and a Load pass keeps what the target held", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device pass test") == std::error_code{});
-
     std::error_code setupError;
     Image cleared;
     Image corner;
     Image loadedAgain;
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device pass test", [&] {
         TechEngine::GlRenderDevice device;
         DeviceTriangleScene scene;
         scene.create(device, WHITE_FRAGMENT_SOURCE);
@@ -507,7 +476,6 @@ TEST_CASE("A pass clears only its extent, and a Load pass keeps what the target 
         error = glGetError();
     });
 
-    REQUIRE(loaded);
     REQUIRE(setupError == std::error_code{});
     CHECK(countPixels(cleared, RED) == static_cast<std::size_t>(TARGET_SIZE * TARGET_SIZE));
     CHECK(countPixels(corner, BLUE) == 16 * 16);
@@ -521,17 +489,12 @@ TEST_CASE("A pass clears only its extent, and a Load pass keeps what the target 
 }
 
 TEST_CASE("A triangle draws through a pipeline, its buffers and a pass", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device triangle test") == std::error_code{});
-
     std::error_code setupError;
     std::error_code pipelineError;
     Image first;
     Image second;
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device triangle test", [&] {
         TechEngine::GlRenderDevice device;
         DeviceTriangleScene scene;
         scene.create(device, WHITE_FRAGMENT_SOURCE);
@@ -548,7 +511,6 @@ TEST_CASE("A triangle draws through a pipeline, its buffers and a pass", "[clien
         error = glGetError();
     });
 
-    REQUIRE(loaded);
     REQUIRE(setupError == std::error_code{});
     REQUIRE(pipelineError == std::error_code{});
     const std::size_t white = countPixels(first, WHITE);
@@ -564,11 +526,6 @@ TEST_CASE("A triangle draws through a pipeline, its buffers and a pass", "[clien
 }
 
 TEST_CASE("Each pipeline carries its own raster and depth state, bound whole", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device pipeline state test") == std::error_code{});
-
     std::error_code setupError;
     std::error_code pipelineError;
     std::size_t culled = 0;
@@ -577,7 +534,7 @@ TEST_CASE("Each pipeline carries its own raster and depth state, bound whole", "
     std::size_t depthRejected = 0;
     std::size_t depthIgnored = 0;
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device pipeline state test", [&] {
         TechEngine::GlRenderDevice device;
         DeviceTriangleScene scene;
         scene.create(device, WHITE_FRAGMENT_SOURCE);
@@ -614,7 +571,6 @@ TEST_CASE("Each pipeline carries its own raster and depth state, bound whole", "
         error = glGetError();
     });
 
-    REQUIRE(loaded);
     REQUIRE(setupError == std::error_code{});
     REQUIRE(pipelineError == std::error_code{});
     CHECK(culled == 0);
@@ -626,11 +582,6 @@ TEST_CASE("Each pipeline carries its own raster and depth state, bound whole", "
 }
 
 TEST_CASE("A Line pipeline draws only a triangle's edges, and a Solid pipeline bound after it fills the triangle again", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device fill mode test") == std::error_code{});
-
     std::error_code setupError;
     std::error_code pipelineError;
     std::size_t solid = 0;
@@ -638,7 +589,7 @@ TEST_CASE("A Line pipeline draws only a triangle's edges, and a Solid pipeline b
     std::size_t solidAfterLines = 0;
     DevicePixel lineCenter;
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device fill mode test", [&] {
         TechEngine::GlRenderDevice device;
         DeviceTriangleScene scene;
         scene.create(device, WHITE_FRAGMENT_SOURCE);
@@ -668,7 +619,6 @@ TEST_CASE("A Line pipeline draws only a triangle's edges, and a Solid pipeline b
         error = glGetError();
     });
 
-    REQUIRE(loaded);
     REQUIRE(setupError == std::error_code{});
     REQUIRE(pipelineError == std::error_code{});
     CHECK(solid > 0);
@@ -680,18 +630,13 @@ TEST_CASE("A Line pipeline draws only a triangle's edges, and a Solid pipeline b
 }
 
 TEST_CASE("A storage buffer binds at its binding, and a Dynamic buffer's update reaches the next draw", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device storage buffer test") == std::error_code{});
-
     std::error_code setupError;
     std::error_code pipelineError;
     std::error_code tintError;
     DevicePixel before;
     DevicePixel after;
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device storage buffer test", [&] {
         TechEngine::GlRenderDevice device;
         DeviceTriangleScene scene;
         scene.create(device, STORAGE_FRAGMENT_SOURCE);
@@ -715,7 +660,6 @@ TEST_CASE("A storage buffer binds at its binding, and a Dynamic buffer's update 
         error = glGetError();
     });
 
-    REQUIRE(loaded);
     REQUIRE(setupError == std::error_code{});
     REQUIRE(pipelineError == std::error_code{});
     REQUIRE(tintError == std::error_code{});
@@ -725,18 +669,13 @@ TEST_CASE("A storage buffer binds at its binding, and a Dynamic buffer's update 
 }
 
 TEST_CASE("readTexture returns Rgba16F as floats and Depth32F as one float per pixel", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device read formats test") == std::error_code{});
-
     constexpr int SIZE = 8;
     constexpr std::size_t PIXELS = static_cast<std::size_t>(SIZE) * SIZE;
     std::error_code setupError;
     std::vector<std::byte> colorBytes(PIXELS * TechEngine::getReadBytesPerPixel(TechEngine::GpuTextureFormat::Rgba16F));
     std::vector<std::byte> depthBytes(PIXELS * TechEngine::getReadBytesPerPixel(TechEngine::GpuTextureFormat::Depth32F));
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device read formats test", [&] {
         TechEngine::GlRenderDevice device;
         TechEngine::TextureHandle color;
         TechEngine::TextureHandle depth;
@@ -761,7 +700,6 @@ TEST_CASE("readTexture returns Rgba16F as floats and Depth32F as one float per p
         error = glGetError();
     });
 
-    REQUIRE(loaded);
     REQUIRE(setupError == std::error_code{});
     CHECK(colorBytes.size() == PIXELS * 16);
     CHECK(depthBytes.size() == PIXELS * 4);
@@ -781,17 +719,12 @@ TEST_CASE("readTexture returns Rgba16F as floats and Depth32F as one float per p
 }
 
 TEST_CASE("A stale handle or a call out of order is caught by a check and reaches no GL call", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device misuse test") == std::error_code{});
-
     std::error_code setupError;
     std::vector<std::size_t> firedAfterEachStep;
     std::uint64_t staleNative = 1;
     unsigned int error = GL_NO_ERROR;
     const TechEngineTests::AssertHandlerGuard asserts;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device misuse test", [&] {
         TechEngine::GlRenderDevice device;
         DeviceTriangleScene scene;
         scene.create(device, WHITE_FRAGMENT_SOURCE);
@@ -855,7 +788,6 @@ TEST_CASE("A stale handle or a call out of order is caught by a check and reache
         error = glGetError();
     });
 
-    REQUIRE(loaded);
     REQUIRE(setupError == std::error_code{});
     REQUIRE(firedAfterEachStep.size() == 13);
     CHECK(firedAfterEachStep[0] == 0);
@@ -876,11 +808,6 @@ TEST_CASE("A stale handle or a call out of order is caught by a check and reache
 }
 
 TEST_CASE("A storage or uniform bind with a stale handle or a range past the buffer is caught by a check and binds nothing", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device buffer range test") == std::error_code{});
-
     std::error_code createError;
     std::vector<std::size_t> firedAfterEachStep;
     int storageBound = 0;
@@ -890,7 +817,7 @@ TEST_CASE("A storage or uniform bind with a stale handle or a range past the buf
     int staleUniform = 0;
     unsigned int error = GL_NO_ERROR;
     const TechEngineTests::AssertHandlerGuard asserts;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device buffer range test", [&] {
         TechEngine::GlRenderDevice device;
         TechEngine::BufferHandle buffer;
         createError = device.createBuffer({16, TechEngine::BufferUsage::Dynamic, {}}, buffer);
@@ -924,7 +851,6 @@ TEST_CASE("A storage or uniform bind with a stale handle or a range past the buf
         error = glGetError();
     });
 
-    REQUIRE(loaded);
     REQUIRE(createError == std::error_code{});
     REQUIRE(firedAfterEachStep.size() == 5);
     CHECK(firedAfterEachStep[0] == 0);
@@ -942,11 +868,6 @@ TEST_CASE("A storage or uniform bind with a stale handle or a range past the buf
 
 TEST_CASE("An asset texture takes every level, is made resident once, and is refused as a render target's colour", "[client][render][window][gpu]") {
     const TechEngineTests::AssertHandlerGuard guard;
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device asset texture test") == std::error_code{});
-
     constexpr int SIZE = 8;
     constexpr int LEVELS = 4;
     constexpr std::size_t BC7_BLOCK_BYTES = 16;
@@ -962,7 +883,7 @@ TEST_CASE("An asset texture takes every level, is made resident once, and is ref
     std::size_t checksAfterBadFormat = 0;
     std::size_t checksAfterSecondCall = 0;
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device asset texture test", [&] {
         TechEngine::GlRenderDevice device;
         TechEngine::TextureHandle texture;
         createError = device.createTexture({SIZE, SIZE, LEVELS, TechEngine::GpuTextureFormat::Bc7Srgb}, texture);
@@ -998,7 +919,6 @@ TEST_CASE("An asset texture takes every level, is made resident once, and is ref
         error = glGetError();
     });
 
-    REQUIRE(loaded);
     REQUIRE(createError == std::error_code{});
     CHECK(checksAfterUpload == 0);
     CHECK(checksAfterBadLevel == 1);
@@ -1013,18 +933,13 @@ TEST_CASE("An asset texture takes every level, is made resident once, and is ref
 }
 
 TEST_CASE("A signalled frame is reported complete once the GPU has finished it, and shutdown starts the count again", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device frame fence test") == std::error_code{});
-
     std::uint64_t beforeAny = 99;
     std::uint64_t afterFirst = 0;
     std::uint64_t afterThird = 0;
     std::uint64_t afterShutdown = 99;
     std::uint64_t afterRestart = 0;
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device frame fence test", [&] {
         TechEngine::GlRenderDevice device;
         beforeAny = device.getCompletedFrame();
         device.signalFrame(1);
@@ -1045,7 +960,6 @@ TEST_CASE("A signalled frame is reported complete once the GPU has finished it, 
         error = glGetError();
     });
 
-    REQUIRE(loaded);
     CHECK(beforeAny == 0);
     CHECK(afterFirst == 1);
     CHECK(afterThird == 3);
@@ -1056,17 +970,12 @@ TEST_CASE("A signalled frame is reported complete once the GPU has finished it, 
 
 TEST_CASE("Signalling a frame that does not rise is caught by a check and inserts no fence", "[client][render][window][gpu]") {
     const TechEngineTests::AssertHandlerGuard guard;
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device frame fence misuse test") == std::error_code{});
-
     std::size_t checksAfterRising = 99;
     std::size_t checksAfterRepeat = 0;
     std::size_t checksAfterLower = 0;
     std::uint64_t completed = 0;
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device frame fence misuse test", [&] {
         TechEngine::GlRenderDevice device;
         device.signalFrame(1);
         device.signalFrame(2);
@@ -1081,7 +990,6 @@ TEST_CASE("Signalling a frame that does not rise is caught by a check and insert
         error = glGetError();
     });
 
-    REQUIRE(loaded);
     CHECK(checksAfterRising == 0);
     CHECK(checksAfterRepeat == 1);
     CHECK(checksAfterLower == 2);
@@ -1163,19 +1071,13 @@ TEST_CASE("The GL device refuses a window that is not open with RendererStartFai
 }
 
 TEST_CASE("Shutting down a device that never started leaves the caller's context current", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device unstarted shutdown test") == std::error_code{});
-
     bool currentAfterShutdown = false;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device unstarted shutdown test", [&] {
         TechEngine::GlRenderDevice device;
         device.shutdown();
         currentAfterShutdown = glGetString(GL_VERSION) != nullptr;
     });
 
-    REQUIRE(loaded);
     CHECK(currentAfterShutdown);
 }
 
@@ -1200,11 +1102,6 @@ TEST_CASE("A pass whose target lost its colour or depth texture is refused by a 
         destroyColor = false;
     }
 
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device lost texture test") == std::error_code{});
-
     std::error_code setupError;
     std::size_t firedBefore = 0;
     std::size_t firedAfterBegin = 0;
@@ -1212,7 +1109,7 @@ TEST_CASE("A pass whose target lost its colour or depth texture is refused by a 
     std::size_t firedAfterValidPass = 0;
     unsigned int error = GL_NO_ERROR;
     const TechEngineTests::AssertHandlerGuard asserts;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device lost texture test", [&] {
         TechEngine::GlRenderDevice device;
         DeviceTriangleScene scene;
         scene.create(device, WHITE_FRAGMENT_SOURCE);
@@ -1245,7 +1142,6 @@ TEST_CASE("A pass whose target lost its colour or depth texture is refused by a 
         error = glGetError();
     });
 
-    REQUIRE(loaded);
     REQUIRE(setupError == std::error_code{});
     CHECK(firedAfterBegin == firedBefore + 1);
     CHECK(firedAfterEnd == firedAfterBegin + 1);
@@ -1291,11 +1187,6 @@ TEST_CASE("A level's extent halves per level and stops at one texel, and a cube 
 }
 
 TEST_CASE("A render target names one face and one level of a cube, and a pass through it draws only that face and level", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device cube target test") == std::error_code{});
-
     constexpr int SIZE = 8;
     constexpr int LEVELS = 4;
     constexpr std::uint32_t DRAWN_LEVEL = 1;
@@ -1313,7 +1204,7 @@ TEST_CASE("A render target names one face and one level of a cube, and a pass th
     std::vector<float> flatLevel(static_cast<std::size_t>(4 * 4 * 4));
     unsigned int error = GL_NO_ERROR;
     const TechEngineTests::AssertHandlerGuard asserts;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device cube target test", [&] {
         TechEngine::GlRenderDevice device;
         TechEngine::TextureHandle cube;
         const std::error_code cubeError = device.createTexture({SIZE, SIZE, LEVELS, TechEngine::GpuTextureFormat::Rgba16F, TechEngine::GpuTextureType::Cube}, cube);
@@ -1369,7 +1260,6 @@ TEST_CASE("A render target names one face and one level of a cube, and a pass th
         error = glGetError();
     });
 
-    REQUIRE(loaded);
     REQUIRE(setupError == std::error_code{});
     CHECK(firedAfterFittingPass == 0);
     CHECK(firedAfterFullSizePass == 1);
@@ -1383,11 +1273,6 @@ TEST_CASE("A render target names one face and one level of a cube, and a pass th
 }
 
 TEST_CASE("A cube that is not square, or a target naming a level or face its texture lacks, is refused with InvalidRenderDescription and creates nothing", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device cube description test") == std::error_code{});
-
     constexpr int SIZE = 8;
     std::error_code setupError;
     std::vector<std::error_code> refused;
@@ -1397,7 +1282,7 @@ TEST_CASE("A cube that is not square, or a target naming a level or face its tex
     std::size_t before = 0;
     std::size_t after = 0;
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device cube description test", [&] {
         TechEngine::GlRenderDevice device;
         TechEngine::TextureHandle cube;
         const std::error_code cubeError = device.createTexture({SIZE, SIZE, 2, TechEngine::GpuTextureFormat::Rgba16F, TechEngine::GpuTextureType::Cube}, cube);
@@ -1442,7 +1327,6 @@ TEST_CASE("A cube that is not square, or a target naming a level or face its tex
         error = glGetError();
     });
 
-    REQUIRE(loaded);
     REQUIRE(setupError == std::error_code{});
     REQUIRE(refused.size() == 7);
     for (const std::error_code& result: refused) {
@@ -1456,11 +1340,6 @@ TEST_CASE("A cube that is not square, or a target naming a level or face its tex
 }
 
 TEST_CASE("Reading a level or face the texture lacks is caught by a check and writes nothing", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device read range test") == std::error_code{});
-
     constexpr int SIZE = 8;
     constexpr std::byte UNTOUCHED{0xAB};
     const std::size_t bytesPerPixel = TechEngine::getReadBytesPerPixel(TechEngine::GpuTextureFormat::Rgba16F);
@@ -1471,7 +1350,7 @@ TEST_CASE("Reading a level or face the texture lacks is caught by a check and wr
     std::vector<std::byte> pastFlatFaces(SIZE * SIZE * bytesPerPixel, UNTOUCHED);
     unsigned int error = GL_NO_ERROR;
     const TechEngineTests::AssertHandlerGuard asserts;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device read range test", [&] {
         TechEngine::GlRenderDevice device;
         TechEngine::TextureHandle cube;
         const std::error_code cubeError = device.createTexture({SIZE, SIZE, 2, TechEngine::GpuTextureFormat::Rgba16F, TechEngine::GpuTextureType::Cube}, cube);
@@ -1494,7 +1373,6 @@ TEST_CASE("Reading a level or face the texture lacks is caught by a check and wr
         error = glGetError();
     });
 
-    REQUIRE(loaded);
     REQUIRE(setupError == std::error_code{});
     REQUIRE(firedAfterEachRead.size() == 3);
     CHECK(firedAfterEachRead[0] == 1);
@@ -1513,11 +1391,6 @@ TEST_CASE("Reading a level or face the texture lacks is caught by a check and wr
 
 TEST_CASE("A cube in an asset format takes all six faces of a level in one update and is made resident", "[client][render][window][gpu]") {
     const TechEngineTests::AssertHandlerGuard guard;
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device asset cube test") == std::error_code{});
-
     constexpr int SIZE = 8;
     constexpr int LEVELS = 2;
     constexpr std::size_t BC7_BLOCK_BYTES = 16;
@@ -1526,7 +1399,7 @@ TEST_CASE("A cube in an asset format takes all six faces of a level in one updat
     std::size_t checksAfterOneFace = 99;
     bool resident = false;
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device asset cube test", [&] {
         TechEngine::GlRenderDevice device;
         TechEngine::TextureHandle cube;
         createError = device.createTexture({SIZE, SIZE, LEVELS, TechEngine::GpuTextureFormat::Bc7Srgb, TechEngine::GpuTextureType::Cube}, cube);
@@ -1548,7 +1421,6 @@ TEST_CASE("A cube in an asset format takes all six faces of a level in one updat
         error = glGetError();
     });
 
-    REQUIRE(loaded);
     REQUIRE(createError == std::error_code{});
     CHECK(checksAfterUpload == 0);
     CHECK(checksAfterOneFace == 1);
@@ -1622,18 +1494,13 @@ static int samplesOf(const TechEngine::IRenderDevice& device, const TechEngine::
 }
 
 TEST_CASE("A 4x colour and depth target is created and cleared with no GL error, and GL holds four samples in each", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device multisampled target test") == std::error_code{});
-
     std::error_code colorError;
     std::error_code depthError;
     std::error_code targetError;
     int colorSamples = 0;
     int depthSamples = 0;
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device multisampled target test", [&] {
         TechEngine::GlRenderDevice device;
         TechEngine::TextureHandle color;
         TechEngine::TextureHandle depth;
@@ -1652,7 +1519,6 @@ TEST_CASE("A 4x colour and depth target is created and cleared with no GL error,
         device.shutdown();
     });
 
-    REQUIRE(loaded);
     REQUIRE(colorError == std::error_code{});
     REQUIRE(depthError == std::error_code{});
     CHECK(targetError == std::error_code{});
@@ -1662,11 +1528,6 @@ TEST_CASE("A 4x colour and depth target is created and cleared with no GL error,
 }
 
 TEST_CASE("The GL device supports 1 and 4 samples for the view formats, creates 2 and 8 exactly when it says it supports them, and refuses an unknown format with no GL error", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device sample count test") == std::error_code{});
-
     constexpr std::array<TechEngine::GpuTextureFormat, 2> FORMATS{TechEngine::GpuTextureFormat::Rgba16F, TechEngine::GpuTextureFormat::Depth32F};
     constexpr std::array<int, 2> OPTIONAL_COUNTS{2, 8};
     std::array<bool, 2> supportsOne{};
@@ -1675,7 +1536,7 @@ TEST_CASE("The GL device supports 1 and 4 samples for the view formats, creates 
     std::array<std::array<std::error_code, 2>, 2> createErrors;
     std::error_code unknownError;
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device sample count test", [&] {
         TechEngine::GlRenderDevice device;
         for (std::size_t format = 0; format < FORMATS.size(); format++) {
             supportsOne[format] = device.supportsSampleCount(FORMATS[format], 1);
@@ -1692,7 +1553,6 @@ TEST_CASE("The GL device supports 1 and 4 samples for the view formats, creates 
         device.shutdown();
     });
 
-    REQUIRE(loaded);
     for (std::size_t format = 0; format < FORMATS.size(); format++) {
         CHECK(supportsOne[format]);
         CHECK(supportsFour[format]);
@@ -1707,16 +1567,11 @@ TEST_CASE("The GL device supports 1 and 4 samples for the view formats, creates 
 }
 
 TEST_CASE("A fragment pass reads every sample of a 4x texture through a bindless sampler2DMS", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device multisampled read test") == std::error_code{});
-
     std::error_code setupError;
     std::uint64_t handle = 0;
     std::vector<float> samples(static_cast<std::size_t>(TARGET_SIZE) * TARGET_SIZE * 4);
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device multisampled read test", [&] {
         TechEngine::GlRenderDevice device;
         TechEngine::TextureHandle multisampled;
         TechEngine::TextureHandle output;
@@ -1778,7 +1633,6 @@ TEST_CASE("A fragment pass reads every sample of a 4x texture through a bindless
         device.shutdown();
     });
 
-    REQUIRE(loaded);
     REQUIRE(setupError == std::error_code{});
     REQUIRE(handle != 0);
     CHECK(allTexelsAre(samples, {0.25F, 0.5F, 0.75F, 1.0F}));
@@ -1786,17 +1640,12 @@ TEST_CASE("A fragment pass reads every sample of a 4x texture through a bindless
 }
 
 TEST_CASE("Every pipeline bind turns alpha-to-coverage on or off, so it never leaks into the next pipeline", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device alpha-to-coverage test") == std::error_code{});
-
     std::error_code setupError;
     std::error_code coverageError;
     std::error_code plainError;
     std::array<unsigned char, 3> enabled{GL_FALSE, GL_TRUE, GL_FALSE};
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device alpha-to-coverage test", [&] {
         TechEngine::GlRenderDevice device;
         DeviceTriangleScene scene;
         scene.create(device, WHITE_FRAGMENT_SOURCE);
@@ -1824,7 +1673,6 @@ TEST_CASE("Every pipeline bind turns alpha-to-coverage on or off, so it never le
         device.shutdown();
     });
 
-    REQUIRE(loaded);
     REQUIRE(setupError == std::error_code{});
     REQUIRE(coverageError == std::error_code{});
     REQUIRE(plainError == std::error_code{});
@@ -1846,11 +1694,6 @@ static std::size_t countSamplers() {
 }
 
 TEST_CASE("The GL device creates one sampler object per sampler in use, keeps a texture's older handle resident, and deletes them all at shutdown", "[client][render][window][gpu][sampler]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-    TechEngine::Window window;
-    REQUIRE(window.open(320, 240, "Device sampler pool test") == std::error_code{});
-
     std::array<std::error_code, 2> createErrors;
     std::size_t atStart = 99;
     std::size_t afterShared = 0;
@@ -1863,7 +1706,7 @@ TEST_CASE("The GL device creates one sampler object per sampler in use, keeps a 
     bool firstStaysResident = false;
     bool switchedIsResident = false;
     unsigned int error = GL_NO_ERROR;
-    const bool loaded = runOnContext(window, [&] {
+    runOnContext("Device sampler pool test", [&] {
         TechEngine::GlRenderDevice device;
         std::array<TechEngine::TextureHandle, 2> textures;
         atStart = countSamplers();
@@ -1890,7 +1733,6 @@ TEST_CASE("The GL device creates one sampler object per sampler in use, keeps a 
         error = glGetError();
     });
 
-    REQUIRE(loaded);
     REQUIRE(createErrors[0] == std::error_code{});
     REQUIRE(createErrors[1] == std::error_code{});
     CHECK(atStart == 0);
