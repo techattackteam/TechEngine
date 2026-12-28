@@ -353,39 +353,35 @@ static std::array<unsigned char, 4> pixelAt(const Image& image, const int x, con
     return {static_cast<unsigned char>(image[i]), static_cast<unsigned char>(image[i + 1]), static_cast<unsigned char>(image[i + 2]), static_cast<unsigned char>(image[i + 3])};
 }
 
-struct ForwardRun {
-    bool loaded = false;
-    std::error_code copiesError;
-    bool shadersRead = false;
-    bool initialized = false;
-    unsigned int error = GL_NO_ERROR;
-};
-
 static constexpr std::uint64_t FIRST_SHADER_TOKEN = 101;
 
+// Requires that the run started and left no GL error.
 // A multisampled image cannot be read back, so a case that reads the view's hdrColor needs Off.
 template<typename Body>
-static ForwardRun runForward(const char* title, Body&& body, const bool uploadShaders = true, const TechEngine::AntiAliasing antiAliasing = TechEngine::AntiAliasing::Off) {
+static void runForward(const char* title, Body&& body, const bool uploadShaders = true, const TechEngine::AntiAliasing antiAliasing = TechEngine::AntiAliasing::Off) {
+    const TechEngineTests::WindowTerminateGuard scope;
+    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
     TechEngine::Window window;
-    ForwardRun run;
     RendererShaders shaders;
-    run.shadersRead = !uploadShaders || readRendererShaders(shaders);
+    const bool shadersRead = !uploadShaders || readRendererShaders(shaders);
     INFO(
         "The engine's shaders are read from " << FORWARD_SHADER_PATH << ", " << SHAPE_SHADER_PATH << ", " << GRID_SHADER_PATH << ", " << FINAL_SHADER_PATH << ", " << DFG_SHADER_PATH << ", " << SKY_SHADER_PATH << ", " << SKY_CUBE_SHADER_PATH << ", " << SKY_PREFILTER_SHADER_PATH
                                               << " and " << SKY_SH_SHADER_PATH);
-    REQUIRE(run.shadersRead);
+    REQUIRE(shadersRead);
     REQUIRE(window.open(320, 240, title) == std::error_code{});
-    run.loaded = runOnContext(window, [&] {
+    bool initialized = false;
+    unsigned int error = GL_NO_ERROR;
+    const bool loaded = runOnContext(window, [&] {
         TechEngine::GlRenderDevice device;
         TechEngine::GpuCopies copies;
         TechEngine::FrameRenderer renderer;
         TechEngine::ViewTargets targets;
-        run.copiesError = copies.initialize(device);
+        const std::error_code copiesError = copies.initialize(device);
         targets.initialize(device);
         const std::error_code targetsError = targets.update(std::vector<TechEngine::ViewRequest>{requestOf(VIEW_TOKEN, IMAGE_SIZE, IMAGE_SIZE)}, antiAliasing);
         const TechEngine::ViewTarget* target = targets.findTarget(VIEW_TOKEN);
-        run.initialized = !run.copiesError && !targetsError && target != nullptr && run.shadersRead;
-        if (run.initialized) {
+        initialized = !copiesError && !targetsError && target != nullptr;
+        if (initialized) {
             renderer.initialize(device);
             if (uploadShaders) {
                 const std::vector<ResourceUploadRecord> records{
@@ -409,9 +405,11 @@ static ForwardRun runForward(const char* title, Body&& body, const bool uploadSh
         targets.shutdown();
         copies.shutdown();
         device.shutdown();
-        run.error = glGetError();
+        error = glGetError();
     });
-    return run;
+    REQUIRE(loaded);
+    REQUIRE(initialized);
+    CHECK(error == GL_NO_ERROR);
 }
 
 TEST_CASE("a forward shader that fails to compile or link builds no program and the pass only clears, and the next shader upload builds it", "[client][render][window][gpu]") {
@@ -426,9 +424,6 @@ TEST_CASE("a forward shader that fails to compile or link builds no program and 
         failure = FrameShaderFailure::Link;
     }
 
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     Image failed{};
     Image rebuilt{};
     std::size_t liveBeforeBuild = 0;
@@ -439,7 +434,7 @@ TEST_CASE("a forward shader that fails to compile or link builds no program and 
     RendererShaders shaders;
     const bool shadersRead = readRendererShaders(shaders);
     REQUIRE(shadersRead);
-    const ForwardRun run = runForward(
+    runForward(
         "Shader failure test",
         [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
             const std::vector<ResourceUploadRecord> records{
@@ -473,9 +468,6 @@ TEST_CASE("a forward shader that fails to compile or link builds no program and 
         },
         false);
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
     CHECK(countPixels(failed, 255, 0, 0) == total);
     CHECK(liveAfterFailure == liveBeforeBuild);
@@ -484,9 +476,6 @@ TEST_CASE("a forward shader that fails to compile or link builds no program and 
 }
 
 TEST_CASE("the forward pass only clears until the renderer settings and their shader have both arrived, in either order", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
     RendererShaders shaders;
@@ -506,7 +495,7 @@ TEST_CASE("the forward pass only clears until the renderer settings and their sh
 
     Image beforeAny{};
     std::vector<Image> afterEach(arrivals.size());
-    const ForwardRun run = runForward(
+    runForward(
         "Shader arrival test",
         [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
             // The final shader arrives first, so the arrivals below are what each step waits on.
@@ -533,9 +522,6 @@ TEST_CASE("the forward pass only clears until the renderer settings and their sh
         },
         false);
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
     CHECK(countPixels(beforeAny, 255, 0, 0) == total);
     for (std::size_t i = 0; i + 1 < afterEach.size(); i++) {
@@ -545,9 +531,6 @@ TEST_CASE("the forward pass only clears until the renderer settings and their sh
 }
 
 TEST_CASE("a new upload of a forward shader rebuilds the programs from its source and frees the ones it replaces", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     Image before{};
     Image after{};
     std::size_t liveBefore = 0;
@@ -563,7 +546,7 @@ TEST_CASE("a new upload of a forward shader rebuilds the programs from its sourc
             stage.source = std::string(BLUE_FRAGMENT_SOURCE);
         }
     }
-    const ForwardRun run = runForward("Shader rebuild test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+    runForward("Shader rebuild test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         uploadMeshAndMaterial(copies, cube, green);
 
         const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
@@ -581,9 +564,6 @@ TEST_CASE("a new upload of a forward shader rebuilds the programs from its sourc
         liveAfter = device.getLiveObjectCount();
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
     CHECK(countPixels(before, 0, 255, 0) == total);
     CHECK(countPixels(after, 0, 0, 255) == total);
@@ -602,9 +582,6 @@ TEST_CASE("a forward shader reload that fails to compile or link keeps the previ
         failure = FrameShaderFailure::Link;
     }
 
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     Image before{};
     Image kept{};
     Image rebuilt{};
@@ -622,7 +599,7 @@ TEST_CASE("a forward shader reload that fails to compile or link keeps the previ
             stage.source = std::string(BLUE_FRAGMENT_SOURCE);
         }
     }
-    const ForwardRun run = runForward("Shader reload failure test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+    runForward("Shader reload failure test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         uploadMeshAndMaterial(copies, cube, green);
 
         const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
@@ -648,9 +625,6 @@ TEST_CASE("a forward shader reload that fails to compile or link keeps the previ
         liveAfterRebuild = device.getLiveObjectCount();
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
     CHECK(countPixels(before, 0, 255, 0) == total);
     CHECK(countPixels(kept, 0, 255, 0) == total);
@@ -660,9 +634,6 @@ TEST_CASE("a forward shader reload that fails to compile or link keeps the previ
 }
 
 TEST_CASE("the forward pass draws base color times its factor through the main camera, and only clears without one", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     constexpr int SMALL_WIDTH = 32;
     constexpr int SMALL_HEIGHT = 48;
     Image noCamera{};
@@ -672,7 +643,7 @@ TEST_CASE("the forward pass draws base color times its factor through the main c
     Image minimized{};
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
-    const ForwardRun run = runForward("Forward pass test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+    runForward("Forward pass test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         uploadMeshAndMaterial(copies, cube, green);
 
         const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
@@ -700,9 +671,6 @@ TEST_CASE("the forward pass draws base color times its factor through the main c
         device.readTexture(color, 0, 0, minimized);
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
     const std::size_t smallArea = static_cast<std::size_t>(SMALL_WIDTH) * SMALL_HEIGHT;
     CHECK(countPixels(noCamera, 255, 0, 0) == total);
@@ -716,13 +684,10 @@ TEST_CASE("the forward pass draws base color times its factor through the main c
 }
 
 TEST_CASE("a mirrored instance of a single-sided mesh is drawn, not culled", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     Image mirrored{};
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
-    const ForwardRun run = runForward("Mirrored instance test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+    runForward("Mirrored instance test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         uploadMeshAndMaterial(copies, cube, green);
 
         FramePacket packet;
@@ -732,9 +697,6 @@ TEST_CASE("a mirrored instance of a single-sided mesh is drawn, not culled", "[c
         device.readTexture(color, 0, 0, mirrored);
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     CHECK(countPixels(mirrored, 0, 255, 0) == static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE);
 }
 
@@ -746,9 +708,6 @@ TEST_CASE("a cut-out material drops a texel whose alpha is under its cutoff and 
     SECTION("MSAA 4x") {
         antiAliasing = TechEngine::AntiAliasing::Msaa4x;
     }
-
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
 
     Image discarded{};
     Image kept{};
@@ -777,11 +736,8 @@ TEST_CASE("a cut-out material drops a texel whose alpha is under its cutoff and 
         drawOnce(renderer, view, copies, target, full);
         device.readTexture(color, 0, 0, kept);
     };
-    const ForwardRun run = runForward("Cut-out test", body, true, antiAliasing);
+    runForward("Cut-out test", body, true, antiAliasing);
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
     CHECK(countPixels(discarded, 255, 0, 0) == total);
     CHECK(countPixels(discardedNormals, 255, 0, 0) == total);
@@ -789,14 +745,11 @@ TEST_CASE("a cut-out material drops a texel whose alpha is under its cutoff and 
 }
 
 TEST_CASE("a null slot material draws record 0's white, and a slot past the instance's materials draws the mesh slot's default", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     Image nullMaterial{};
     Image meshDefault{};
     const Mesh cube = makeInwardCube(GREEN_ID);
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
-    const ForwardRun run = runForward("Slot fallback test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+    runForward("Slot fallback test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         const std::vector<ResourceUploadRecord> records{
             uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 1),
             uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 2, {GREEN_SLOT}),
@@ -815,18 +768,12 @@ TEST_CASE("a null slot material draws record 0's white, and a slot past the inst
         device.readTexture(color, 0, 0, meshDefault);
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
     CHECK(countPixels(nullMaterial, 255, 255, 255) == total);
     CHECK(countPixels(meshDefault, 0, 255, 0) == total);
 }
 
 TEST_CASE("one prepared frame draws each view through its own camera and size, and a view with no camera only clears", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     constexpr int SMALL_WIDTH = 32;
     constexpr int SMALL_HEIGHT = 48;
     Image first{};
@@ -837,7 +784,7 @@ TEST_CASE("one prepared frame draws each view through its own camera and size, a
     bool secondTargetCreated = false;
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
-    const ForwardRun run = runForward("Two views test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+    runForward("Two views test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         uploadMeshAndMaterial(copies, cube, green);
 
         TechEngine::ViewTargets secondTargets;
@@ -872,10 +819,7 @@ TEST_CASE("one prepared frame draws each view through its own camera and size, a
         secondTargets.shutdown();
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
     REQUIRE(secondTargetCreated);
-    CHECK(run.error == GL_NO_ERROR);
     const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
     const std::size_t smallArea = static_cast<std::size_t>(SMALL_WIDTH) * SMALL_HEIGHT;
     CHECK(countPixels(first, 0, 255, 0) == total);
@@ -887,15 +831,12 @@ TEST_CASE("one prepared frame draws each view through its own camera and size, a
 }
 
 TEST_CASE("the stats record counts a known packet's draw commands, instances, triangles and lights, the sun and the light buffer's but no other directional light, and the views that drew it", "[client][render][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     TechEngine::RenderStats prepared;
     TechEngine::RenderStats drawn;
     TechEngine::RenderStats noPacket;
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
-    const ForwardRun run = runForward("Render stats test", [&](TechEngine::IRenderDevice&, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget& target) {
+    runForward("Render stats test", [&](TechEngine::IRenderDevice&, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget& target) {
         uploadMeshAndMaterial(copies, cube, green);
 
         FramePacket packet;
@@ -929,9 +870,6 @@ TEST_CASE("the stats record counts a known packet's draw commands, instances, tr
         noPacket = renderer.getStats();
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     const std::uint64_t cubeTriangles = cube.indices.size() / 3;
     CHECK(prepared.drawCommands == 2);
     CHECK(prepared.instances == 3);
@@ -970,12 +908,9 @@ static void fillGridFrame(FramePacket& packet, FrameView& view) {
 }
 
 TEST_CASE("a view whose record asks for the grid draws it over the frame, and a view that does not only clears", "[client][render][window][gpu][grid]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     Image withGrid{};
     Image withoutGrid{};
-    const ForwardRun run = runForward("Grid pass test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+    runForward("Grid pass test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         FramePacket packet;
         FrameView view;
         fillGridFrame(packet, view);
@@ -988,23 +923,17 @@ TEST_CASE("a view whose record asks for the grid draws it over the frame, and a 
         device.readTexture(color, 0, 0, withoutGrid);
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
     CHECK(countPixels(withGrid, 255, 0, 0) < total);
     CHECK(countPixels(withoutGrid, 255, 0, 0) == total);
 }
 
 TEST_CASE("the grid is depth-tested, so a mesh between it and the camera hides it", "[client][render][window][gpu][grid]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     Image withGrid{};
     Image withoutGrid{};
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
-    const ForwardRun run = runForward("Grid depth test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+    runForward("Grid depth test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         uploadMeshAndMaterial(copies, cube, green);
 
         // Half a metre above the grid, a cube 3 metres wide whose inward faces show their floor and walls to a camera above it.
@@ -1023,9 +952,6 @@ TEST_CASE("the grid is depth-tested, so a mesh between it and the camera hides i
         device.readTexture(color, 0, 0, withoutGrid);
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     const std::size_t greenWithout = countPixels(withoutGrid, 0, 255, 0);
     CHECK(greenWithout > 0);
     CHECK(countPixels(withGrid, 0, 255, 0) == greenWithout);
@@ -1033,9 +959,6 @@ TEST_CASE("the grid is depth-tested, so a mesh between it and the camera hides i
 }
 
 TEST_CASE("a grid shader that fails to compile builds no grid pass and leaks nothing, and the next shader upload builds it", "[client][render][window][gpu][grid]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     Image failed{};
     Image rebuilt{};
     std::size_t liveBeforeBuild = 0;
@@ -1043,7 +966,7 @@ TEST_CASE("a grid shader that fails to compile builds no grid pass and leaks not
     RendererShaders shaders;
     const bool shadersRead = readRendererShaders(shaders);
     REQUIRE(shadersRead);
-    const ForwardRun run = runForward(
+    runForward(
         "Grid failure test",
         [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
             std::vector<TechEngine::FinishedUpload> finished;
@@ -1070,9 +993,6 @@ TEST_CASE("a grid shader that fails to compile builds no grid pass and leaks not
         },
         false);
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
     CHECK(countPixels(failed, 255, 0, 0) == total);
     CHECK(liveAfterFailure == liveBeforeBuild);
@@ -1080,9 +1000,6 @@ TEST_CASE("a grid shader that fails to compile builds no grid pass and leaks not
 }
 
 TEST_CASE("a grid shader reload that fails to compile keeps the previous grid pass, so the view draws it as before", "[client][render][window][gpu][grid]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     Image before{};
     Image kept{};
     std::size_t liveBefore = 0;
@@ -1090,7 +1007,7 @@ TEST_CASE("a grid shader reload that fails to compile keeps the previous grid pa
     RendererShaders shaders;
     const bool shadersRead = readRendererShaders(shaders);
     REQUIRE(shadersRead);
-    const ForwardRun run = runForward(
+    runForward(
         "Grid reload failure test",
         [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
             std::vector<TechEngine::FinishedUpload> finished;
@@ -1117,9 +1034,6 @@ TEST_CASE("a grid shader reload that fails to compile keeps the previous grid pa
         },
         false);
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
     CHECK(countPixels(before, 255, 0, 0) < total);
     CHECK(kept == before);
@@ -1127,14 +1041,11 @@ TEST_CASE("a grid shader reload that fails to compile keeps the previous grid pa
 }
 
 TEST_CASE("a view whose record asks for shapes draws the packet's visualizers, the selected ones brighter, and a view that does not only clears", "[client][render][window][gpu][visualizers]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     Image withShapes{};
     Image withSelection{};
     Image withoutShapes{};
     const TechEngine::Entity light{3, 0};
-    const ForwardRun run = runForward("Visualizer test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+    runForward("Visualizer test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         FramePacket packet;
         TechEngine::PacketLight<TechEngine::PointLight> point;
         point.entity = light;
@@ -1161,9 +1072,6 @@ TEST_CASE("a view whose record asks for shapes draws the packet's visualizers, t
         device.readTexture(color, 0, 0, withoutShapes);
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
     const std::size_t plainLines = total - countPixels(withShapes, 255, 0, 0);
     CHECK(plainLines > 0);
@@ -1201,9 +1109,6 @@ static void addSun(FramePacket& packet, FrameView& view, const Mat4& world, cons
 }
 
 TEST_CASE("a view in Unlit draws the base colour, a view in Lit lights a lit material only through the sun and draws an unlit material's base colour times the exposure, and a view that names no mode draws Lit", "[client][render][window][gpu][viewmodes]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     Image unnamed{};
     Image litWithoutSun{};
     Image unlit{};
@@ -1212,7 +1117,7 @@ TEST_CASE("a view in Unlit draws the base colour, a view in Lit lights a lit mat
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
     Material unlitGreen = makeMaterial(UNLIT_GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
     unlitGreen.shadingModel = TechEngine::MaterialShadingModel::Unlit;
-    const ForwardRun run = runForward("Lit and unlit view mode test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+    runForward("Lit and unlit view mode test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         const std::vector<ResourceUploadRecord> records{
             uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
             uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
@@ -1245,9 +1150,6 @@ TEST_CASE("a view in Unlit draws the base colour, a view in Lit lights a lit mat
         device.readTexture(color, 0, 0, unlitMaterialInLit);
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
     CHECK(countPixels(unlit, 0, 255, 0) == total);
     CHECK(countPixels(litWithoutSun, 0, 0, 0) == total);
@@ -1261,9 +1163,6 @@ TEST_CASE("a view in Unlit draws the base colour, a view in Lit lights a lit mat
 }
 
 TEST_CASE("the sun lights a face it shines on head-on more than one it grazes, and leaves a face it shines on from behind black", "[client][render][window][gpu][lit]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     Image headOn{};
     Image grazing{};
     Image behind{};
@@ -1271,7 +1170,7 @@ TEST_CASE("the sun lights a face it shines on head-on more than one it grazes, a
     Material matte = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
     matte.metallicFactor = 0.0f;
     matte.roughnessFactor = 1.0f;
-    const ForwardRun run = runForward("Sun direction test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+    runForward("Sun direction test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         uploadMeshAndMaterial(copies, cube, matte);
 
         const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
@@ -1291,9 +1190,6 @@ TEST_CASE("the sun lights a face it shines on head-on more than one it grazes, a
         drawUnder(180.0f, behind);
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     const std::array<unsigned char, 4> headOnCentre = pixelAt(headOn, IMAGE_SIZE / 2, IMAGE_SIZE / 2);
     const std::array<unsigned char, 4> grazingCentre = pixelAt(grazing, IMAGE_SIZE / 2, IMAGE_SIZE / 2);
     const std::array<unsigned char, 4> behindCentre = pixelAt(behind, IMAGE_SIZE / 2, IMAGE_SIZE / 2);
@@ -1304,16 +1200,13 @@ TEST_CASE("the sun lights a face it shines on head-on more than one it grazes, a
 }
 
 TEST_CASE("a mirror metal reflecting a bright sun head-on writes the half-float maximum into the image, and no pixel holds infinity", "[client][render][window][gpu][lit]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     static constexpr float HALF_FLOAT_MAX = 65504.0f;
     std::vector<float> image(static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE * 4);
     const Mesh cube = makeInwardCube(ResourceId{});
     Material mirror = makeMaterial(GREEN_ID, Vec4{1.0f, 1.0f, 1.0f, 1.0f});
     mirror.metallicFactor = 1.0f;
     mirror.roughnessFactor = 0.0f;
-    const ForwardRun run = runForward("Half-float clamp test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget& target) {
+    runForward("Half-float clamp test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget& target) {
         uploadMeshAndMaterial(copies, cube, mirror);
 
         const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
@@ -1326,9 +1219,6 @@ TEST_CASE("a mirror metal reflecting a bright sun head-on writes the half-float 
         device.readTexture(target.hdrColor, 0, 0, std::as_writable_bytes(std::span{image}));
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     std::size_t overflowing = 0;
     for (const float value: image) {
         if (!std::isfinite(value) || value > HALF_FLOAT_MAX) {
@@ -1358,9 +1248,6 @@ static void addSpotLight(FramePacket& packet, FrameView& view, const Mat4& world
 }
 
 TEST_CASE("a point light lights the face in front of it only within its range, and a spot light only inside its cone", "[client][render][window][gpu][lit]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     Image pointInRange{};
     Image pointOutOfRange{};
     Image narrowSpot{};
@@ -1371,7 +1258,7 @@ TEST_CASE("a point light lights the face in front of it only within its range, a
     matte.roughnessFactor = 1.0f;
     // At the face 1 m away this gives an illuminance of pi lux, which a matte white face shows near 1 at an exposure of 1.
     const float luminousPower = 4.0f * std::numbers::pi_v<float> * std::numbers::pi_v<float>;
-    const ForwardRun run = runForward("Local light test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+    runForward("Local light test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         uploadMeshAndMaterial(copies, cube, matte);
 
         const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
@@ -1408,9 +1295,6 @@ TEST_CASE("a point light lights the face in front of it only within its range, a
             spotTurnedAway);
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     const std::array<unsigned char, 4> black{0, 0, 0, 255};
     CHECK(pixelAt(pointInRange, IMAGE_SIZE / 2, IMAGE_SIZE / 2)[1] > 0);
     const bool outOfRangeIsBlack = pixelAt(pointOutOfRange, IMAGE_SIZE / 2, IMAGE_SIZE / 2) == black;
@@ -1498,12 +1382,9 @@ static DfgTexel integrateDfg(const double NoV, const double roughness) {
 }
 
 TEST_CASE("the DFG table holds the specular's scale and bias and Chan's diffuse, each matching a grid integral over the hemisphere", "[client][render][window][gpu][dfg]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     std::vector<float> table(static_cast<std::size_t>(DFG_TABLE_SIZE) * DFG_TABLE_SIZE * 4);
     bool tableMade = false;
-    const ForwardRun run = runForward("DFG table test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget&) {
+    runForward("DFG table test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget&) {
         renderer.prepare(FrameView{}, copies);
         const TechEngine::TextureHandle dfg = renderer.getDfgTable();
         tableMade = dfg.valid();
@@ -1512,9 +1393,6 @@ TEST_CASE("the DFG table holds the specular's scale and bias and Chan's diffuse,
         }
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     REQUIRE(tableMade);
 
     std::size_t outsideOne = 0;
@@ -1542,14 +1420,11 @@ TEST_CASE("the DFG table holds the specular's scale and bias and Chan's diffuse,
 }
 
 TEST_CASE("a view in Wireframe draws only its triangles' edges over the clear colour, and the next Unlit view fills them again", "[client][render][window][gpu][viewmodes]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     Image wireframe{};
     Image unlitAfter{};
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
-    const ForwardRun run = runForward("Wireframe view mode test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+    runForward("Wireframe view mode test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         uploadMeshAndMaterial(copies, cube, green);
 
         const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
@@ -1563,9 +1438,6 @@ TEST_CASE("a view in Wireframe draws only its triangles' edges over the clear co
         device.readTexture(color, 0, 0, unlitAfter);
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     const std::size_t total = static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE;
     const std::size_t edges = countPixels(wireframe, 0, 255, 0);
     CHECK(edges > 0);
@@ -1577,14 +1449,11 @@ TEST_CASE("a view in Wireframe draws only its triangles' edges over the clear co
 }
 
 TEST_CASE("a view in Normals colours each surface by its world normal, not by its material", "[client][render][window][gpu][viewmodes]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     Image facingBack{};
     Image facingRight{};
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
-    const ForwardRun run = runForward("Normals view mode test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+    runForward("Normals view mode test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         uploadMeshAndMaterial(copies, cube, green);
 
         const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
@@ -1601,9 +1470,6 @@ TEST_CASE("a view in Normals colours each surface by its world normal, not by it
         device.readTexture(color, 0, 0, facingRight);
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     CHECK(countPixels(facingBack, 0, 255, 0) == 0);
     CHECK(countPixels(facingBack, 255, 0, 0) == 0);
 
@@ -1665,9 +1531,6 @@ static bool showsColor(const Image& image, const LinearColor& expected) {
 }
 
 TEST_CASE("the final pass writes a Lit view through the settings' tonemap or the view's override and then the sRGB encode, and any other mode through the encode alone", "[client][render][window][gpu][tonemap]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     // The clear is never exposed, so these reach the final pass as they are: one under the knee, one near 1, one far past it.
     static constexpr std::array<float, 4> HDR_CLEAR{0.18f, 0.9f, 6.0f, 1.0f};
     static constexpr LinearColor HDR_COLOR{HDR_CLEAR[0], HDR_CLEAR[1], HDR_CLEAR[2]};
@@ -1682,7 +1545,7 @@ TEST_CASE("the final pass writes a Lit view through the settings' tonemap or the
     REQUIRE(readRendererShaders(shaders));
     RendererShaders changed = shaders;
     changed.settings.tonemap = TechEngine::Tonemap::AcesFitted;
-    const ForwardRun run = runForward(
+    runForward(
         "Final pass test",
         [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
             std::vector<TechEngine::FinishedUpload> finished;
@@ -1722,9 +1585,6 @@ TEST_CASE("the final pass writes a Lit view through the settings' tonemap or the
         },
         false);
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     CHECK(showsColor(neutral, pbrNeutral(HDR_COLOR)));
     CHECK(showsColor(reinhard, reinhardOnLuminance(HDR_COLOR)));
     CHECK(showsColor(aces, acesFitted(HDR_COLOR)));
@@ -1794,9 +1654,6 @@ static std::size_t countMixedPixels(const Image& image, const LinearColor& surfa
 }
 
 TEST_CASE("a triangle's edge resolves to the average of its samples at MSAA 4x, encoded after the average, where Off gives only the two colours", "[client][render][window][gpu][msaa]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     const Mesh triangles = makeInwardTriangles();
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
     const auto drawEdge = [&](const TechEngine::AntiAliasing antiAliasing, Image& out) {
@@ -1808,10 +1665,7 @@ TEST_CASE("a triangle's edge resolves to the average of its samples at MSAA 4x, 
             drawOnce(renderer, view, copies, target, TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE});
             device.readTexture(color, 0, 0, out);
         };
-        const ForwardRun run = runForward("Edge test", body, true, antiAliasing);
-        REQUIRE(run.loaded);
-        REQUIRE(run.initialized);
-        CHECK(run.error == GL_NO_ERROR);
+        runForward("Edge test", body, true, antiAliasing);
     };
     Image off{};
     Image multisampled{};
@@ -1832,9 +1686,6 @@ TEST_CASE("a triangle's edge resolves to the average of its samples at MSAA 4x, 
 }
 
 TEST_CASE("a Lit view at MSAA 4x applies the curve to each sample before it averages them, so a bright background keeps a smooth edge", "[client][render][window][gpu][msaa][tonemap]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     // Reinhard takes 4 to 0.8. Averaging first would give an edge of 0.5, 0.67 or 0.75, none of them a quarter step of 0.8.
     static constexpr std::array<float, 4> BRIGHT_CLEAR{4.0f, 4.0f, 4.0f, 1.0f};
     Image image{};
@@ -1856,11 +1707,8 @@ TEST_CASE("a Lit view at MSAA 4x applies the curve to each sample before it aver
         renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, .camera = &view.camera, .overridesTonemap = true, .tonemap = TechEngine::Tonemap::Reinhard});
         device.readTexture(color, 0, 0, image);
     };
-    const ForwardRun run = runForward("Tonemapped edge test", body, true, TechEngine::AntiAliasing::Msaa4x);
+    runForward("Tonemapped edge test", body, true, TechEngine::AntiAliasing::Msaa4x);
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     constexpr LinearColor SURFACE{0.0f, 0.0f, 0.0f};
     const LinearColor background = reinhardOnLuminance({BRIGHT_CLEAR[0], BRIGHT_CLEAR[1], BRIGHT_CLEAR[2]});
     const std::size_t flat = countMixedPixels(image, SURFACE, background, 0) + countMixedPixels(image, SURFACE, background, 4);
@@ -1899,9 +1747,6 @@ static Texture solidSkyTexture(const ResourceId id, const std::uint32_t red, con
 }
 
 TEST_CASE("a Lit view draws its sky light's image behind the scene, scaled by the intensity and the exposure, and any other view keeps the clear colour", "[client][render][window][gpu][sky]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     const Texture sky = solidSkyTexture(SKY_IMAGE_ID, 128, 64, 256);
     Image drawn{};
     Image unlit{};
@@ -1909,7 +1754,7 @@ TEST_CASE("a Lit view draws its sky light's image behind the scene, scaled by th
     Image noBackground{};
     Image noImage{};
     Image noSkyLight{};
-    const ForwardRun run = runForward("Sky test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+    runForward("Sky test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         std::vector<TechEngine::FinishedUpload> finished;
         copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SKY_IMAGE_SLOT, TechEngine::TEXTURE_TYPE_TAG, SKY_IMAGE_ID, &sky, 1)}, FIRST_FRAME, finished);
 
@@ -1941,9 +1786,6 @@ TEST_CASE("a Lit view draws its sky light's image behind the scene, scaled by th
         drawView(&view.camera, TechEngine::ViewMode::Lit, noSkyLight);
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     CHECK(showsColor(drawn, LinearColor{0.5f, 0.25f, 1.0f}));
     CHECK(pixelAt(drawn, 0, 0) == pixelAt(drawn, IMAGE_SIZE / 2, IMAGE_SIZE / 2));
     CHECK(pixelAt(drawn, IMAGE_SIZE - 1, IMAGE_SIZE - 1) == pixelAt(drawn, IMAGE_SIZE / 2, IMAGE_SIZE / 2));
@@ -2020,7 +1862,7 @@ static constexpr ResourceId PACKED_NO_STRENGTH_ID{0x6203};
 static constexpr ResourceId PACKED_TEXTURE_ID{0x6204};
 
 template<typename Body>
-static ForwardRun runMaterialViews(const char* title, const std::vector<ResourceUploadRecord>& textures, const std::vector<ResourceUploadRecord>& materials, const Mesh& cube, Body&& body, const TechEngine::AntiAliasing antiAliasing = TechEngine::AntiAliasing::Off) {
+static void runMaterialViews(const char* title, const std::vector<ResourceUploadRecord>& textures, const std::vector<ResourceUploadRecord>& materials, const Mesh& cube, Body&& body, const TechEngine::AntiAliasing antiAliasing = TechEngine::AntiAliasing::Off) {
     const auto drawViews = [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         std::vector<TechEngine::FinishedUpload> finished;
         copies.apply(std::vector<ResourceUploadRecord>{uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1)}, FIRST_FRAME, finished);
@@ -2036,13 +1878,10 @@ static ForwardRun runMaterialViews(const char* title, const std::vector<Resource
         };
         body(drawIn);
     };
-    return runForward(title, drawViews, true, antiAliasing);
+    runForward(title, drawViews, true, antiAliasing);
 }
 
 TEST_CASE("the Roughness, Metallic and Occlusion views show the material's factor as a grey whose byte is the value, and Occlusion shows white with no packed map whatever its strength", "[client][render][window][gpu][viewmodes]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     Image roughness{};
     Image metallic{};
     Image occlusion{};
@@ -2051,24 +1890,18 @@ TEST_CASE("the Roughness, Metallic and Occlusion views show the material's facto
     factors.roughnessFactor = 0.25f;
     factors.metallicFactor = 0.75f;
     factors.occlusionStrength = 0.5f;
-    const ForwardRun run = runMaterialViews("Material factor view test", {}, {uploadOf(FACTORS_SLOT, TechEngine::MATERIAL_TYPE_TAG, FACTORS_ID, &factors, 2)}, cube, [&](const auto& drawIn) {
+    runMaterialViews("Material factor view test", {}, {uploadOf(FACTORS_SLOT, TechEngine::MATERIAL_TYPE_TAG, FACTORS_ID, &factors, 2)}, cube, [&](const auto& drawIn) {
         drawIn(FACTORS_SLOT, Mat4(1.0f), TechEngine::ViewMode::Roughness, roughness);
         drawIn(FACTORS_SLOT, Mat4(1.0f), TechEngine::ViewMode::Metallic, metallic);
         drawIn(FACTORS_SLOT, Mat4(1.0f), TechEngine::ViewMode::Occlusion, occlusion);
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     CHECK(showsData(roughness, {0.25f, 0.25f, 0.25f}));
     CHECK(showsData(metallic, {0.75f, 0.75f, 0.75f}));
     CHECK(showsData(occlusion, {1.0f, 1.0f, 1.0f}));
 }
 
 TEST_CASE("the packed map's green and blue scale roughness and metallic by their factors, and its red sets occlusion through the strength, so a strength of 0 leaves it white", "[client][render][window][gpu][viewmodes]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     constexpr std::uint8_t OCCLUSION_BYTE = 63;
     constexpr std::uint8_t ROUGHNESS_BYTE = 191;
     constexpr std::uint8_t METALLIC_BYTE = 127;
@@ -2091,16 +1924,13 @@ TEST_CASE("the packed map's green and blue scale roughness and metallic by their
         uploadOf(PACKED_SLOT, TechEngine::MATERIAL_TYPE_TAG, PACKED_ID, &packed, 3, {PACKED_TEXTURE_SLOT}),
         uploadOf(PACKED_NO_STRENGTH_SLOT, TechEngine::MATERIAL_TYPE_TAG, PACKED_NO_STRENGTH_ID, &noStrengthMaterial, 4, {PACKED_TEXTURE_SLOT}),
     };
-    const ForwardRun run = runMaterialViews("Packed map view test", textures, materials, cube, [&](const auto& drawIn) {
+    runMaterialViews("Packed map view test", textures, materials, cube, [&](const auto& drawIn) {
         drawIn(PACKED_SLOT, Mat4(1.0f), TechEngine::ViewMode::Roughness, roughness);
         drawIn(PACKED_SLOT, Mat4(1.0f), TechEngine::ViewMode::Metallic, metallic);
         drawIn(PACKED_SLOT, Mat4(1.0f), TechEngine::ViewMode::Occlusion, occlusion);
         drawIn(PACKED_NO_STRENGTH_SLOT, Mat4(1.0f), TechEngine::ViewMode::Occlusion, noStrength);
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     const float expectedRoughness = 0.5f * ROUGHNESS_BYTE / 255.0f;
     const float expectedMetallic = 1.0f * METALLIC_BYTE / 255.0f;
     const float expectedOcclusion = 1.0f + 0.5f * (OCCLUSION_BYTE / 255.0f - 1.0f);
@@ -2135,9 +1965,6 @@ static Block alphaGradientBc7Block() {
 }
 
 TEST_CASE("a cut-out whose alpha crosses its cutoff smoothly has a hard edge at Off and one blended pixel a row at MSAA 4x", "[client][render][window][gpu][msaa]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     // Texel 1 to texel 2 climbs from 21/64 to 43/64 over 16 pixels, so this cutoff is the alpha at the centre of column 32.
     constexpr float CUTOFF = 0.5f + 0.5f / 16.0f * (22.0f / 64.0f);
     Mesh cube = makeInwardCube(ResourceId{});
@@ -2153,7 +1980,7 @@ TEST_CASE("a cut-out whose alpha crosses its cutoff smoothly has a hard edge at 
 
     // Blended means both colours show; the surface alone has no red and the background alone no green.
     const auto countBlended = [&](const TechEngine::AntiAliasing antiAliasing, Image& out) {
-        const ForwardRun run = runMaterialViews(
+        runMaterialViews(
             "Cut-out edge test",
             textures,
             materials,
@@ -2162,9 +1989,6 @@ TEST_CASE("a cut-out whose alpha crosses its cutoff smoothly has a hard edge at 
                 drawIn(GRADIENT_CUTOUT_SLOT, Mat4(1.0f), TechEngine::ViewMode::Unlit, out);
             },
             antiAliasing);
-        REQUIRE(run.loaded);
-        REQUIRE(run.initialized);
-        CHECK(run.error == GL_NO_ERROR);
         std::size_t blended = 0;
         for (int y = 0; y < IMAGE_SIZE; y++) {
             for (int x = 0; x < IMAGE_SIZE; x++) {
@@ -2217,9 +2041,6 @@ static Material normalMapped(const ResourceId id, const ResourceId map, const fl
 // The inward cube has no tangents, so its upload gives every vertex +X with a sign of +1, and the face in front of the camera
 // has a normal of +Z: X in the map turns toward +X and Y toward +Y.
 TEST_CASE("the Normals view shows the mapped normal: X turns it toward the tangent and Y toward the bitangent, a flat map or a scale of 0 leaves the vertex normal, and a mirrored instance turns X with the mirror but keeps Y", "[client][render][window][gpu][viewmodes]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     Image flat{};
     Image towardTangent{};
     Image towardBitangent{};
@@ -2249,7 +2070,7 @@ TEST_CASE("the Normals view shows the mapped normal: X turns it toward the tange
         uploadOf(UNSCALED_NORMAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, UNSCALED_NORMAL_ID, &unscaledMaterial, 9, {HALF_TANGENT_MAP_SLOT}),
     };
     const Mat4 mirror = glm::scale(Mat4(1.0f), Vec3{-1.0f, 1.0f, 1.0f});
-    const ForwardRun run = runMaterialViews("Normal map view test", textures, materials, cube, [&](const auto& drawIn) {
+    runMaterialViews("Normal map view test", textures, materials, cube, [&](const auto& drawIn) {
         drawIn(FLAT_NORMAL_SLOT, Mat4(1.0f), TechEngine::ViewMode::Normals, flat);
         drawIn(TANGENT_NORMAL_SLOT, Mat4(1.0f), TechEngine::ViewMode::Normals, towardTangent);
         drawIn(BITANGENT_NORMAL_SLOT, Mat4(1.0f), TechEngine::ViewMode::Normals, towardBitangent);
@@ -2258,9 +2079,6 @@ TEST_CASE("the Normals view shows the mapped normal: X turns it toward the tange
         drawIn(BITANGENT_NORMAL_SLOT, mirror, TechEngine::ViewMode::Normals, mirroredBitangent);
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     CHECK(showsData(flat, {0.5f, 0.5f, 1.0f}));
     CHECK(showsData(towardTangent, {1.0f, 0.5f, 0.5f}));
     CHECK(showsData(towardBitangent, {0.5f, 1.0f, 0.5f}));
@@ -2274,9 +2092,6 @@ static constexpr ResourceId DOUBLE_SIDED_ID{0x6309};
 
 // Pushed back 6, the inward cube's +Z face sits 3 in front of the camera and shows its back, whose stored normal points away.
 TEST_CASE("a double-sided material's normal faces the camera from either side of a face, on a mirrored instance too", "[client][render][window][gpu][viewmodes]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     Image frontSide{};
     Image backSide{};
     Image mirroredFrontSide{};
@@ -2286,16 +2101,13 @@ TEST_CASE("a double-sided material's normal faces the camera from either side of
     doubleSided.doubleSided = true;
     const Mat4 mirror = glm::scale(Mat4(1.0f), Vec3{-1.0f, 1.0f, 1.0f});
     const Mat4 pushedBack = glm::translate(Mat4(1.0f), Vec3{0.0f, 0.0f, -6.0f});
-    const ForwardRun run = runMaterialViews("Double-sided normal test", {}, {uploadOf(DOUBLE_SIDED_SLOT, TechEngine::MATERIAL_TYPE_TAG, DOUBLE_SIDED_ID, &doubleSided, 2)}, cube, [&](const auto& drawIn) {
+    runMaterialViews("Double-sided normal test", {}, {uploadOf(DOUBLE_SIDED_SLOT, TechEngine::MATERIAL_TYPE_TAG, DOUBLE_SIDED_ID, &doubleSided, 2)}, cube, [&](const auto& drawIn) {
         drawIn(DOUBLE_SIDED_SLOT, Mat4(1.0f), TechEngine::ViewMode::Normals, frontSide);
         drawIn(DOUBLE_SIDED_SLOT, pushedBack, TechEngine::ViewMode::Normals, backSide);
         drawIn(DOUBLE_SIDED_SLOT, mirror, TechEngine::ViewMode::Normals, mirroredFrontSide);
         drawIn(DOUBLE_SIDED_SLOT, pushedBack * mirror, TechEngine::ViewMode::Normals, mirroredBackSide);
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     CHECK(showsData(frontSide, {0.5f, 0.5f, 1.0f}));
     CHECK(showsData(backSide, {0.5f, 0.5f, 1.0f}));
     CHECK(showsData(mirroredFrontSide, {0.5f, 0.5f, 1.0f}));
@@ -2326,14 +2138,10 @@ static void addSkyLight(FramePacket& packet, const ResourceSlotId slot, const Re
     packet.skyLight.drawAsBackground = false;
 }
 
-struct SkyBakeRun {
-    ForwardRun run;
+// False when the sky was not baked.
+static bool readSkyCoefficients(const char* title, const Texture& sky, SkyCoefficients& out) {
     bool baked = false;
-};
-
-static SkyBakeRun readSkyCoefficients(const char* title, const Texture& sky, SkyCoefficients& out) {
-    SkyBakeRun result;
-    result.run = runForward(title, [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget&) {
+    runForward(title, [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget&) {
         std::vector<TechEngine::FinishedUpload> finished;
         copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SKY_IMAGE_SLOT, TechEngine::TEXTURE_TYPE_TAG, sky.id, &sky, 1)}, FIRST_FRAME, finished);
         FramePacket packet;
@@ -2342,26 +2150,20 @@ static SkyBakeRun readSkyCoefficients(const char* title, const Texture& sky, Sky
         addSkyLight(packet, SKY_IMAGE_SLOT, sky.id, 1.0f);
         renderer.prepare(view, copies);
         const TechEngine::TextureHandle irradiance = renderer.getSkyIrradiance();
-        result.baked = irradiance.valid();
-        if (result.baked) {
+        baked = irradiance.valid();
+        if (baked) {
             device.readTexture(irradiance, 0, 0, std::as_writable_bytes(std::span{out}));
         }
     });
-    return result;
+    return baked;
 }
 
 TEST_CASE("the SH of a uniform sky holds only the constant term, the radiance times 4 pi Y00 convolved with the cosine lobe", "[client][render][window][gpu][sky][sh]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     const Texture sky = solidSkyTexture(SKY_IMAGE_ID, 128, 128, 128);
     SkyCoefficients coefficients{};
-    const SkyBakeRun bake = readSkyCoefficients("Uniform sky SH test", sky, coefficients);
+    const bool baked = readSkyCoefficients("Uniform sky SH test", sky, coefficients);
 
-    REQUIRE(bake.run.loaded);
-    REQUIRE(bake.run.initialized);
-    CHECK(bake.run.error == GL_NO_ERROR);
-    REQUIRE(bake.baked);
+    REQUIRE(baked);
     const double constant = SH_BAND0_CONVOLUTION * 0.5 * 4.0 * std::numbers::pi * SH_Y00;
     for (std::size_t channel = 0; channel < 3; channel++) {
         INFO("channel " << channel);
@@ -2374,21 +2176,15 @@ TEST_CASE("the SH of a uniform sky holds only the constant term, the radiance ti
 }
 
 TEST_CASE("the SH of a sky lit only from above holds its linear term in L10, the engine's up axis, and nothing in the other linear or quadratic terms", "[client][render][window][gpu][sky][sh]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     constexpr std::uint32_t WIDTH = 4;
     constexpr std::uint32_t HEIGHT = 64;
     std::vector<std::uint32_t> texels(static_cast<std::size_t>(WIDTH) * HEIGHT, packSkyTexel(0, 0, 0));
     std::fill(texels.begin(), texels.begin() + static_cast<std::ptrdiff_t>(WIDTH * HEIGHT / 2), packSkyTexel(256, 256, 256));
     const Texture sky = skyTexture(SKY_IMAGE_ID, WIDTH, HEIGHT, texels);
     SkyCoefficients coefficients{};
-    const SkyBakeRun bake = readSkyCoefficients("Upper sky SH test", sky, coefficients);
+    const bool baked = readSkyCoefficients("Upper sky SH test", sky, coefficients);
 
-    REQUIRE(bake.run.loaded);
-    REQUIRE(bake.run.initialized);
-    CHECK(bake.run.error == GL_NO_ERROR);
-    REQUIRE(bake.baked);
+    REQUIRE(baked);
     // A radiance of 1 over the upper hemisphere: its solid angle is 2 pi and the integral of y over it is pi. The
     // integral of 3y^2 - 1 over it is 0, so L20 holds nothing either.
     const double constant = SH_BAND0_CONVOLUTION * 2.0 * std::numbers::pi * SH_Y00;
@@ -2405,9 +2201,6 @@ TEST_CASE("the SH of a sky lit only from above holds its linear term in L10, the
 }
 
 TEST_CASE("the sky cube's first level holds, at the centre of each face, the colour the image holds along that face's axis", "[client][render][window][gpu][sky]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     constexpr std::uint32_t WIDTH = 8;
     constexpr std::uint32_t HEIGHT = 4;
     const std::uint32_t up = packSkyTexel(256, 0, 0);
@@ -2426,7 +2219,7 @@ TEST_CASE("the sky cube's first level holds, at the centre of each face, the col
 
     std::array<std::vector<float>, 6> faces;
     bool baked = false;
-    const ForwardRun run = runForward("Sky cube axes test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget&) {
+    runForward("Sky cube axes test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget&) {
         std::vector<TechEngine::FinishedUpload> finished;
         copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SKY_IMAGE_SLOT, TechEngine::TEXTURE_TYPE_TAG, SKY_IMAGE_ID, &sky, 1)}, FIRST_FRAME, finished);
         FramePacket packet;
@@ -2444,9 +2237,6 @@ TEST_CASE("the sky cube's first level holds, at the centre of each face, the col
         }
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     REQUIRE(baked);
     // GL's face order: +X, -X, +Y, -Y, +Z, -Z.
     const std::array<LinearColor, 6> expected{LinearColor{0.0f, 1.0f, 1.0f}, LinearColor{0.0f, 0.0f, 1.0f}, LinearColor{1.0f, 0.0f, 0.0f}, LinearColor{0.0f, 1.0f, 0.0f}, LinearColor{1.0f, 0.0f, 1.0f}, LinearColor{1.0f, 1.0f, 0.0f}};
@@ -2460,9 +2250,6 @@ TEST_CASE("the sky cube's first level holds, at the centre of each face, the col
 }
 
 TEST_CASE("the sky cube bakes again when the image's sampler changes and its texture stays", "[client][render][window][gpu][sky][sampler]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     // The two columns meet at u 0.5, which is the -Z axis: a linear filter blends them there and a nearest one does not.
     const std::array<std::uint32_t, 2> texels{packSkyTexel(256, 0, 0), packSkyTexel(0, 0, 256)};
     const Texture linear = skyTexture(SKY_IMAGE_ID, 2, 1, texels);
@@ -2474,7 +2261,7 @@ TEST_CASE("the sky cube bakes again when the image's sampler changes and its tex
     std::vector<float> nearestFace(linearFace.size());
     bool baked = false;
     bool keptTexture = false;
-    const ForwardRun run = runForward("Sky sampler change test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget&) {
+    runForward("Sky sampler change test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget&) {
         std::vector<TechEngine::FinishedUpload> finished;
         copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SKY_IMAGE_SLOT, TechEngine::TEXTURE_TYPE_TAG, SKY_IMAGE_ID, &linear, 1)}, FIRST_FRAME, finished);
         FramePacket packet;
@@ -2497,9 +2284,6 @@ TEST_CASE("the sky cube bakes again when the image's sampler changes and its tex
         device.readTexture(renderer.getSkyCube(), 0, NEGATIVE_Z_FACE, std::as_writable_bytes(std::span{nearestFace}));
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     REQUIRE(baked);
     CHECK(keptTexture);
     const std::size_t centre = (static_cast<std::size_t>(SKY_CUBE_SIZE / 2) * SKY_CUBE_SIZE + SKY_CUBE_SIZE / 2) * 4;
@@ -2535,9 +2319,6 @@ static constexpr std::uint32_t FURNACE_FIRST_SLOT = 70;
 static constexpr std::uint64_t FURNACE_FIRST_ID = 0x6301;
 
 TEST_CASE("under a uniform grey sky a white metal reflects the sky's radiance at every roughness, and a white dielectric reflects the grid integral of its lobes", "[client][render][window][gpu][sky][lit]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     constexpr float SKY_RADIANCE = 0.5f;
     const Texture sky = solidSkyTexture(SKY_IMAGE_ID, 128, 128, 128);
     const Mesh cube = makeInwardCube(ResourceId{});
@@ -2556,7 +2337,7 @@ TEST_CASE("under a uniform grey sky a white metal reflects the sky's radiance at
         return ResourceSlotId{FURNACE_FIRST_SLOT + static_cast<std::uint32_t>(material), 0};
     };
     std::vector<std::vector<float>> images(materials.size(), std::vector<float>(static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE * 4));
-    const ForwardRun run = runForward("White furnace test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget& target) {
+    runForward("White furnace test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget& target) {
         std::vector<ResourceUploadRecord> records{uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1), uploadOf(SKY_IMAGE_SLOT, TechEngine::TEXTURE_TYPE_TAG, SKY_IMAGE_ID, &sky, 2)};
         for (std::size_t i = 0; i < materials.size(); i++) {
             records.push_back(uploadOf(slotOf(i), TechEngine::MATERIAL_TYPE_TAG, materials[i].id, &materials[i], 3 + i));
@@ -2577,9 +2358,6 @@ TEST_CASE("under a uniform grey sky a white metal reflects the sky's radiance at
         }
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     // The centre sees the face head-on and the left edge at about 45 degrees, as two points of a sphere would.
     const std::array<std::array<int, 2>, 2> pixels{std::array<int, 2>{IMAGE_SIZE / 2, IMAGE_SIZE / 2}, std::array<int, 2>{0, IMAGE_SIZE / 2}};
     for (std::size_t i = 0; i < FURNACE_ROUGHNESSES.size(); i++) {
@@ -2595,9 +2373,6 @@ TEST_CASE("under a uniform grey sky a white metal reflects the sky's radiance at
 }
 
 TEST_CASE("the sky's ambient term follows a new image and a reimported one, scales with the intensity, and is gone without an active sky light", "[client][render][window][gpu][sky][lit]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     const Texture grey = solidSkyTexture(SKY_IMAGE_ID, 128, 128, 128);
     const Texture darker = solidSkyTexture(SECOND_SKY_IMAGE_ID, 64, 64, 64);
     const Texture reimported = solidSkyTexture(SKY_IMAGE_ID, 32, 32, 32);
@@ -2610,7 +2385,7 @@ TEST_CASE("the sky's ambient term follows a new image and a reimported one, scal
     float reimportedImage = 0.0f;
     float doubled = 0.0f;
     float noSkyLight = -1.0f;
-    const ForwardRun run = runForward("Sky ambient change test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget& target) {
+    runForward("Sky ambient change test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget& target) {
         const std::vector<ResourceUploadRecord> records{
             uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
             uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &matte, 2),
@@ -2645,9 +2420,6 @@ TEST_CASE("the sky's ambient term follows a new image and a reimported one, scal
         noSkyLight = drawCentre();
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     CHECK(first > 0.0f);
     CHECK(otherImage == Catch::Approx(first / 2.0f).epsilon(AMBIENT_TOLERANCE));
     CHECK(reimportedImage == Catch::Approx(first / 4.0f).epsilon(AMBIENT_TOLERANCE));
@@ -2656,9 +2428,6 @@ TEST_CASE("the sky's ambient term follows a new image and a reimported one, scal
 }
 
 TEST_CASE("the surface's occlusion scales the sky's ambient term and leaves the sun's light as it is", "[client][render][window][gpu][sky][lit]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     constexpr std::uint8_t OCCLUSION_BYTE = 63;
     const Texture sky = solidSkyTexture(SKY_IMAGE_ID, 128, 128, 128);
     const Mesh cube = makeInwardCube(ResourceId{});
@@ -2671,7 +2440,7 @@ TEST_CASE("the surface's occlusion scales the sky's ambient term and leaves the 
     occluded.occlusionStrength = 1.0f;
     occluded.occlusionRoughnessMetallicTexture.id = PACKED_TEXTURE_ID;
     std::array<float, 4> centres{};
-    const ForwardRun run = runForward("Sky occlusion test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget& target) {
+    runForward("Sky occlusion test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget& target) {
         const std::vector<ResourceUploadRecord> records{
             uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
             uploadOf(SKY_IMAGE_SLOT, TechEngine::TEXTURE_TYPE_TAG, SKY_IMAGE_ID, &sky, 2),
@@ -2704,9 +2473,6 @@ TEST_CASE("the surface's occlusion scales the sky's ambient term and leaves the 
         centres[3] = drawCentre(PACKED_SLOT, false);
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     CHECK(centres[0] > 0.0f);
     CHECK(centres[1] == Catch::Approx(centres[0] * OCCLUSION_BYTE / 255.0f).epsilon(AMBIENT_TOLERANCE));
     CHECK(centres[2] > 0.0f);
@@ -2714,9 +2480,6 @@ TEST_CASE("the surface's occlusion scales the sky's ambient term and leaves the 
 }
 
 TEST_CASE("under a grey sky with a sun at the zenith, each rough level of the sky cube holds the same value on all four side faces, so the prefilter leaves no sample pattern and no noise", "[client][render][window][gpu][sky]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     // The top row of the image is the zenith, about 0.7 degrees across, so the sky is the same seen from every side.
     constexpr std::uint32_t WIDTH = 8;
     constexpr std::uint32_t HEIGHT = 256;
@@ -2731,7 +2494,7 @@ TEST_CASE("under a grey sky with a sun at the zenith, each rough level of the sk
     constexpr std::array<std::uint32_t, 4> SIDE_FACES{0, 1, 4, 5};
     std::array<std::array<std::vector<float>, SIDE_FACES.size()>, LAST_LEVEL + 1> levels;
     bool baked = false;
-    const ForwardRun run = runForward("Sky prefilter sun test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget&) {
+    runForward("Sky prefilter sun test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget&) {
         std::vector<TechEngine::FinishedUpload> finished;
         copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SKY_IMAGE_SLOT, TechEngine::TEXTURE_TYPE_TAG, SKY_IMAGE_ID, &sky, 1)}, FIRST_FRAME, finished);
         FramePacket packet;
@@ -2752,9 +2515,6 @@ TEST_CASE("under a grey sky with a sun at the zenith, each rough level of the sk
         }
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     REQUIRE(baked);
     // Room for half floats and for the noise that 1024 samples still leave.
     constexpr float SPREAD_TOLERANCE = 0.05f;
@@ -2835,8 +2595,8 @@ static Material whiteNormalMapped(const ResourceId id, const ResourceId map, con
 
 // Calls body with drawLit(material, addLights), which returns the red of the image's centre pixel at an exposure of 1.
 template<typename Body>
-static ForwardRun runLitMaterials(const char* title, const std::vector<ResourceUploadRecord>& records, Body&& body) {
-    return runForward(title, [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget& target) {
+static void runLitMaterials(const char* title, const std::vector<ResourceUploadRecord>& records, Body&& body) {
+    runForward(title, [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget& target) {
         std::vector<TechEngine::FinishedUpload> finished;
         copies.apply(records, FIRST_FRAME, finished);
         std::vector<float> image(static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE * 4);
@@ -2856,9 +2616,6 @@ static ForwardRun runLitMaterials(const char* title, const std::vector<ResourceU
 }
 
 TEST_CASE("a flat surface keeps the highlight of its own roughness, with a flat normal map and with none", "[client][render][window][gpu][lit][specular-aa]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     constexpr float ROUGHNESS = 0.25f;
     const Mesh cube = makeInwardCube(ResourceId{});
     const Texture flatMap = solidTexture(FLAT_MAP_ID, TextureFormat::Bc5Unorm, solidBc5Block(128, 128));
@@ -2872,7 +2629,7 @@ TEST_CASE("a flat surface keeps the highlight of its own roughness, with a flat 
     };
     float withMap = 0.0f;
     float withoutMap = 0.0f;
-    const ForwardRun run = runLitMaterials("Flat highlight test", records, [&](const auto& drawLit) {
+    runLitMaterials("Flat highlight test", records, [&](const auto& drawLit) {
         const auto addHeadOnSun = [](FramePacket& packet, FrameView& view) {
             addPointlikeSun(packet, view, 0.0);
         };
@@ -2880,9 +2637,6 @@ TEST_CASE("a flat surface keeps the highlight of its own roughness, with a flat 
         withoutMap = drawLit(FACTORS_SLOT, addHeadOnSun);
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     const double alphaSquared = std::pow(ROUGHNESS, 4.0);
     const glm::dvec3 toView = pixelToView(IMAGE_SIZE / 2, IMAGE_SIZE / 2);
     CHECK(withMap == Catch::Approx(whiteMetalHighlight(texelNormal(128, 128), toView, toLightAt(0.0), alphaSquared)).epsilon(LIT_TOLERANCE));
@@ -2890,9 +2644,6 @@ TEST_CASE("a flat surface keeps the highlight of its own roughness, with a flat 
 }
 
 TEST_CASE("a normal map that changes from pixel to pixel gives a dimmer peak highlight, by a widening that grows with the change up to a limit, and the Roughness view keeps the material's value", "[client][render][window][gpu][lit][specular-aa]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     constexpr float ROUGHNESS = 0.25f;
     constexpr std::uint8_t GREEN = 128;
     struct Bumps {
@@ -2929,7 +2680,7 @@ TEST_CASE("a normal map that changes from pixel to pixel gives a dimmer peak hig
         const double sunDegrees = 2.0 * glm::degrees(std::atan2(normal.x, normal.z));
         float steadyPeak = 0.0f;
         float changingPeak = 0.0f;
-        const ForwardRun run = runLitMaterials("Changing normal highlight test", records, [&](const auto& drawLit) {
+        runLitMaterials("Changing normal highlight test", records, [&](const auto& drawLit) {
             const auto addPeakSun = [sunDegrees](FramePacket& packet, FrameView& view) {
                 addPointlikeSun(packet, view, sunDegrees);
             };
@@ -2937,9 +2688,6 @@ TEST_CASE("a normal map that changes from pixel to pixel gives a dimmer peak hig
             changingPeak = drawLit(BITANGENT_NORMAL_SLOT, addPeakSun);
         });
 
-        REQUIRE(run.loaded);
-        REQUIRE(run.initialized);
-        CHECK(run.error == GL_NO_ERROR);
         constexpr double LIMIT = 0.18;
         const glm::dvec3 change = texelNormal(bumps.second, GREEN) - normal;
         const double variance = glm::dot(change, change) / std::numbers::pi;
@@ -2951,19 +2699,14 @@ TEST_CASE("a normal map that changes from pixel to pixel gives a dimmer peak hig
         CHECK(changingPeak < steadyPeak * 0.6f);
 
         Image roughness{};
-        const ForwardRun viewRun = runMaterialViews("Changing normal roughness view test", textures, materials, cube, [&](const auto& drawIn) {
+        runMaterialViews("Changing normal roughness view test", textures, materials, cube, [&](const auto& drawIn) {
             drawIn(BITANGENT_NORMAL_SLOT, Mat4(1.0f), TechEngine::ViewMode::Roughness, roughness);
         });
-        REQUIRE(viewRun.loaded);
-        REQUIRE(viewRun.initialized);
         CHECK(showsData(roughness, {ROUGHNESS, ROUGHNESS, ROUGHNESS}));
     }
 }
 
 TEST_CASE("a light behind the surface that only the normal map faces gives no highlight, from the sun or a point light, and its diffuse stays", "[client][render][window][gpu][lit][specular-aa]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     constexpr float ROUGHNESS = 0.5f;
     constexpr double IN_FRONT = 80.0;
     constexpr double BEHIND = 100.0;
@@ -2986,7 +2729,7 @@ TEST_CASE("a light behind the surface that only the normal map faces gives no hi
     float pointInFront = 0.0f;
     float pointBehind = -1.0f;
     float diffuseBehind = 0.0f;
-    const ForwardRun run = runLitMaterials("Light behind the surface test", records, [&](const auto& drawLit) {
+    runLitMaterials("Light behind the surface test", records, [&](const auto& drawLit) {
         const auto sunAt = [](const double degrees) {
             return [degrees](FramePacket& packet, FrameView& view) {
                 addPointlikeSun(packet, view, degrees);
@@ -3007,9 +2750,6 @@ TEST_CASE("a light behind the surface that only the normal map faces gives no hi
         diffuseBehind = drawLit(BITANGENT_NORMAL_SLOT, sunAt(BEHIND));
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     const double alpha = ROUGHNESS * ROUGHNESS;
     CHECK(sunInFront == Catch::Approx(whiteMetalHighlight(normal, toView, toLightAt(IN_FRONT), alpha * alpha)).epsilon(LIT_TOLERANCE));
     CHECK(pointInFront > 0.0f);
@@ -3024,9 +2764,6 @@ TEST_CASE("a light behind the surface that only the normal map faces gives no hi
 }
 
 TEST_CASE("a normal map that tilts the sky's reflection below the surface's horizon fades it out, and one that keeps it above changes nothing", "[client][render][window][gpu][sky][lit]") {
-    const TechEngineTests::WindowTerminateGuard scope;
-    REQUIRE(TechEngine::Window::initialize() == std::error_code{});
-
     constexpr float SKY_RADIANCE = 0.5f;
     constexpr double FADE = 3.0;
     // The reflection turns by twice the normal's tilt: straight back, along the surface, about 10 degrees below it and 30.
@@ -3051,7 +2788,7 @@ TEST_CASE("a normal map that tilts the sky's reflection below the surface's hori
     }
 
     std::array<float, 4> reflected{};
-    const ForwardRun run = runLitMaterials("Sky horizon fade test", records, [&](const auto& drawLit) {
+    runLitMaterials("Sky horizon fade test", records, [&](const auto& drawLit) {
         for (std::size_t i = 0; i < REDS.size(); i++) {
             reflected[i] = drawLit(MATERIAL_SLOTS[i], [](FramePacket& packet, FrameView&) {
                 addSkyLight(packet, SKY_IMAGE_SLOT, SKY_IMAGE_ID, 1.0f);
@@ -3059,9 +2796,6 @@ TEST_CASE("a normal map that tilts the sky's reflection below the surface's hori
         }
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initialized);
-    CHECK(run.error == GL_NO_ERROR);
     const glm::dvec3 toView = pixelToView(IMAGE_SIZE / 2, IMAGE_SIZE / 2);
     for (std::size_t i = 0; i < REDS.size(); i++) {
         INFO("red " << static_cast<int>(REDS[i]));
