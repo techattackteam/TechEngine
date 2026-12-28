@@ -757,31 +757,29 @@ TEST_CASE("a copy reloaded before the first frame is drawn can be dropped at onc
     REQUIRE(copies.getRetiredCount() == 0);
 }
 
-struct GpuCopiesRun {
-    bool loaded = false;
-    std::error_code initializeError;
-    unsigned int glError = GL_NO_ERROR;
-};
-
 // The body runs on the context's thread, so it records what it sees and the case asserts afterwards.
 template<typename Body>
-static GpuCopiesRun runWithCopies(const char* title, Body&& body) {
-    GpuCopiesRun run;
+static void runWithCopies(const char* title, Body&& body) {
+    const TechEngineTests::WindowTerminateGuard scope;
     REQUIRE(TechEngine::Window::initialize() == std::error_code{});
     TechEngine::Window window;
     REQUIRE(window.open(320, 240, title) == std::error_code{});
-    run.loaded = runOnContext(window, [&] {
+    std::error_code initializeError;
+    unsigned int error = GL_NO_ERROR;
+    const bool loaded = runOnContext(window, [&] {
         TechEngine::GlRenderDevice device;
         GpuCopies copies;
-        run.initializeError = copies.initialize(device);
-        if (!run.initializeError) {
+        initializeError = copies.initialize(device);
+        if (!initializeError) {
             body(device, copies);
         }
         copies.shutdown();
         device.shutdown();
-        run.glError = glGetError();
+        error = glGetError();
     });
-    return run;
+    REQUIRE(loaded);
+    REQUIRE(initializeError == std::error_code{});
+    CHECK(error == GL_NO_ERROR);
 }
 
 static Material makeMaterial() {
@@ -799,11 +797,10 @@ static Material makeMaterial() {
 }
 
 TEST_CASE("a texture uploads in its file's format with every mip, and is made resident once", "[client][render][upload][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
     static constexpr std::array<TextureFormat, 4> FORMATS{TextureFormat::Bc7Srgb, TextureFormat::Bc7Unorm, TextureFormat::Bc5Unorm, TextureFormat::Rgb9E5};
     std::array<bool, FORMATS.size()> created{};
     std::array<bool, FORMATS.size()> resident{};
-    const GpuCopiesRun run = runWithCopies("GpuCopies texture formats test", [&](TechEngine::IRenderDevice& device, GpuCopies& copies) {
+    runWithCopies("GpuCopies texture formats test", [&](TechEngine::IRenderDevice& device, GpuCopies& copies) {
         std::vector<Texture> textures;
         for (const TextureFormat format: FORMATS) {
             textures.push_back(makeTexture(format, 8, 4));
@@ -824,17 +821,13 @@ TEST_CASE("a texture uploads in its file's format with every mip, and is made re
         }
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initializeError == std::error_code{});
     for (std::size_t i = 0; i < FORMATS.size(); i++) {
         CHECK(created[i]);
         CHECK(resident[i]);
     }
-    CHECK(run.glError == GL_NO_ERROR);
 }
 
 TEST_CASE("each material writes its 96-byte record with the handles of the inputs it names, and an empty input stays zero", "[client][render][upload][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
     Material material = makeMaterial();
     material.occlusionRoughnessMetallicTexture.id = TEXTURE_ID;
     material.emissiveTexture.id = SECOND_TEXTURE_ID;
@@ -843,7 +836,7 @@ TEST_CASE("each material writes its 96-byte record with the handles of the input
     GpuMaterial record;
     std::uint64_t packedHandle = 0;
     std::uint64_t emissiveHandle = 0;
-    const GpuCopiesRun run = runWithCopies("GpuCopies material record test", [&](TechEngine::IRenderDevice& device, GpuCopies& copies) {
+    runWithCopies("GpuCopies material record test", [&](TechEngine::IRenderDevice& device, GpuCopies& copies) {
         const Texture packed = makeTexture(TextureFormat::Bc7Unorm, 4, 4);
         const Texture emissive = makeTexture(TextureFormat::Bc7Srgb, 4, 4);
         std::vector<FinishedUpload> finished;
@@ -866,8 +859,6 @@ TEST_CASE("each material writes its 96-byte record with the handles of the input
         emissiveHandle = device.getBindlessHandle(copies.findCopy(SECOND_TEXTURE_SLOT)->texture);
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initializeError == std::error_code{});
     REQUIRE(found);
     CHECK(recordIndex != TechEngine::DEFAULT_MATERIAL_RECORD);
     CHECK(record.albedo == material.baseColorFactor);
@@ -885,16 +876,14 @@ TEST_CASE("each material writes its 96-byte record with the handles of the input
     CHECK(handleAt(record, PACKED_ORM_INPUT) == packedHandle);
     CHECK(handleAt(record, NORMAL_INPUT) == 0);
     CHECK(handleAt(record, EMISSIVE_INPUT) == emissiveHandle);
-    CHECK(run.glError == GL_NO_ERROR);
 }
 
 TEST_CASE("a material uploaded before its texture gets the texture's handle when the texture arrives", "[client][render][upload][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
     Material material = makeMaterial();
     material.baseColorTexture.id = TEXTURE_ID;
     GpuMaterial record;
     std::uint64_t textureHandle = 0;
-    const GpuCopiesRun run = runWithCopies("GpuCopies late texture test", [&](TechEngine::IRenderDevice& device, GpuCopies& copies) {
+    runWithCopies("GpuCopies late texture test", [&](TechEngine::IRenderDevice& device, GpuCopies& copies) {
         const Texture texture = makeTexture(TextureFormat::Bc7Srgb, 4, 4);
         const std::vector<ResourceUploadRecord> records{
             uploadOf(MATERIAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, MATERIAL_ID, &material, 1, {TEXTURE_SLOT}),
@@ -908,16 +897,12 @@ TEST_CASE("a material uploaded before its texture gets the texture's handle when
         textureHandle = device.getBindlessHandle(copies.findCopy(TEXTURE_SLOT)->texture);
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initializeError == std::error_code{});
     CHECK(textureHandle != 0);
     CHECK(handleAt(record, BASE_COLOR_INPUT) == textureHandle);
     CHECK(handleAt(record, PACKED_ORM_INPUT) == 0);
-    CHECK(run.glError == GL_NO_ERROR);
 }
 
 TEST_CASE("a texture reload rewrites every material that names it with the new handle, and leaves the others alone", "[client][render][upload][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
     Material reloadedUser = makeMaterial();
     reloadedUser.baseColorTexture.id = TEXTURE_ID;
     reloadedUser.emissiveTexture.id = TEXTURE_ID;
@@ -928,7 +913,7 @@ TEST_CASE("a texture reload rewrites every material that names it with the new h
     std::uint64_t otherHandle = 0;
     GpuMaterial reloadedRecord;
     GpuMaterial otherRecord;
-    const GpuCopiesRun run = runWithCopies("GpuCopies texture reload test", [&](TechEngine::IRenderDevice& device, GpuCopies& copies) {
+    runWithCopies("GpuCopies texture reload test", [&](TechEngine::IRenderDevice& device, GpuCopies& copies) {
         const Texture first = makeTexture(TextureFormat::Bc7Srgb, 4, 4);
         const Texture other = makeTexture(TextureFormat::Bc7Srgb, 4, 4);
         const Texture reloaded = makeTexture(TextureFormat::Bc7Srgb, 8, 8);
@@ -951,24 +936,20 @@ TEST_CASE("a texture reload rewrites every material that names it with the new h
         otherRecord = copies.getMaterials().getRecord(copies.findCopy(SECOND_MATERIAL_SLOT)->materialRecord);
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initializeError == std::error_code{});
     CHECK(newHandle != 0);
     CHECK(newHandle != oldHandle);
     CHECK(handleAt(reloadedRecord, BASE_COLOR_INPUT) == newHandle);
     CHECK(handleAt(reloadedRecord, EMISSIVE_INPUT) == newHandle);
     CHECK(handleAt(reloadedRecord, PACKED_ORM_INPUT) == 0);
     CHECK(handleAt(otherRecord, BASE_COLOR_INPUT) == otherHandle);
-    CHECK(run.glError == GL_NO_ERROR);
 }
 
 TEST_CASE("record 0 holds the default material from initialize, and no material is given it", "[client][render][upload][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
     const Material material = makeMaterial();
     GpuMaterial defaultRecord;
     std::uint32_t materialRecord = TechEngine::DEFAULT_MATERIAL_RECORD;
     bool bufferCreated = false;
-    const GpuCopiesRun run = runWithCopies("GpuCopies default material test", [&](TechEngine::IRenderDevice&, GpuCopies& copies) {
+    runWithCopies("GpuCopies default material test", [&](TechEngine::IRenderDevice&, GpuCopies& copies) {
         bufferCreated = copies.getMaterials().getBuffer().valid();
         const std::vector<ResourceUploadRecord> records{uploadOf(MATERIAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, MATERIAL_ID, &material, 1)};
         std::vector<FinishedUpload> finished;
@@ -979,19 +960,15 @@ TEST_CASE("record 0 holds the default material from initialize, and no material 
         materialRecord = copies.findCopy(MATERIAL_SLOT)->materialRecord;
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initializeError == std::error_code{});
     CHECK(bufferCreated);
     CHECK(defaultRecord == TechEngine::MaterialBuffer::getDefaultMaterial());
     CHECK(defaultRecord.albedo == Vec4{1.0F, 1.0F, 1.0F, 1.0F});
     CHECK(defaultRecord.roughnessFactor == 1.0F);
     CHECK(defaultRecord.metallicFactor == 0.0F);
     CHECK(materialRecord != TechEngine::DEFAULT_MATERIAL_RECORD);
-    CHECK(run.glError == GL_NO_ERROR);
 }
 
 TEST_CASE("a material reload keeps its record and writes the new values over it", "[client][render][upload][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
     const Material first = makeMaterial();
     Material reloaded = makeMaterial();
     reloaded.baseColorFactor = Vec4{0.0F, 1.0F, 0.0F, 1.0F};
@@ -1000,7 +977,7 @@ TEST_CASE("a material reload keeps its record and writes the new values over it"
     std::uint32_t reloadedRecord = TechEngine::DEFAULT_MATERIAL_RECORD;
     std::uint32_t nextRecord = TechEngine::DEFAULT_MATERIAL_RECORD;
     GpuMaterial record;
-    const GpuCopiesRun run = runWithCopies("GpuCopies material reload test", [&](TechEngine::IRenderDevice&, GpuCopies& copies) {
+    runWithCopies("GpuCopies material reload test", [&](TechEngine::IRenderDevice&, GpuCopies& copies) {
         std::vector<FinishedUpload> finished;
         const std::vector<ResourceUploadRecord> load{uploadOf(MATERIAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, MATERIAL_ID, &first, 1)};
         copies.apply(load, FIRST_FRAME, finished);
@@ -1016,14 +993,11 @@ TEST_CASE("a material reload keeps its record and writes the new values over it"
         record = copies.getMaterials().getRecord(reloadedRecord);
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initializeError == std::error_code{});
     CHECK(firstRecord != TechEngine::DEFAULT_MATERIAL_RECORD);
     CHECK(reloadedRecord == firstRecord);
     CHECK(nextRecord == firstRecord + 1);
     CHECK(record.albedo == reloaded.baseColorFactor);
     CHECK(record.roughnessFactor == reloaded.roughnessFactor);
-    CHECK(run.glError == GL_NO_ERROR);
 }
 
 static Mesh makeTriangle() {
@@ -1034,7 +1008,6 @@ static Mesh makeTriangle() {
 }
 
 TEST_CASE("a dropped mesh frees its range, so the next mesh of the same size is placed there", "[client][render][upload][drop][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
     const Mesh triangle = makeTriangle();
     static constexpr ResourceSlotId EARLY_SLOT{7, 0};
     static constexpr ResourceSlotId LATE_SLOT{8, 0};
@@ -1042,7 +1015,7 @@ TEST_CASE("a dropped mesh frees its range, so the next mesh of the same size is 
     GeometryRange kept;
     GeometryRange beforeDrop;
     GeometryRange afterDrop;
-    const GpuCopiesRun run = runWithCopies("GpuCopies mesh drop test", [&](TechEngine::IRenderDevice&, GpuCopies& copies) {
+    runWithCopies("GpuCopies mesh drop test", [&](TechEngine::IRenderDevice&, GpuCopies& copies) {
         std::vector<FinishedUpload> finished;
         const std::vector<ResourceUploadRecord> load{
             uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &triangle, 1),
@@ -1064,17 +1037,13 @@ TEST_CASE("a dropped mesh frees its range, so the next mesh of the same size is 
         afterDrop = copies.findCopy(LATE_SLOT)->geometry;
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initializeError == std::error_code{});
     CHECK(dropped.vertexCount == 3);
     CHECK(kept.baseVertex != dropped.baseVertex);
     CHECK(beforeDrop.baseVertex != dropped.baseVertex);
     CHECK(afterDrop == dropped);
-    CHECK(run.glError == GL_NO_ERROR);
 }
 
 TEST_CASE("a mesh's default material and that material's texture stay while a packet draws the mesh, and retire with it", "[client][render][upload][drop][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
     Mesh mesh;
     mesh.slots = {MeshSlot{"slot", 0, 0, MATERIAL_ID}};
     Material material = makeMaterial();
@@ -1088,7 +1057,7 @@ TEST_CASE("a mesh's default material and that material's texture stay while a pa
     std::size_t liveAfterDrop = 0;
     std::uint32_t droppedRecord = TechEngine::DEFAULT_MATERIAL_RECORD;
     std::uint32_t reusedRecord = TechEngine::DEFAULT_MATERIAL_RECORD;
-    const GpuCopiesRun run = runWithCopies("GpuCopies dependency drop test", [&](TechEngine::IRenderDevice& device, GpuCopies& copies) {
+    runWithCopies("GpuCopies dependency drop test", [&](TechEngine::IRenderDevice& device, GpuCopies& copies) {
         const Texture texture = makeTexture(TextureFormat::Bc7Srgb, 4, 4);
         std::vector<FinishedUpload> finished;
         const std::vector<ResourceUploadRecord> load{
@@ -1121,8 +1090,6 @@ TEST_CASE("a mesh's default material and that material's texture stay while a pa
         reusedRecord = copies.findCopy(SECOND_MATERIAL_SLOT)->materialRecord;
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initializeError == std::error_code{});
     CHECK(chainKept);
     CHECK(retiredWhileDrawn == 0);
     CHECK(chainGone);
@@ -1130,16 +1097,14 @@ TEST_CASE("a mesh's default material and that material's texture stay while a pa
     CHECK(liveAfterDrop == liveBeforeDrop - 1);
     CHECK(droppedRecord != TechEngine::DEFAULT_MATERIAL_RECORD);
     CHECK(reusedRecord == droppedRecord);
-    CHECK(run.glError == GL_NO_ERROR);
 }
 
 TEST_CASE("a texture reload destroys the old texture only once the frame before the reload has finished", "[client][render][upload][drop][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
     std::size_t afterLoad = 0;
     std::size_t afterReload = 0;
     std::size_t afterEarlyDrop = 0;
     std::size_t afterDrop = 0;
-    const GpuCopiesRun run = runWithCopies("GpuCopies texture drop test", [&](TechEngine::IRenderDevice& device, GpuCopies& copies) {
+    runWithCopies("GpuCopies texture drop test", [&](TechEngine::IRenderDevice& device, GpuCopies& copies) {
         const Texture first = makeTexture(TextureFormat::Bc7Srgb, 4, 4);
         const Texture reloaded = makeTexture(TextureFormat::Bc7Srgb, 8, 8);
         std::vector<FinishedUpload> finished;
@@ -1157,16 +1122,12 @@ TEST_CASE("a texture reload destroys the old texture only once the frame before 
         afterDrop = device.getLiveObjectCount();
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initializeError == std::error_code{});
     CHECK(afterReload == afterLoad + 1);
     CHECK(afterEarlyDrop == afterReload);
     CHECK(afterDrop == afterLoad);
-    CHECK(run.glError == GL_NO_ERROR);
 }
 
 TEST_CASE("dropping a material reload's old copy leaves the record the new copy kept", "[client][render][upload][drop][window][gpu]") {
-    const TechEngineTests::WindowTerminateGuard scope;
     const Material first = makeMaterial();
     Material reloaded = makeMaterial();
     reloaded.baseColorFactor = Vec4{0.0F, 1.0F, 0.0F, 1.0F};
@@ -1174,7 +1135,7 @@ TEST_CASE("dropping a material reload's old copy leaves the record the new copy 
     std::uint32_t nextRecord = TechEngine::DEFAULT_MATERIAL_RECORD;
     std::size_t retiredAfterDrop = 99;
     GpuMaterial record;
-    const GpuCopiesRun run = runWithCopies("GpuCopies material drop test", [&](TechEngine::IRenderDevice&, GpuCopies& copies) {
+    runWithCopies("GpuCopies material drop test", [&](TechEngine::IRenderDevice&, GpuCopies& copies) {
         std::vector<FinishedUpload> finished;
         const std::vector<ResourceUploadRecord> load{uploadOf(MATERIAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, MATERIAL_ID, &first, 1)};
         copies.apply(load, FIRST_FRAME, finished);
@@ -1191,13 +1152,10 @@ TEST_CASE("dropping a material reload's old copy leaves the record the new copy 
         record = copies.getMaterials().getRecord(keptRecord);
     });
 
-    REQUIRE(run.loaded);
-    REQUIRE(run.initializeError == std::error_code{});
     CHECK(retiredAfterDrop == 0);
     CHECK(keptRecord != TechEngine::DEFAULT_MATERIAL_RECORD);
     CHECK(nextRecord != keptRecord);
     CHECK(record.albedo == reloaded.baseColorFactor);
-    CHECK(run.glError == GL_NO_ERROR);
 }
 
 TEST_CASE("shutdown destroys the textures of retired copies too", "[client][render][upload][drop][window][gpu]") {
