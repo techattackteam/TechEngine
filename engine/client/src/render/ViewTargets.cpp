@@ -52,31 +52,20 @@ namespace TechEngine {
             }
 
             if (targetIndex == m_targets.size()) {
-                ViewTarget target;
-                const std::error_code createError = createTarget(request.token, extent, samples, true, target);
-                if (createError) {
-                    if (!firstError) {
-                        firstError = createError;
-                    }
-                    continue;
-                }
-                m_targets.push_back(target);
+                m_targets.emplace_back();
             } else {
-                ViewTarget& target = m_targets[targetIndex];
-                if (target.extent.height == extent.height && target.extent.width == extent.width && target.samples == samples) {
+                ViewTarget& existing = m_targets[targetIndex];
+                if (existing.extent.height == extent.height && existing.extent.width == extent.width && existing.samples == samples) {
                     continue;
                 }
-                destroyTarget(target);
-                ViewTarget rebuilt;
-                const std::error_code rebuildError = createTarget(request.token, extent, samples, true, rebuilt);
-                if (rebuildError) {
-                    m_targets.erase(m_targets.begin() + static_cast<std::ptrdiff_t>(targetIndex));
-                    if (!firstError) {
-                        firstError = rebuildError;
-                    }
-                    continue;
+                destroyTarget(existing);
+            }
+            const std::error_code createError = createTarget(request.token, extent, samples, true, m_targets[targetIndex]);
+            if (createError) {
+                m_targets.erase(m_targets.begin() + static_cast<std::ptrdiff_t>(targetIndex));
+                if (!firstError) {
+                    firstError = createError;
                 }
-                target = rebuilt;
             }
         }
 
