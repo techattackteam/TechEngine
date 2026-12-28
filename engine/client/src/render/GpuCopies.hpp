@@ -70,6 +70,8 @@ namespace TechEngine {
         Tonemap tonemap = Tonemap::PbrNeutral;
         AntiAliasing antiAliasing = AntiAliasing::Msaa4x;
         bool released = false;
+        // The slot's last upload failed, so the cache holds a newer payload than this copy.
+        bool isStale = false;
     };
 
     struct RetiredGpuCopy {

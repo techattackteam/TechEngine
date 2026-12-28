@@ -27,9 +27,15 @@ namespace TechEngine {
         if (descriptionError) {
             return descriptionError;
         }
+        dropOlderErrors("createBuffer");
         unsigned int id = 0;
         glCreateBuffers(1, &id);
         glNamedBufferStorage(id, description.size, description.initialData.data(), description.usage == BufferUsage::Dynamic ? GL_DYNAMIC_STORAGE_BIT : 0);
+        const std::error_code storageError = checkStorage("buffer", description.debugName);
+        if (storageError) {
+            glDeleteBuffers(1, &id);
+            return storageError;
+        }
         if (!description.debugName.empty()) {
             glObjectLabel(GL_BUFFER, id, static_cast<GLsizei>(description.debugName.size()), description.debugName.data());
         }
@@ -76,12 +82,18 @@ namespace TechEngine {
         if (descriptionError) {
             return descriptionError;
         }
+        dropOlderErrors("createTexture");
         unsigned int id = 0;
         glCreateTextures(getGlTextureTarget(description.type, description.samples), 1, &id);
         if (description.samples > 1) {
             glTextureStorage2DMultisample(id, description.samples, getGlTextureFormat(description.format), description.width, description.height, GL_TRUE);
         } else {
             glTextureStorage2D(id, description.mipLevels, getGlTextureFormat(description.format), description.width, description.height);
+        }
+        const std::error_code storageError = checkStorage("texture", description.debugName);
+        if (storageError) {
+            glDeleteTextures(1, &id);
+            return storageError;
         }
         if (!description.debugName.empty()) {
             glObjectLabel(GL_TEXTURE, id, static_cast<GLsizei>(description.debugName.size()), description.debugName.data());
@@ -636,6 +648,23 @@ namespace TechEngine {
         }
         m_window->swapBuffers();
         TE_PROFILER_GPU_COLLECT();
+    }
+#pragma endregion
+
+#pragma region Errors
+    void GlRenderDevice::dropOlderErrors(const std::string_view caller) const {
+        for (int i = 0; i < 10 || glGetError() != GL_NO_ERROR; ++i) {
+            const GLenum error = glGetError();
+            TE_LOGGER_ERROR("OpenGL error {0} while calling {1}", error, caller);
+        }
+    }
+
+    std::error_code GlRenderDevice::checkStorage(const std::string_view kind, const std::string_view debugName) const {
+        if (const GLenum error = glGetError(); error != GL_NO_ERROR) {
+            TE_LOGGER_ERROR("OpenGL error {0} while allocating {1} '{2}'", error, kind, debugName);
+            return ClientError::GpuAllocationFailed;
+        }
+        return {};
     }
 #pragma endregion
 

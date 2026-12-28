@@ -24,6 +24,8 @@ namespace TechEngine {
                         return "shader program failed to link";
                     case ClientError::IncompleteRenderTarget:
                         return "render target is incomplete";
+                    case ClientError::GpuAllocationFailed:
+                        return "GPU driver refused to allocate a buffer or a texture";
                 }
                 return "unknown client error";
             }

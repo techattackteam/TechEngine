@@ -145,6 +145,10 @@ namespace TechEngine {
     private:
         void bindBufferRange(unsigned int target, std::uint32_t binding, BufferHandle buffer, std::size_t offset, std::size_t size, std::string_view caller);
 
+        void dropOlderErrors(std::string_view caller) const;
+
+        std::error_code checkStorage(std::string_view kind, std::string_view debugName) const;
+
         unsigned int acquireSampler(const GpuSampler& sampler);
 
         void deleteTexture(const GpuTexture& texture) const;

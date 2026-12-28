@@ -653,6 +653,23 @@ TEST_CASE("failNextBuffer fails one createBuffer with the given error, and a ref
     device.destroyBuffer(buffer);
 }
 
+TEST_CASE("failNextTexture fails one createTexture with the given error, and neither a refused description nor a buffer uses it up", "[client][render][texture]") {
+    TechEngine::NullRenderDevice device;
+    TechEngine::TextureHandle texture;
+    TechEngine::BufferHandle buffer;
+    device.failNextTexture(TechEngine::ClientError::GpuAllocationFailed);
+
+    CHECK(device.createTexture({0, TARGET_SIZE, 1, TechEngine::GpuTextureFormat::Rgba8}, texture) == TechEngine::ClientError::InvalidRenderDescription);
+    CHECK(device.createBuffer({16, TechEngine::BufferUsage::Dynamic}, buffer) == std::error_code{});
+    CHECK(device.createTexture({TARGET_SIZE, TARGET_SIZE, 1, TechEngine::GpuTextureFormat::Rgba8}, texture) == TechEngine::ClientError::GpuAllocationFailed);
+    CHECK_FALSE(texture.valid());
+    CHECK(device.getLiveObjectCount() == 1);
+
+    CHECK(device.createTexture({TARGET_SIZE, TARGET_SIZE, 1, TechEngine::GpuTextureFormat::Rgba8}, texture) == std::error_code{});
+    CHECK(texture.valid());
+    device.shutdown();
+}
+
 TEST_CASE("The null device gives a texture one bindless handle per sampler, the same one when the sampler comes back, and uploads no pixels", "[client][render][texture][sampler]") {
     TechEngine::NullRenderDevice device;
     std::array<TechEngine::TextureHandle, 2> textures;

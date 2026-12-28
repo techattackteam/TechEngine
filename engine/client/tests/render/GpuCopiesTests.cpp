@@ -1245,8 +1245,7 @@ struct HeadlessCopies {
 TEST_CASE("a texture replacement that fails keeps the old texture and every binding to it, reports its token, and a later one still replaces it", "[client][render][upload][replace]") {
     HeadlessCopies headless;
     const Texture first = makeTexture(TextureFormat::Bc7Srgb, 4, 4);
-    Texture broken = makeTexture(TextureFormat::Bc7Srgb, 4, 4);
-    broken.width = 0;
+    const Texture refused = makeTexture(TextureFormat::Bc7Srgb, 16, 16);
     const Texture replacement = makeTexture(TextureFormat::Bc7Srgb, 8, 8);
     Material material = makeMaterial();
     material.baseColorTexture.id = TEXTURE_ID;
@@ -1256,7 +1255,8 @@ TEST_CASE("a texture replacement that fails keeps the old texture and every bind
     const std::size_t liveObjects = headless.device.getLiveObjectCount();
     REQUIRE(firstHandle != 0);
 
-    headless.apply(uploadOf(TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, TEXTURE_ID, &broken, 3), 3);
+    headless.device.failNextTexture(ClientError::GpuAllocationFailed);
+    headless.apply(uploadOf(TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, TEXTURE_ID, &refused, 3), 3);
     CHECK(headless.copies.getRetiredCount() == 0);
     headless.copies.dropFinished(3);
 
@@ -1443,4 +1443,142 @@ TEST_CASE("a sampler change on a slot with no valid texture uploads the pixels",
 
     CHECK(headless.textureHandle(TEXTURE_SLOT) != 0);
     CHECK(headless.device.getPixelUploadCount() == uploads + edited.mips.size());
+}
+
+TEST_CASE("a sampler change after a failed texture replacement uploads the new pixels, and the next one uploads none", "[client][render][upload][replace][sampler]") {
+    HeadlessCopies headless;
+    const Texture first = makeTexture(TextureFormat::Bc7Srgb, 4, 4);
+    const Texture replacement = makeTexture(TextureFormat::Bc7Srgb, 8, 8);
+    Texture edited = replacement;
+    edited.sampler.wrapU = TechEngine::TextureWrap::Mirror;
+    Texture editedAgain = replacement;
+    editedAgain.sampler.wrapU = TechEngine::TextureWrap::Clamp;
+    Material material = makeMaterial();
+    material.baseColorTexture.id = TEXTURE_ID;
+    headless.apply(uploadOf(TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, TEXTURE_ID, &first, 1), FIRST_FRAME);
+    headless.apply(uploadOf(MATERIAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, MATERIAL_ID, &material, 2, {TEXTURE_SLOT}), FIRST_FRAME);
+    const TechEngine::TextureHandle firstTexture = headless.copies.findCopy(TEXTURE_SLOT)->texture;
+    const std::size_t liveObjects = headless.device.getLiveObjectCount();
+    headless.device.failNextTexture(ClientError::GpuAllocationFailed);
+    headless.apply(uploadOf(TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, TEXTURE_ID, &replacement, 3), 2);
+    REQUIRE(headless.copies.findCopy(TEXTURE_SLOT)->texture == firstTexture);
+    const std::size_t uploads = headless.device.getPixelUploadCount();
+
+    ResourceUploadRecord edit = uploadOf(TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, TEXTURE_ID, &edited, 4);
+    edit.isSamePixels = true;
+    headless.apply(edit, 3);
+
+    const TechEngine::TextureHandle recovered = headless.copies.findCopy(TEXTURE_SLOT)->texture;
+    CHECK(headless.finished.back() == FinishedUpload{TEXTURE_SLOT, 4});
+    CHECK(recovered != firstTexture);
+    CHECK(headless.device.getPixelUploadCount() == uploads + replacement.mips.size());
+    CHECK(headless.copies.findCopy(TEXTURE_SLOT)->textureHeight == 8);
+    CHECK(handleAt(headless.materialRecord(MATERIAL_SLOT), BASE_COLOR_INPUT) == headless.textureHandle(TEXTURE_SLOT));
+    CHECK(headless.copies.getRetiredCount() == 1);
+    headless.copies.dropFinished(2);
+    CHECK(headless.device.getLiveObjectCount() == liveObjects);
+
+    const std::size_t recoveredUploads = headless.device.getPixelUploadCount();
+    const std::uint64_t recoveredHandle = headless.textureHandle(TEXTURE_SLOT);
+    ResourceUploadRecord nextEdit = uploadOf(TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, TEXTURE_ID, &editedAgain, 5);
+    nextEdit.isSamePixels = true;
+    headless.apply(nextEdit, 4);
+
+    CHECK(headless.copies.findCopy(TEXTURE_SLOT)->texture == recovered);
+    CHECK(headless.device.getPixelUploadCount() == recoveredUploads);
+    CHECK(headless.textureHandle(TEXTURE_SLOT) != recoveredHandle);
+    CHECK(handleAt(headless.materialRecord(MATERIAL_SLOT), BASE_COLOR_INPUT) == headless.textureHandle(TEXTURE_SLOT));
+}
+
+TEST_CASE("a sampler change that fails after a failed texture replacement keeps the old texture, and the one after it still uploads the pixels", "[client][render][upload][replace][sampler]") {
+    HeadlessCopies headless;
+    const Texture first = makeTexture(TextureFormat::Bc7Srgb, 4, 4);
+    const Texture replacement = makeTexture(TextureFormat::Bc7Srgb, 8, 8);
+    headless.apply(uploadOf(TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, TEXTURE_ID, &first, 1), FIRST_FRAME);
+    const TechEngine::TextureHandle firstTexture = headless.copies.findCopy(TEXTURE_SLOT)->texture;
+    const std::uint64_t firstHandle = headless.textureHandle(TEXTURE_SLOT);
+    const std::size_t uploads = headless.device.getPixelUploadCount();
+    headless.device.failNextTexture(ClientError::GpuAllocationFailed);
+    headless.apply(uploadOf(TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, TEXTURE_ID, &replacement, 2), 2);
+
+    Texture edited = replacement;
+    edited.sampler.wrapU = TechEngine::TextureWrap::Mirror;
+    ResourceUploadRecord edit = uploadOf(TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, TEXTURE_ID, &edited, 3);
+    edit.isSamePixels = true;
+    headless.device.failNextTexture(ClientError::GpuAllocationFailed);
+    headless.apply(edit, 3);
+
+    CHECK(headless.finished.back() == FinishedUpload{TEXTURE_SLOT, 3});
+    CHECK(headless.copies.findCopy(TEXTURE_SLOT)->texture == firstTexture);
+    CHECK(headless.textureHandle(TEXTURE_SLOT) == firstHandle);
+    CHECK(headless.copies.getRetiredCount() == 0);
+    CHECK(headless.device.getPixelUploadCount() == uploads);
+
+    edit.token = 4;
+    headless.apply(edit, 4);
+
+    CHECK(headless.copies.findCopy(TEXTURE_SLOT)->texture != firstTexture);
+    CHECK(headless.copies.findCopy(TEXTURE_SLOT)->textureHeight == 8);
+    CHECK(headless.device.getPixelUploadCount() == uploads + replacement.mips.size());
+}
+
+TEST_CASE("a texture replacement the GL device refuses keeps the old texture resident and bound, and a later one replaces it", "[client][render][upload][replace][window][gpu]") {
+    std::uint64_t firstHandle = 0;
+    std::uint64_t keptHandle = 0;
+    std::uint64_t keptMaterialHandle = 0;
+    std::uint64_t replacedHandle = 0;
+    std::uint64_t replacedMaterialHandle = 0;
+    bool keptIsResident = false;
+    std::size_t liveBefore = 0;
+    std::size_t liveAfterRefusal = 0;
+    std::size_t retiredAfterRefusal = 99;
+    std::vector<FinishedUpload> finished;
+    runWithCopies("GpuCopies refused replacement test", [&](TechEngine::IRenderDevice& device, GpuCopies& copies) {
+        int maxSize = 0;
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxSize);
+        const Texture first = makeTexture(TextureFormat::Bc7Srgb, 4, 4);
+        const Texture tooWide = makeTexture(TextureFormat::Bc7Srgb, static_cast<std::uint32_t>(maxSize) + 4, 4);
+        const Texture replacement = makeTexture(TextureFormat::Bc7Srgb, 8, 8);
+        Material material = makeMaterial();
+        material.baseColorTexture.id = TEXTURE_ID;
+        const auto bindlessHandle = [&] {
+            const GpuCopy* copy = copies.findCopy(TEXTURE_SLOT);
+            return copy != nullptr && copy->texture.valid() ? device.getBindlessHandle(copy->texture) : std::uint64_t{0};
+        };
+        const auto materialHandle = [&] {
+            const GpuCopy* copy = copies.findCopy(MATERIAL_SLOT);
+            return copy != nullptr ? handleAt(copies.getMaterials().getRecord(copy->materialRecord), BASE_COLOR_INPUT) : std::uint64_t{0};
+        };
+        const std::vector<ResourceUploadRecord> load{
+            uploadOf(TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, TEXTURE_ID, &first, 1),
+            uploadOf(MATERIAL_SLOT, TechEngine::MATERIAL_TYPE_TAG, MATERIAL_ID, &material, 2, {TEXTURE_SLOT}),
+        };
+        copies.apply(load, FIRST_FRAME, finished);
+        firstHandle = bindlessHandle();
+        liveBefore = device.getLiveObjectCount();
+
+        const std::vector<ResourceUploadRecord> refused{uploadOf(TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, TEXTURE_ID, &tooWide, 3)};
+        copies.apply(refused, 2, finished);
+        keptHandle = bindlessHandle();
+        keptMaterialHandle = materialHandle();
+        keptIsResident = keptHandle != 0 && glIsTextureHandleResidentARB(keptHandle) == GL_TRUE;
+        liveAfterRefusal = device.getLiveObjectCount();
+        retiredAfterRefusal = copies.getRetiredCount();
+
+        const std::vector<ResourceUploadRecord> reload{uploadOf(TEXTURE_SLOT, TechEngine::TEXTURE_TYPE_TAG, TEXTURE_ID, &replacement, 4)};
+        copies.apply(reload, 3, finished);
+        replacedHandle = bindlessHandle();
+        replacedMaterialHandle = materialHandle();
+    });
+
+    CHECK(finished == std::vector<FinishedUpload>{FinishedUpload{TEXTURE_SLOT, 1}, FinishedUpload{MATERIAL_SLOT, 2}, FinishedUpload{TEXTURE_SLOT, 3}, FinishedUpload{TEXTURE_SLOT, 4}});
+    REQUIRE(firstHandle != 0);
+    CHECK(keptHandle == firstHandle);
+    CHECK(keptMaterialHandle == firstHandle);
+    CHECK(keptIsResident);
+    CHECK(liveAfterRefusal == liveBefore);
+    CHECK(retiredAfterRefusal == 0);
+    CHECK(replacedHandle != 0);
+    CHECK(replacedHandle != firstHandle);
+    CHECK(replacedMaterialHandle == replacedHandle);
 }

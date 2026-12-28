@@ -60,6 +60,10 @@ namespace TechEngine {
         if (descriptionError) {
             return descriptionError;
         }
+        const std::error_code forcedError = std::exchange(m_nextTextureError, {});
+        if (forcedError) {
+            return forcedError;
+        }
         const unsigned int nativeName = m_nextNativeTexture++;
         out = m_objects.addTexture(GpuTexture{nativeName, {description.width, description.height}, description.format, description.type, description.mipLevels, description.samples, description.sampler});
         return {};
@@ -94,6 +98,10 @@ namespace TechEngine {
         if (isResident && handle == 0) {
             handle = m_nextBindlessHandle++;
         }
+    }
+
+    void NullRenderDevice::failNextTexture(const std::error_code error) {
+        m_nextTextureError = error;
     }
 
     std::size_t NullRenderDevice::getPixelUploadCount() const {

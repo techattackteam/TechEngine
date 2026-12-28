@@ -30,6 +30,7 @@ namespace TechEngine {
         Window* m_window = nullptr;
 
         std::error_code m_nextBufferError;
+        std::error_code m_nextTextureError;
 
     public:
         NullRenderDevice() = default;
@@ -75,6 +76,9 @@ namespace TechEngine {
         void readTexture(TextureHandle handle, std::uint32_t level, std::uint32_t face, std::span<std::byte> out) const override;
 
         void destroyTexture(TextureHandle handle) override;
+
+        // The next createTexture with a valid description creates nothing and returns `error`, once.
+        void failNextTexture(std::error_code error);
 
         // The accepted updateTexture calls, one per level.
         std::size_t getPixelUploadCount() const;
