@@ -1,5 +1,4 @@
 #include <TechEngine/base/diagnostics/Assert.hpp>
-#include <TechEngine/base/diagnostics/Log.hpp>
 #include <TechEngine/core/material/Material.hpp>
 
 #include <render/MaterialBuffer.hpp>

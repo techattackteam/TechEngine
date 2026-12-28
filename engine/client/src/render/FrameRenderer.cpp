@@ -9,10 +9,8 @@
 #include <render/device/GpuZoneSite.hpp>
 #include <render/device/IRenderDevice.hpp>
 
-#include <glm/gtc/matrix_transform.hpp>
-
-#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
