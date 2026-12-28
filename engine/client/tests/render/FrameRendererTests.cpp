@@ -282,6 +282,16 @@ static ResourceUploadRecord shaderUpload(const ResourceSlotId slot, const Shader
     return uploadOf(slot, TechEngine::SHADER_TYPE_TAG, shader.id, &shader, token);
 }
 
+// The material goes to GREEN_SLOT, whatever its colour.
+static void uploadMeshAndMaterial(TechEngine::GpuCopies& copies, const Mesh& mesh, const Material& material) {
+    const std::vector<ResourceUploadRecord> records{
+        uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &mesh, 1),
+        uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &material, 2),
+    };
+    std::vector<TechEngine::FinishedUpload> finished;
+    copies.apply(records, FIRST_FRAME, finished);
+}
+
 static ResourceHandle<Material> materialHandle(const ResourceSlotId slot) {
     return ResourceHandle<Material>{slot.index, slot.generation};
 }
@@ -554,12 +564,7 @@ TEST_CASE("a new upload of a forward shader rebuilds the programs from its sourc
         }
     }
     const ForwardRun run = runForward("Shader rebuild test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
-        const std::vector<ResourceUploadRecord> records{
-            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
-            uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
-        };
-        std::vector<TechEngine::FinishedUpload> finished;
-        copies.apply(records, FIRST_FRAME, finished);
+        uploadMeshAndMaterial(copies, cube, green);
 
         const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
         FramePacket packet;
@@ -569,6 +574,7 @@ TEST_CASE("a new upload of a forward shader rebuilds the programs from its sourc
         device.readTexture(color, 0, 0, before);
         liveBefore = device.getLiveObjectCount();
 
+        std::vector<TechEngine::FinishedUpload> finished;
         copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(FORWARD_SHADER_SLOT, blue, 3)}, FIRST_FRAME + 1, finished);
         drawOnce(renderer, view, copies, target, full);
         device.readTexture(color, 0, 0, after);
@@ -617,12 +623,7 @@ TEST_CASE("a forward shader reload that fails to compile or link keeps the previ
         }
     }
     const ForwardRun run = runForward("Shader reload failure test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
-        const std::vector<ResourceUploadRecord> records{
-            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
-            uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
-        };
-        std::vector<TechEngine::FinishedUpload> finished;
-        copies.apply(records, FIRST_FRAME, finished);
+        uploadMeshAndMaterial(copies, cube, green);
 
         const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
         FramePacket packet;
@@ -632,6 +633,7 @@ TEST_CASE("a forward shader reload that fails to compile or link keeps the previ
         device.readTexture(color, 0, 0, before);
         liveBefore = device.getLiveObjectCount();
 
+        std::vector<TechEngine::FinishedUpload> finished;
         copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(FORWARD_SHADER_SLOT, blue, 3)}, FIRST_FRAME + 1, finished);
         {
             const FrameShaderFailureScope failureScope{failure};
@@ -671,12 +673,7 @@ TEST_CASE("the forward pass draws base color times its factor through the main c
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
     const ForwardRun run = runForward("Forward pass test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
-        const std::vector<ResourceUploadRecord> records{
-            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
-            uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
-        };
-        std::vector<TechEngine::FinishedUpload> finished;
-        copies.apply(records, FIRST_FRAME, finished);
+        uploadMeshAndMaterial(copies, cube, green);
 
         const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
         FramePacket packet;
@@ -726,12 +723,7 @@ TEST_CASE("a mirrored instance of a single-sided mesh is drawn, not culled", "[c
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
     const ForwardRun run = runForward("Mirrored instance test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
-        const std::vector<ResourceUploadRecord> records{
-            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
-            uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
-        };
-        std::vector<TechEngine::FinishedUpload> finished;
-        copies.apply(records, FIRST_FRAME, finished);
+        uploadMeshAndMaterial(copies, cube, green);
 
         FramePacket packet;
         FrameView view;
@@ -846,12 +838,7 @@ TEST_CASE("one prepared frame draws each view through its own camera and size, a
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
     const ForwardRun run = runForward("Two views test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
-        const std::vector<ResourceUploadRecord> records{
-            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
-            uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
-        };
-        std::vector<TechEngine::FinishedUpload> finished;
-        copies.apply(records, FIRST_FRAME, finished);
+        uploadMeshAndMaterial(copies, cube, green);
 
         TechEngine::ViewTargets secondTargets;
         secondTargets.initialize(device);
@@ -909,12 +896,7 @@ TEST_CASE("the stats record counts a known packet's draw commands, instances, tr
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
     const ForwardRun run = runForward("Render stats test", [&](TechEngine::IRenderDevice&, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget& target) {
-        const std::vector<ResourceUploadRecord> records{
-            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
-            uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
-        };
-        std::vector<TechEngine::FinishedUpload> finished;
-        copies.apply(records, FIRST_FRAME, finished);
+        uploadMeshAndMaterial(copies, cube, green);
 
         FramePacket packet;
         FrameView view;
@@ -1023,12 +1005,7 @@ TEST_CASE("the grid is depth-tested, so a mesh between it and the camera hides i
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
     const ForwardRun run = runForward("Grid depth test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
-        const std::vector<ResourceUploadRecord> records{
-            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
-            uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
-        };
-        std::vector<TechEngine::FinishedUpload> finished;
-        copies.apply(records, FIRST_FRAME, finished);
+        uploadMeshAndMaterial(copies, cube, green);
 
         // Half a metre above the grid, a cube 3 metres wide whose inward faces show their floor and walls to a camera above it.
         const Mat4 world = glm::translate(Mat4(1.0f), Vec3{0.0f, 2.0f, 0.0f}) * glm::scale(Mat4(1.0f), Vec3{0.5f});
@@ -1295,12 +1272,7 @@ TEST_CASE("the sun lights a face it shines on head-on more than one it grazes, a
     matte.metallicFactor = 0.0f;
     matte.roughnessFactor = 1.0f;
     const ForwardRun run = runForward("Sun direction test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
-        const std::vector<ResourceUploadRecord> records{
-            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
-            uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &matte, 2),
-        };
-        std::vector<TechEngine::FinishedUpload> finished;
-        copies.apply(records, FIRST_FRAME, finished);
+        uploadMeshAndMaterial(copies, cube, matte);
 
         const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
         // The camera looks down -Z at the face whose normal is +Z, and a sun with no turn shines down -Z onto it.
@@ -1342,12 +1314,7 @@ TEST_CASE("a mirror metal reflecting a bright sun head-on writes the half-float 
     mirror.metallicFactor = 1.0f;
     mirror.roughnessFactor = 0.0f;
     const ForwardRun run = runForward("Half-float clamp test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget& target) {
-        const std::vector<ResourceUploadRecord> records{
-            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
-            uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &mirror, 2),
-        };
-        std::vector<TechEngine::FinishedUpload> finished;
-        copies.apply(records, FIRST_FRAME, finished);
+        uploadMeshAndMaterial(copies, cube, mirror);
 
         const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
         FramePacket packet;
@@ -1405,12 +1372,7 @@ TEST_CASE("a point light lights the face in front of it only within its range, a
     // At the face 1 m away this gives an illuminance of pi lux, which a matte white face shows near 1 at an exposure of 1.
     const float luminousPower = 4.0f * std::numbers::pi_v<float> * std::numbers::pi_v<float>;
     const ForwardRun run = runForward("Local light test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
-        const std::vector<ResourceUploadRecord> records{
-            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
-            uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &matte, 2),
-        };
-        std::vector<TechEngine::FinishedUpload> finished;
-        copies.apply(records, FIRST_FRAME, finished);
+        uploadMeshAndMaterial(copies, cube, matte);
 
         const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
         // The camera sits at the centre of the cube and looks down -Z at the face 1 m away, as the lights do.
@@ -1588,12 +1550,7 @@ TEST_CASE("a view in Wireframe draws only its triangles' edges over the clear co
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
     const ForwardRun run = runForward("Wireframe view mode test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
-        const std::vector<ResourceUploadRecord> records{
-            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
-            uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
-        };
-        std::vector<TechEngine::FinishedUpload> finished;
-        copies.apply(records, FIRST_FRAME, finished);
+        uploadMeshAndMaterial(copies, cube, green);
 
         const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
         FramePacket packet;
@@ -1628,12 +1585,7 @@ TEST_CASE("a view in Normals colours each surface by its world normal, not by it
     const Mesh cube = makeInwardCube(ResourceId{});
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
     const ForwardRun run = runForward("Normals view mode test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
-        const std::vector<ResourceUploadRecord> records{
-            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
-            uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
-        };
-        std::vector<TechEngine::FinishedUpload> finished;
-        copies.apply(records, FIRST_FRAME, finished);
+        uploadMeshAndMaterial(copies, cube, green);
 
         const TechEngine::RenderExtent full{IMAGE_SIZE, IMAGE_SIZE};
         FramePacket packet;
@@ -1849,12 +1801,7 @@ TEST_CASE("a triangle's edge resolves to the average of its samples at MSAA 4x, 
     const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
     const auto drawEdge = [&](const TechEngine::AntiAliasing antiAliasing, Image& out) {
         const auto body = [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
-            const std::vector<ResourceUploadRecord> records{
-                uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &triangles, 1),
-                uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
-            };
-            std::vector<TechEngine::FinishedUpload> finished;
-            copies.apply(records, FIRST_FRAME, finished);
+            uploadMeshAndMaterial(copies, triangles, green);
             FramePacket packet;
             FrameView view;
             fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
