@@ -305,15 +305,6 @@ namespace TechEngine {
 
     std::error_code GpuCopies::uploadRendererSettings(const ResourceUploadRecord& record, GpuCopy& copy) {
         const RendererSettings& settings = *static_cast<const RendererSettings*>(record.payload);
-        copy.forwardShader = {};
-        copy.shapeShader = {};
-        copy.gridShader = {};
-        copy.finalShader = {};
-        copy.dfgShader = {};
-        copy.skyShader = {};
-        copy.skyCubeShader = {};
-        copy.skyPrefilterShader = {};
-        copy.skyShShader = {};
         copy.tonemap = settings.tonemap;
         copy.antiAliasing = settings.antiAliasing;
         std::size_t dependency = 0;
