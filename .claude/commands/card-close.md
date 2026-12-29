@@ -54,6 +54,9 @@ card taught**, which the git history cannot tell me.
   [[Known Issues]] ID and is named by that ID.
 - A wrong assumption, a build break, or a process slip worth a **retro line**. Tag it as one.
 - What the card **unblocks**, and whether it completes its story.
+- **Whether its result was seen**, always, copied from the PR's *Verification*: seen, not seen, or nothing
+  to see. Do not ask me again. If the PR does not say, write "not recorded". A capture that was dropped
+  stays dropped and gets no [[Backlog]] entry ([[Planning Workflow - Artifact Gate]] § *Seen before merge*).
 
 **Does not:**
 - A restatement of the diff, a file list, or line counts.
@@ -61,7 +64,7 @@ card taught**, which the git history cannot tell me.
 - Rationale already written in an ADR or a design note. Link it.
 
 **Keep it to about five lines**: the card line with its PR and date, then the deviations. If
-nothing surprised, one sentence is the whole entry. A lesson that needs more room belongs in the
+nothing surprised, one sentence and the seen line are the whole entry. A lesson that needs more room belongs in the
 design note or a [[Known Issues]] row, linked from the entry. A padded entry teaches me to skim
 the column; never compress a sentence to fit, cut a point instead.
 
