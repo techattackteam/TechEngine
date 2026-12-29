@@ -93,6 +93,19 @@ static std::vector<std::byte> writeVersion(const std::uint16_t version, const st
     return bytes;
 }
 
+// Writes the count as it is, including one that does not match the shaders after it.
+static std::vector<std::byte> writeCounted(const std::uint32_t count, const std::vector<ResourceId>& shaders) {
+    std::vector<std::byte> bytes = writeVersion(TechEngine::RENDERER_SETTINGS_KIND.version, {});
+    Writer writer{bytes};
+    writer.write(count);
+    for (const ResourceId shader: shaders) {
+        writer.write(shader.value());
+    }
+    writer.write(static_cast<std::uint8_t>(TechEngine::Tonemap::Reinhard));
+    writer.write(static_cast<std::uint8_t>(TechEngine::AntiAliasing::Msaa8x));
+    return bytes;
+}
+
 class RendererSettingsLoadHarness {
 public:
     TechEngine::JobSystem jobs;
@@ -156,6 +169,28 @@ TEST_CASE("renderer settings naming no shader write and read back equal", "[core
     CHECK(loaded == written);
 }
 
+TEST_CASE("renderer settings written with fewer shaders than there are read with the rest unset, and keep their tonemap and anti-aliasing", "[core][renderer]") {
+    RendererSettings expected;
+    expected.id = SETTINGS_ID;
+    expected.tonemap = TechEngine::Tonemap::Reinhard;
+    expected.antiAliasing = TechEngine::AntiAliasing::Msaa8x;
+    std::vector<std::byte> bytes;
+
+    SECTION("two shaders") {
+        bytes = writeCounted(2, {FORWARD_SHADER_ID, SHAPE_SHADER_ID});
+        expected.forwardShader = AssetRef<Shader>{FORWARD_SHADER_ID, {}};
+        expected.shapeShader = AssetRef<Shader>{SHAPE_SHADER_ID, {}};
+    }
+
+    SECTION("no shader") {
+        bytes = writeCounted(0, {});
+    }
+
+    RendererSettings loaded = makeSettings();
+    REQUIRE(loaded.read(bytes) == std::error_code{});
+    CHECK(loaded == expected);
+}
+
 TEST_CASE("read rejects renderer settings bytes that break the container and leaves the settings untouched", "[core][renderer]") {
     std::vector<std::byte> bytes;
     std::error_code expected;
@@ -194,6 +229,33 @@ TEST_CASE("read rejects renderer settings bytes that break the container and lea
         bytes = writeSettings(makeSettings());
         bytes.back() = std::byte{TechEngine::ANTI_ALIASING_COUNT};
         expected = ReadError::Malformed;
+    }
+
+    SECTION("one shader more than there are") {
+        bytes = writeCounted(10, {FORWARD_SHADER_ID, SHAPE_SHADER_ID, GRID_SHADER_ID, FINAL_SHADER_ID, DFG_SHADER_ID, SKY_SHADER_ID, SKY_CUBE_SHADER_ID, SKY_PREFILTER_SHADER_ID, SKY_SH_SHADER_ID, ResourceId{0x7265736500000098}});
+        expected = ReadError::Malformed;
+    }
+
+    SECTION("the largest shader count") {
+        bytes = writeCounted(0xFFFFFFFF, {FORWARD_SHADER_ID});
+        expected = ReadError::Malformed;
+    }
+
+    SECTION("a shader count larger than the shaders after it") {
+        bytes = writeCounted(9, {FORWARD_SHADER_ID});
+        expected = ReadError::Truncated;
+    }
+
+    SECTION("a shader count smaller than the shaders after it") {
+        bytes = writeCounted(1, {FORWARD_SHADER_ID, SHAPE_SHADER_ID});
+        expected = ReadError::Malformed;
+    }
+
+    SECTION("a version 8 settings asset, which wrote no shader count") {
+        bytes = writeVersion(8, {FORWARD_SHADER_ID, SHAPE_SHADER_ID, GRID_SHADER_ID, FINAL_SHADER_ID, DFG_SHADER_ID, SKY_SHADER_ID, SKY_CUBE_SHADER_ID, SKY_PREFILTER_SHADER_ID, SKY_SH_SHADER_ID});
+        bytes.push_back(static_cast<std::byte>(TechEngine::Tonemap::PbrNeutral));
+        bytes.push_back(static_cast<std::byte>(TechEngine::AntiAliasing::Msaa4x));
+        expected = ReadError::BadVersion;
     }
 
     SECTION("a version 7 settings asset, which held no anti-aliasing") {

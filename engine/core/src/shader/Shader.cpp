@@ -68,18 +68,22 @@ namespace TechEngine {
             if (!reader.ok()) {
                 return reader.error();
             }
-            if (stageValue >= SHADER_STAGE_COUNT || (i > 0 && stageValue <= static_cast<std::uint8_t>(readStages[i - 1].stage))) {
+
+            if (stageValue >= SHADER_STAGE_COUNT || (i > 0 && stageValue <= static_cast<std::uint8_t>(readStages[i - 1].stage)) || (stageValue == static_cast<std::uint8_t>(ShaderStage::Compute) && stageCount > 1)) {
                 return ReadError::Malformed;
             }
+
             if (reader.remaining() / sizeof(std::uint32_t) < includeCount) {
                 return ReadError::Truncated;
             }
+
             stage.stage = static_cast<ShaderStage>(stageValue);
 
             stage.includePaths.resize(includeCount);
             for (std::uint32_t include = 0; include < includeCount; include++) {
                 reader.read(stage.includePaths[include]);
             }
+
             reader.read(stage.source);
             if (!reader.ok()) {
                 return reader.error();

@@ -12,20 +12,28 @@
 #include <vector>
 
 namespace TechEngine {
+    // The file's order. A new shader goes at the end, so a file with fewer still reads.
+    static constexpr std::array<AssetRef<Shader> RendererSettings::*, 9> SHADER_FIELDS{
+        &RendererSettings::forwardShader,
+        &RendererSettings::shapeShader,
+        &RendererSettings::gridShader,
+        &RendererSettings::finalShader,
+        &RendererSettings::dfgShader,
+        &RendererSettings::skyShader,
+        &RendererSettings::skyCubeShader,
+        &RendererSettings::skyPrefilterShader,
+        &RendererSettings::skyShShader,
+    };
+
     void RendererSettings::write(std::vector<std::byte>& out) const {
         TE_PROFILER_FUNCTION();
         Writer writer(out);
         writer.writeHeader(RENDERER_SETTINGS_KIND);
         writer.write(id.value());
-        writer.write(forwardShader);
-        writer.write(shapeShader);
-        writer.write(gridShader);
-        writer.write(finalShader);
-        writer.write(dfgShader);
-        writer.write(skyShader);
-        writer.write(skyCubeShader);
-        writer.write(skyPrefilterShader);
-        writer.write(skyShShader);
+        writer.write(static_cast<std::uint32_t>(SHADER_FIELDS.size()));
+        for (const auto field: SHADER_FIELDS) {
+            writer.write(this->*field);
+        }
         writer.write(static_cast<std::uint8_t>(tonemap));
         writer.write(static_cast<std::uint8_t>(antiAliasing));
     }
@@ -42,27 +50,18 @@ namespace TechEngine {
         }
 
         std::uint64_t readId = 0;
-        AssetRef<Shader> readForwardShader;
-        AssetRef<Shader> readShapeShader;
-        AssetRef<Shader> readGridShader;
-        AssetRef<Shader> readFinalShader;
-        AssetRef<Shader> readDfgShader;
-        AssetRef<Shader> readSkyShader;
-        AssetRef<Shader> readSkyCubeShader;
-        AssetRef<Shader> readSkyPrefilterShader;
-        AssetRef<Shader> readSkyShShader;
+        std::uint32_t shaderCount = 0;
+        std::array<AssetRef<Shader>, SHADER_FIELDS.size()> readShaders{};
         std::uint8_t readTonemap = 0;
         std::uint8_t readAntiAliasing = 0;
         reader.read(readId);
-        reader.read(readForwardShader);
-        reader.read(readShapeShader);
-        reader.read(readGridShader);
-        reader.read(readFinalShader);
-        reader.read(readDfgShader);
-        reader.read(readSkyShader);
-        reader.read(readSkyCubeShader);
-        reader.read(readSkyPrefilterShader);
-        reader.read(readSkyShShader);
+        reader.read(shaderCount);
+        if (shaderCount > SHADER_FIELDS.size()) {
+            return ReadError::Malformed;
+        }
+        for (std::uint32_t i = 0; i < shaderCount; i++) {
+            reader.read(readShaders[i]);
+        }
         reader.read(readTonemap);
         reader.read(readAntiAliasing);
 
@@ -75,15 +74,9 @@ namespace TechEngine {
         }
 
         id = ResourceId(readId);
-        forwardShader = readForwardShader;
-        shapeShader = readShapeShader;
-        gridShader = readGridShader;
-        finalShader = readFinalShader;
-        dfgShader = readDfgShader;
-        skyShader = readSkyShader;
-        skyCubeShader = readSkyCubeShader;
-        skyPrefilterShader = readSkyPrefilterShader;
-        skyShShader = readSkyShShader;
+        for (std::size_t i = 0; i < SHADER_FIELDS.size(); i++) {
+            this->*SHADER_FIELDS[i] = readShaders[i];
+        }
         tonemap = static_cast<Tonemap>(readTonemap);
         antiAliasing = static_cast<AntiAliasing>(readAntiAliasing);
         return {};
@@ -102,8 +95,8 @@ namespace TechEngine {
 
     void RendererSettings::collectDependencies(std::vector<ResourceId>& out) const {
         out.clear();
-        const std::array<ResourceId, 9> shaders{forwardShader.id, shapeShader.id, gridShader.id, finalShader.id, dfgShader.id, skyShader.id, skyCubeShader.id, skyPrefilterShader.id, skyShShader.id};
-        for (const ResourceId shader: shaders) {
+        for (const auto field: SHADER_FIELDS) {
+            const ResourceId shader = (this->*field).id;
             if (shader.valid()) {
                 out.push_back(shader);
             }

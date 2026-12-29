@@ -375,11 +375,12 @@ TEST_CASE("a shader's copy keeps each stage's source text after the upload is re
     CHECK(copy->fragmentShaderSource == "// fragment\nvoid main() {}");
 }
 
-TEST_CASE("a shader with only one stage leaves the other stage's source empty in its copy", "[client][render][upload][shader]") {
+TEST_CASE("a shader with only one stage leaves the other stages' sources empty in its copy", "[client][render][upload][shader]") {
     GpuCopies copies;
     Shader shader = shaderWithStages("// vertex", "// fragment");
     std::string expectedVertex;
     std::string expectedFragment;
+    std::string expectedCompute;
 
     SECTION("only the vertex stage") {
         shader.stages.erase(shader.stages.begin() + 1);
@@ -391,6 +392,11 @@ TEST_CASE("a shader with only one stage leaves the other stage's source empty in
         expectedFragment = "// fragment";
     }
 
+    SECTION("only the compute stage") {
+        shader.stages = {TechEngine::ShaderStageSource{TechEngine::ShaderStage::Compute, "assets/client/Tiles.comp.glsl", {}, "// compute"}};
+        expectedCompute = "// compute";
+    }
+
     std::vector<FinishedUpload> finished;
     copies.apply(std::vector<ResourceUploadRecord>{uploadOf(FORWARD_SHADER_SLOT, TechEngine::SHADER_TYPE_TAG, FORWARD_SHADER_ID, &shader, 1)}, FIRST_FRAME, finished);
 
@@ -398,6 +404,7 @@ TEST_CASE("a shader with only one stage leaves the other stage's source empty in
     REQUIRE(copy != nullptr);
     CHECK(copy->vertexShaderSource == expectedVertex);
     CHECK(copy->fragmentShaderSource == expectedFragment);
+    CHECK(copy->computeShaderSource == expectedCompute);
 }
 
 TEST_CASE("a shader reload replaces both stage sources its copy keeps", "[client][render][upload][shader]") {

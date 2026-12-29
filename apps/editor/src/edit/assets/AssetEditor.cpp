@@ -3,6 +3,7 @@
 #include <TechEngine/core/renderer/RendererSettings.hpp>
 #include <TechEngine/core/resources/ResourceCache.hpp>
 #include <TechEngine/core/serialization/ReadError.hpp>
+#include <TechEngine/core/shader/Shader.hpp>
 #include <TechEngine/core/texture/Texture.hpp>
 #include <TechEngine/platform/files/FileAccess.hpp>
 
@@ -93,9 +94,15 @@ namespace TechEngine {
                 if (payload == nullptr) {
                     return;
                 }
-                auto fields = getFields(*payload);
-                FieldCollector collector(scene, out.fields);
-                visit(collector, fields);
+                if constexpr (std::is_same_v<std::remove_cvref_t<decltype(*payload)>, Shader>) {
+                    for (const ShaderStageSource& stage: payload->stages) {
+                        out.shaderStages.push_back({stage.stage, std::string(stage.sourcePath)});
+                    }
+                } else {
+                    auto fields = getFields(*payload);
+                    FieldCollector collector(scene, out.fields);
+                    visit(collector, fields);
+                }
             },
             held->second);
     }
@@ -126,68 +133,72 @@ namespace TechEngine {
                     return ReadError::UnknownResource;
                 }
 
-                auto fields = getFields(*payload);
-                FieldSetter setter(field, value, ResourceSlotId{});
-                visit(setter, fields);
-                if (!setter.wasApplied()) {
+                if constexpr (std::is_same_v<std::remove_cvref_t<decltype(*payload)>, Shader>) {
                     return ProjectError::FieldRefused;
-                }
-                if (!setter.changedField()) {
+                } else {
+                    auto fields = getFields(*payload);
+                    FieldSetter setter(field, value, ResourceSlotId{});
+                    visit(setter, fields);
+                    if (!setter.wasApplied()) {
+                        return ProjectError::FieldRefused;
+                    }
+                    if (!setter.changedField()) {
+                        return {};
+                    }
+                    auto copy = *payload;
+                    getFields(copy) = fields;
+
+                    ResourceHandle<Texture> textureHandle;
+                    bool holdsTexture = false;
+                    const ResourceId* textureId = std::get_if<ResourceId>(&value);
+                    if (textureId != nullptr && textureId->valid()) {
+                        AssetRecord textureRecord;
+                        if (!m_index->find(*textureId, textureRecord)) {
+                            return ReadError::UnknownResource;
+                        }
+                        if (textureRecord.typeTag != TEXTURE_TYPE_TAG || textureRecord.side == Side::Server) {
+                            return ProjectError::FieldRefused;
+                        }
+
+                        const std::error_code requestError = m_resources->request(*textureId, textureHandle);
+                        if (requestError) {
+                            return requestError;
+                        }
+                        holdsTexture = true;
+
+                        const std::error_code loadError = m_resources->runLoadingPhase();
+                        ResourceState textureState = ResourceState::Missing;
+                        if (!m_resources->getState(textureHandle, textureState) || textureState != ResourceState::Ready) {
+                            std::error_code textureError;
+                            const bool hasTextureError = m_resources->getError(textureHandle, textureError);
+                            m_resources->release(textureHandle);
+                            if (hasTextureError && textureError) {
+                                return textureError;
+                            }
+                            return ProjectError::FieldRefused;
+                        }
+                        if (loadError) {
+                            TE_LOGGER_WARN("The texture {0} loaded, but another asset did not: {1}", textureRecord.path, loadError.message());
+                        }
+                    }
+
+                    std::vector<ResourceId> dependencies;
+                    constexpr bool isTexture = std::is_same_v<decltype(copy), Texture>;
+                    if constexpr (!isTexture) {
+                        copy.collectDependencies(dependencies);
+                    }
+                    const std::error_code replaceError = m_resources->replace(id, std::move(copy), dependencies, isTexture);
+                    if (holdsTexture) {
+                        m_resources->release(textureHandle);
+                    }
+                    if (replaceError) {
+                        return replaceError;
+                    }
+
+                    oldValue = setter.getOldValue();
+                    changed = true;
                     return {};
                 }
-                auto copy = *payload;
-                getFields(copy) = fields;
-
-                ResourceHandle<Texture> textureHandle;
-                bool holdsTexture = false;
-                const ResourceId* textureId = std::get_if<ResourceId>(&value);
-                if (textureId != nullptr && textureId->valid()) {
-                    AssetRecord textureRecord;
-                    if (!m_index->find(*textureId, textureRecord)) {
-                        return ReadError::UnknownResource;
-                    }
-                    if (textureRecord.typeTag != TEXTURE_TYPE_TAG || textureRecord.side == Side::Server) {
-                        return ProjectError::FieldRefused;
-                    }
-
-                    const std::error_code requestError = m_resources->request(*textureId, textureHandle);
-                    if (requestError) {
-                        return requestError;
-                    }
-                    holdsTexture = true;
-
-                    const std::error_code loadError = m_resources->runLoadingPhase();
-                    ResourceState textureState = ResourceState::Missing;
-                    if (!m_resources->getState(textureHandle, textureState) || textureState != ResourceState::Ready) {
-                        std::error_code textureError;
-                        const bool hasTextureError = m_resources->getError(textureHandle, textureError);
-                        m_resources->release(textureHandle);
-                        if (hasTextureError && textureError) {
-                            return textureError;
-                        }
-                        return ProjectError::FieldRefused;
-                    }
-                    if (loadError) {
-                        TE_LOGGER_WARN("The texture {0} loaded, but another asset did not: {1}", textureRecord.path, loadError.message());
-                    }
-                }
-
-                std::vector<ResourceId> dependencies;
-                constexpr bool isTexture = std::is_same_v<decltype(copy), Texture>;
-                if constexpr (!isTexture) {
-                    copy.collectDependencies(dependencies);
-                }
-                const std::error_code replaceError = m_resources->replace(id, std::move(copy), dependencies, isTexture);
-                if (holdsTexture) {
-                    m_resources->release(textureHandle);
-                }
-                if (replaceError) {
-                    return replaceError;
-                }
-
-                oldValue = setter.getOldValue();
-                changed = true;
-                return {};
             },
             held->second);
     }
@@ -234,6 +245,10 @@ namespace TechEngine {
             held = handle;
         } else if (record.typeTag == RENDERER_SETTINGS_TYPE_TAG) {
             ResourceHandle<RendererSettings> handle;
+            requestError = m_resources->request(id, handle);
+            held = handle;
+        } else if (record.typeTag == SHADER_TYPE_TAG) {
+            ResourceHandle<Shader> handle;
             requestError = m_resources->request(id, handle);
             held = handle;
         } else {

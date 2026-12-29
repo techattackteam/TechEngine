@@ -3,6 +3,7 @@
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
+#include <TechEngine/core/shader/Shader.hpp>
 #include <TechEngine/testing/AppTestAccess.hpp>
 
 #include <edit/fields/FieldValue.hpp>
@@ -186,6 +187,38 @@ TEST_CASE("the Inspector shows the one selected asset's fields, and only the cou
 
         CHECK(text.find('3') != std::string::npos);
         CHECK(text.find("Roughness") == std::string::npos);
+    }
+}
+
+TEST_CASE("the Inspector lists a selected shader's stages with their source paths", "[editor][ui][inspector][assets][shader]") {
+    HeadlessInspector inspector;
+    EditorSnapshot& snapshot = inspector.snapshot;
+    snapshot.selectedAssets = {ResourceId{0xA5}};
+    snapshot.inspectedAsset.id = ResourceId{0xA5};
+
+    SECTION("a vertex and a fragment stage") {
+        snapshot.inspectedAsset.path = "project://assets/client/Forward.teshader";
+        snapshot.inspectedAsset.shaderStages = {{TechEngine::ShaderStage::Vertex, "assets/client/Forward.vert.glsl"}, {TechEngine::ShaderStage::Fragment, "assets/client/Forward.frag.glsl"}};
+        inspector.frameText();
+        const std::string text = inspector.frameText();
+
+        CHECK(text.find("Vertex") != std::string::npos);
+        CHECK(text.find("assets/client/Forward.vert.glsl") != std::string::npos);
+        CHECK(text.find("Fragment") != std::string::npos);
+        CHECK(text.find("assets/client/Forward.frag.glsl") != std::string::npos);
+        CHECK(text.find("Compute") == std::string::npos);
+        CHECK(text.find("no fields to edit") == std::string::npos);
+    }
+
+    SECTION("a compute stage") {
+        snapshot.inspectedAsset.path = "project://assets/client/Tiles.teshader";
+        snapshot.inspectedAsset.shaderStages = {{TechEngine::ShaderStage::Compute, "assets/client/Tiles.comp.glsl"}};
+        inspector.frameText();
+        const std::string text = inspector.frameText();
+
+        CHECK(text.find("Compute") != std::string::npos);
+        CHECK(text.find("assets/client/Tiles.comp.glsl") != std::string::npos);
+        CHECK(text.find("Vertex") == std::string::npos);
     }
 }
 

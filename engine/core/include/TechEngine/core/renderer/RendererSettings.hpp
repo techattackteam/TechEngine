@@ -18,7 +18,7 @@
 namespace TechEngine {
     struct Shader;
 
-    inline constexpr BlobKind RENDERER_SETTINGS_KIND{0x53524554, 8};
+    inline constexpr BlobKind RENDERER_SETTINGS_KIND{0x53524554, 9};
 
     inline constexpr StringId RENDERER_SETTINGS_TYPE_TAG{"TechEngine.RendererSettings"};
 

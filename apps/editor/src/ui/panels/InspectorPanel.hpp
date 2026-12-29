@@ -21,6 +21,7 @@
 
 namespace TechEngine {
     class EditorCommands;
+    struct AssetRow;
     struct ComponentChoice;
     struct ComponentRow;
     struct FieldRow;
@@ -80,6 +81,8 @@ namespace TechEngine {
         float measureLabelWidth(const EditorSnapshot& snapshot) const;
 
         void drawAssets(const EditorSnapshot& snapshot);
+
+        void drawShaderStages(const AssetRow& asset) const;
 
         void drawName(const EditorSnapshot& snapshot);
 

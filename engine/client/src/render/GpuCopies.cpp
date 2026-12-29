@@ -299,8 +299,10 @@ namespace TechEngine {
         const Shader& shader = *static_cast<const Shader*>(record.payload);
         const ShaderStageSource* vertex = shader.findStage(ShaderStage::Vertex);
         const ShaderStageSource* fragment = shader.findStage(ShaderStage::Fragment);
+        const ShaderStageSource* compute = shader.findStage(ShaderStage::Compute);
         copy.vertexShaderSource = vertex != nullptr ? vertex->source : std::string();
         copy.fragmentShaderSource = fragment != nullptr ? fragment->source : std::string();
+        copy.computeShaderSource = compute != nullptr ? compute->source : std::string();
         m_shaderGeneration++;
         return {};
     }

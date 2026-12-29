@@ -5,6 +5,7 @@
 #include <TechEngine/core/resources/ResourceId.hpp>
 #include <TechEngine/core/resources/ResourceUploadRecord.hpp>
 #include <TechEngine/core/serialization/ReadError.hpp>
+#include <TechEngine/core/shader/Shader.hpp>
 #include <TechEngine/core/texture/Texture.hpp>
 #include <TechEngine/testing/LogCapture.hpp>
 
@@ -227,6 +228,12 @@ TEST_CASE("an edit of an asset that cannot be edited is refused", "[editor][edit
         CHECK(project.getMaterial(TechEngineTests::ENGINE_PAINT_ID).roughnessFactor == Material{}.roughnessFactor);
     }
 
+    SECTION("a shader, whose stages are only shown") {
+        project.selectAssets({TechEngineTests::FORWARD_SHADER_ID});
+
+        CHECK(project.editor.setField(TechEngineTests::FORWARD_SHADER_ID, 0, FieldValue{std::string("assets/client/Other.vert.glsl")}, changed, oldValue) == ProjectError::FieldRefused);
+    }
+
     SECTION("a material whose file does not parse") {
         project.selectAssets({TechEngineTests::BROKEN_PAINT_ID});
 
@@ -356,6 +363,20 @@ TEST_CASE("an asset's row carries its path and its fields as the cache holds the
         CHECK(row.fields.size() == TechEngineTests::MATERIAL_FIELD_COUNT);
     }
 
+    SECTION("a shader") {
+        project.selectAssets({TechEngineTests::FORWARD_SHADER_ID});
+
+        project.editor.collectRow(TechEngineTests::FORWARD_SHADER_ID, project.scene, row);
+
+        CHECK(row.path == "project://assets/client/Forward.teshader");
+        CHECK(row.fields.empty());
+        REQUIRE(row.shaderStages.size() == 2);
+        CHECK(row.shaderStages[0].stage == TechEngine::ShaderStage::Vertex);
+        CHECK(row.shaderStages[0].sourcePath == "assets/client/Forward.vert.glsl");
+        CHECK(row.shaderStages[1].stage == TechEngine::ShaderStage::Fragment);
+        CHECK(row.shaderStages[1].sourcePath == "assets/client/Forward.frag.glsl");
+    }
+
     SECTION("a type with no fields to edit") {
         project.selectAssets({TechEngineTests::PLAIN_MESH_ID});
 
@@ -364,6 +385,7 @@ TEST_CASE("an asset's row carries its path and its fields as the cache holds the
         CHECK(row.id == TechEngineTests::PLAIN_MESH_ID);
         CHECK(row.path == "project://assets/client/Plain.temesh");
         CHECK(row.fields.empty());
+        CHECK(row.shaderStages.empty());
     }
 
     SECTION("a material that did not load") {

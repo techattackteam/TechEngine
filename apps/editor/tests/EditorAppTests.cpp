@@ -473,6 +473,42 @@ TEST_CASE("init imports an engine stage pair that has no shader asset as one ind
     CHECK(projectRecordCount(index) + 1 == index.getRecords().size());
 }
 
+TEST_CASE("init imports an engine compute source, and a later launch re-imports it with the same id once it changed", "[editor][shader][compute][engine][os]") {
+    static constexpr std::string_view TILES_SHADER_PATH = "engine://assets/client/shaders/Tiles.teshader";
+    ScratchDirectory scratch{"editorEngineComputeShader"};
+    writeProjectLayout(scratch);
+    scratch.writeFile("engine/assets/client/shaders/Tiles.comp.glsl", "// first\n");
+    const std::filesystem::path exportFolder = scratch.makeDirectory("export");
+
+    std::vector<std::byte> firstBytes;
+    {
+        EditorProbe first{scratch.root(), exportFolder};
+        first.bootstrap();
+        REQUIRE(first.files().read(TILES_SHADER_PATH, firstBytes) == std::error_code{});
+        first.shutdown();
+    }
+    TechEngine::Shader before;
+    REQUIRE(before.read(firstBytes) == std::error_code{});
+    REQUIRE(before.stages.size() == 1);
+    CHECK(before.stages[0].stage == TechEngine::ShaderStage::Compute);
+    scratch.writeFile("engine/assets/client/shaders/Tiles.comp.glsl", "// second\n");
+
+    EditorProbe second{scratch.root(), exportFolder};
+    second.bootstrap();
+
+    std::vector<std::byte> secondBytes;
+    REQUIRE(second.files().read(TILES_SHADER_PATH, secondBytes) == std::error_code{});
+    TechEngine::Shader after;
+    REQUIRE(after.read(secondBytes) == std::error_code{});
+    CHECK(after.id == before.id);
+    REQUIRE(after.stages.size() == 1);
+    CHECK(after.stages[0].source == "// second\n");
+    TechEngine::AssetRecord record;
+    REQUIRE(second.getAssetIndex().find(before.id, record));
+    CHECK(record.path == TILES_SHADER_PATH);
+    second.shutdown();
+}
+
 TEST_CASE("a later launch creates no engine shader and leaves the existing one as it is", "[editor][shader][engine][os]") {
     static constexpr std::string_view FORWARD_SHADER_PATH = "engine://assets/client/shaders/Forward.teshader";
     ScratchDirectory scratch{"editorEngineShadersRelaunch"};

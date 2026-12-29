@@ -30,6 +30,7 @@ namespace TechEngine {
     static constexpr std::string_view GLSL_EXTENSION = ".glsl";
     static constexpr std::string_view SHADER_EXTENSION = ".teshader";
     static constexpr std::string_view INCLUDE_DIRECTIVE = "include";
+    static constexpr std::array<ShaderStage, 2> PAIR_STAGES{ShaderStage::Vertex, ShaderStage::Fragment};
 
     struct RendererShaderField {
         // Under the shaders folder, with no extension.
@@ -218,17 +219,20 @@ namespace TechEngine {
                 continue;
             }
 
-            std::string shaderKey = AssetPaths::join(AssetPaths::folderOf(path), AssetPaths::shaderNameOf(path));
-            if (std::ranges::find(handledShaders, shaderKey) != handledShaders.end()) {
-                continue;
+            // Only a pair reaches one shader from two sources. A compute source marked here would hide the pair of its name.
+            if (stage != ShaderStage::Compute) {
+                std::string shaderKey = AssetPaths::join(AssetPaths::folderOf(path), AssetPaths::shaderNameOf(path));
+                if (std::ranges::find(handledShaders, shaderKey) != handledShaders.end()) {
+                    continue;
+                }
+                handledShaders.push_back(std::move(shaderKey));
             }
-            handledShaders.push_back(std::move(shaderKey));
 
             ShaderImportRequest request;
             request.sourcePath = path;
             ShaderImportResult imported;
             const std::error_code importError = importFile(request, imported);
-            if (importError == ProjectError::ShaderStageMissing) {
+            if (importError == ProjectError::ShaderStageMissing || importError == ProjectError::ShaderNameTaken) {
                 TE_LOGGER_WARN("No shader is created from {0}: {1}", path, importError.message());
                 continue;
             }
@@ -312,15 +316,40 @@ namespace TechEngine {
         return {};
     }
 
+    std::span<const ShaderStage> ShaderImporter::getStageSet(const ShaderStage stage) {
+        if (stage == ShaderStage::Compute) {
+            static constexpr std::array<ShaderStage, 1> COMPUTE_STAGE{ShaderStage::Compute};
+            return COMPUTE_STAGE;
+        } else {
+            return PAIR_STAGES;
+        }
+    }
+
     std::error_code ShaderImporter::flattenStages(const std::string_view alias, const std::string_view relativeSource, Shader& out) const {
         ShaderStage requestedStage = ShaderStage::Vertex;
         if (!AssetPaths::shaderStageOf(relativeSource, requestedStage)) {
             return ProjectError::ShaderHasNoStage;
         }
 
+        if (requestedStage == ShaderStage::Compute) {
+            for (const ShaderStage pairStage: PAIR_STAGES) {
+                const std::string pairPath = AssetPaths::shaderStageSourceOf(relativeSource, pairStage);
+                FileStatus pairStatus;
+                const std::error_code pairStatusError = m_files->status(std::string(alias) + "://" + pairPath, pairStatus);
+                if (pairStatusError == FileError::NotFound) {
+                    continue;
+                }
+                if (pairStatusError) {
+                    return pairStatusError;
+                }
+                if (!pairStatus.isDirectory) {
+                    return ProjectError::ShaderNameTaken;
+                }
+            }
+        }
+
         Shader flattened;
-        for (std::size_t i = 0; i < SHADER_STAGE_COUNT; i++) {
-            const auto stageKind = static_cast<ShaderStage>(i);
+        for (const ShaderStage stageKind: getStageSet(requestedStage)) {
             const std::string stagePath = AssetPaths::shaderStageSourceOf(relativeSource, stageKind);
             FileStatus status;
             const std::error_code statusError = m_files->status(std::string(alias) + "://" + stagePath, status);

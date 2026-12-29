@@ -20,9 +20,10 @@ namespace TechEngine {
     enum class ShaderStage : std::uint8_t {
         Vertex,
         Fragment,
+        Compute,
     };
 
-    inline constexpr std::size_t SHADER_STAGE_COUNT = 2;
+    inline constexpr std::size_t SHADER_STAGE_COUNT = 3;
 
     struct ShaderStageSource {
         ShaderStage stage = ShaderStage::Vertex;
@@ -39,7 +40,7 @@ namespace TechEngine {
     struct Shader {
         ResourceId id;
         ImportBlock importBlock;
-        // In ShaderStage order, each stage at most once. Read refuses any other order.
+        // In ShaderStage order, each stage at most once, and compute only alone. Read refuses anything else.
         std::vector<ShaderStageSource> stages;
 
         void write(std::vector<std::byte>& out) const;
