@@ -4,6 +4,7 @@
 #include <render/device/RenderHandle.hpp>
 #include <render/device/RenderObjects.hpp>
 #include <render/device/buffer/Buffer.hpp>
+#include <render/device/pass/ComputePass.hpp>
 #include <render/device/pass/RenderPass.hpp>
 #include <render/device/pipeline/Pipeline.hpp>
 #include <render/device/program/Program.hpp>
@@ -49,6 +50,8 @@ namespace TechEngine {
         std::error_code createBuffer(const BufferDescription& description, BufferHandle& out) override;
 
         void updateBuffer(BufferHandle buffer, std::size_t offset, std::span<const std::byte> data) override;
+
+        void readBuffer(BufferHandle buffer, std::size_t offset, std::span<std::byte> out) const override;
 
         void destroyBuffer(BufferHandle buffer) override;
 
@@ -106,6 +109,14 @@ namespace TechEngine {
         void beginRenderPass(const RenderPassDescription& description) override;
 
         void endRenderPass() override;
+
+        void beginComputePass(const ComputePassDescription& description) override;
+
+        void dispatch(ProgramHandle program, std::uint32_t groupsX, std::uint32_t groupsY, std::uint32_t groupsZ) override;
+
+        void memoryBarrier() override;
+
+        void endComputePass() override;
 #pragma endregion
 
 #pragma region Drawing

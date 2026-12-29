@@ -3,6 +3,7 @@
 
 #include <render/device/RenderObjects.hpp>
 #include <render/device/draw/IndexedIndirectCommand.hpp>
+#include <render/device/pass/ComputePass.hpp>
 
 #include <array>
 #include <cstddef>
@@ -221,7 +222,9 @@ namespace TechEngine {
 
 #pragma region Programs
     std::error_code RenderObjects::checkProgram(const ProgramDescription& description) const {
-        if (description.vertexSource.empty() || description.fragmentSource.empty()) {
+        const bool isGraphics = !description.vertexSource.empty() && !description.fragmentSource.empty() && description.computeSource.empty();
+        const bool isCompute = description.vertexSource.empty() && description.fragmentSource.empty() && !description.computeSource.empty();
+        if (!isGraphics && !isCompute) {
             return ClientError::InvalidRenderDescription;
         }
         return {};
@@ -244,7 +247,8 @@ namespace TechEngine {
 
 #pragma region Pipelines
     std::error_code RenderObjects::checkPipeline(const PipelineDescription& description, std::array<std::uint32_t, MAX_VERTEX_BINDINGS>& strides) const {
-        if (m_programs.find(description.program) == nullptr) {
+        const GpuProgram* program = m_programs.find(description.program);
+        if (program == nullptr || program->isCompute) {
             return ClientError::InvalidRenderDescription;
         }
 
@@ -344,9 +348,9 @@ namespace TechEngine {
 #pragma endregion
 
 #pragma region Passes
-    bool RenderObjects::beginPass(const RenderPassDescription& description, const GpuRenderTarget*& target) {
-        TE_CHECK(!m_inPass, "RenderDevice::beginRenderPass called while a pass is already open");
-        if (m_inPass) {
+    bool RenderObjects::beginRenderPass(const RenderPassDescription& description, const GpuRenderTarget*& target) {
+        TE_CHECK(m_openPass == OpenPass::None, "RenderDevice::beginRenderPass called while a pass is already open");
+        if (m_openPass != OpenPass::None) {
             return false;
         }
         const RenderExtent extent = description.extent;
@@ -380,25 +384,67 @@ namespace TechEngine {
 
         m_boundPipeline = {};
         m_boundIndexBuffer = {};
-        m_inPass = true;
+        m_openPass = OpenPass::Render;
         target = renderTarget;
         return true;
     }
 
-    bool RenderObjects::endPass() {
-        TE_CHECK(m_inPass, "RenderDevice::endRenderPass called while no pass is open");
-        if (!m_inPass) {
+    bool RenderObjects::endRenderPass() {
+        TE_CHECK(m_openPass == OpenPass::Render, "RenderDevice::endRenderPass called while no render pass is open");
+        if (m_openPass != OpenPass::Render) {
             return false;
         }
-        m_inPass = false;
+        m_openPass = OpenPass::None;
+        return true;
+    }
+
+    bool RenderObjects::beginComputePass() {
+        if (m_openPass != OpenPass::None) {
+            TE_CHECK(false, "RenderDevice::beginComputePass called while a pass is already open");
+            return false;
+        }
+        m_openPass = OpenPass::Compute;
+        return true;
+    }
+
+    bool RenderObjects::isInComputePass(const std::string_view caller) const {
+        const bool inCompute = m_openPass == OpenPass::Compute;
+        TE_CHECK(inCompute, "RenderDevice::{0} called while no compute pass is open", caller);
+        return inCompute;
+    }
+
+    const GpuProgram* RenderObjects::findProgramToDispatch(const ProgramHandle program, const std::uint32_t groupsX, const std::uint32_t groupsY, const std::uint32_t groupsZ) const {
+        const GpuProgram* gpuProgram = findProgram(program, "dispatch");
+        if (gpuProgram == nullptr) {
+            return nullptr;
+        }
+        const bool compute = gpuProgram->isCompute;
+        TE_CHECK(compute, "RenderDevice::dispatch called with a program that is not a compute program");
+        if (!compute) {
+            return nullptr;
+        }
+        const bool validCounts = groupsX > 0 && groupsY > 0 && groupsZ > 0 && groupsX <= MAX_DISPATCH_GROUPS && groupsY <= MAX_DISPATCH_GROUPS && groupsZ <= MAX_DISPATCH_GROUPS;
+        TE_CHECK(validCounts, "RenderDevice::dispatch called with invalid group counts {0}x{1}x{2}", groupsX, groupsY, groupsZ);
+        if (!validCounts) {
+            return nullptr;
+        }
+        return gpuProgram;
+    }
+
+    bool RenderObjects::endComputePass() {
+        if (m_openPass != OpenPass::Compute) {
+            TE_CHECK(false, "RenderDevice::endComputePass called while no compute pass is open");
+            return false;
+        }
+        m_openPass = OpenPass::None;
         return true;
     }
 #pragma endregion
 
 #pragma region Drawing
     const GpuPipeline* RenderObjects::bindPipeline(const PipelineHandle pipeline) {
-        TE_CHECK(m_inPass, "RenderDevice::bindPipeline called while no pass is open");
-        if (!m_inPass) {
+        TE_CHECK(m_openPass == OpenPass::Render, "RenderDevice::bindPipeline called while no render pass is open");
+        if (m_openPass != OpenPass::Render) {
             return nullptr;
         }
         const GpuPipeline* gpuPipeline = findPipeline(pipeline, "bindPipeline");
@@ -416,8 +462,8 @@ namespace TechEngine {
     }
 
     const GpuPipeline* RenderObjects::findBoundPipeline(const std::string_view caller) const {
-        TE_CHECK(m_inPass, "RenderDevice::{0} called while no pass is open", caller);
-        if (!m_inPass) {
+        TE_CHECK(m_openPass == OpenPass::Render, "RenderDevice::{0} called while no render pass is open", caller);
+        if (m_openPass != OpenPass::Render) {
             return nullptr;
         }
         const GpuPipeline* gpuPipeline = m_pipelines.find(m_boundPipeline);

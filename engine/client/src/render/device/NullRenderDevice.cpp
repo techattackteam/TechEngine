@@ -37,6 +37,14 @@ namespace TechEngine {
         m_objects.findBufferToUpdate(buffer, offset, data.size());
     }
 
+    void NullRenderDevice::readBuffer(const BufferHandle buffer, const std::size_t offset, const std::span<std::byte> out) const {
+        const GpuBuffer* gpuBuffer = m_objects.findBufferRange(buffer, offset, out.size(), "readBuffer");
+        if (gpuBuffer == nullptr) {
+            return;
+        }
+        std::ranges::fill(out, std::byte{0});
+    }
+
     void NullRenderDevice::destroyBuffer(const BufferHandle buffer) {
         const GpuBuffer* gpuBuffer = m_objects.findBuffer(buffer, "destroyBuffer");
         if (gpuBuffer == nullptr) {
@@ -147,7 +155,7 @@ namespace TechEngine {
         if (descriptionError) {
             return descriptionError;
         }
-        out = m_objects.addProgram(GpuProgram{});
+        out = m_objects.addProgram(GpuProgram{0, !description.computeSource.empty()});
         return {};
     }
 
@@ -203,11 +211,27 @@ namespace TechEngine {
 #pragma region Passes
     void NullRenderDevice::beginRenderPass(const RenderPassDescription& description) {
         const GpuRenderTarget* renderTarget = nullptr;
-        m_objects.beginPass(description, renderTarget);
+        m_objects.beginRenderPass(description, renderTarget);
     }
 
     void NullRenderDevice::endRenderPass() {
-        m_objects.endPass();
+        m_objects.endRenderPass();
+    }
+
+    void NullRenderDevice::beginComputePass(const ComputePassDescription&) {
+        m_objects.beginComputePass();
+    }
+
+    void NullRenderDevice::dispatch(const ProgramHandle program, const std::uint32_t groupsX, const std::uint32_t groupsY, const std::uint32_t groupsZ) {
+        m_objects.findProgramToDispatch(program, groupsX, groupsY, groupsZ);
+    }
+
+    void NullRenderDevice::memoryBarrier() {
+        m_objects.isInComputePass("memoryBarrier");
+    }
+
+    void NullRenderDevice::endComputePass() {
+        m_objects.endComputePass();
     }
 #pragma endregion
 

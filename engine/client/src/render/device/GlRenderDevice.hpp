@@ -1,11 +1,13 @@
 #pragma once
 
 #include <render/device/GlProfile.hpp>
+#include <render/device/GpuZoneSite.hpp>
 #include <render/device/IRenderDevice.hpp>
 #include <render/device/RenderHandle.hpp>
 #include <render/device/RenderObjects.hpp>
 #include <render/device/buffer/Buffer.hpp>
 #include <render/device/fence/FrameFence.hpp>
+#include <render/device/pass/ComputePass.hpp>
 #include <render/device/pass/RenderPass.hpp>
 #include <render/device/pipeline/Pipeline.hpp>
 #include <render/device/program/Program.hpp>
@@ -35,7 +37,7 @@ namespace TechEngine {
         std::uint64_t m_completedFrame = 0;
         Window* m_window = nullptr;
 #if defined(TE_PROFILE_ENABLED)
-        // Opened by beginRenderPass and closed by endRenderPass, which never nest.
+        // Opened by openPassScope and closed by closePassScope. Passes never nest.
         std::optional<::tracy::GpuCtxScope> m_passZone;
 #endif
 
@@ -56,6 +58,8 @@ namespace TechEngine {
         std::error_code createBuffer(const BufferDescription& description, BufferHandle& out) override;
 
         void updateBuffer(BufferHandle buffer, std::size_t offset, std::span<const std::byte> data) override;
+
+        void readBuffer(BufferHandle buffer, std::size_t offset, std::span<std::byte> out) const override;
 
         void destroyBuffer(BufferHandle buffer) override;
 #pragma endregion
@@ -104,6 +108,14 @@ namespace TechEngine {
         void beginRenderPass(const RenderPassDescription& description) override;
 
         void endRenderPass() override;
+
+        void beginComputePass(const ComputePassDescription& description) override;
+
+        void dispatch(ProgramHandle program, std::uint32_t groupsX, std::uint32_t groupsY, std::uint32_t groupsZ) override;
+
+        void memoryBarrier() override;
+
+        void endComputePass() override;
 #pragma endregion
 
 #pragma region Drawing
@@ -145,6 +157,10 @@ namespace TechEngine {
     private:
         void bindBufferRange(unsigned int target, std::uint32_t binding, BufferHandle buffer, std::size_t offset, std::size_t size, std::string_view caller);
 
+        void openPassScope(std::string_view name, const GpuZoneSite* gpuZone);
+
+        void closePassScope();
+
         void dropOlderErrors(std::string_view caller) const;
 
         std::error_code checkStorage(std::string_view kind, std::string_view debugName) const;
@@ -160,5 +176,8 @@ namespace TechEngine {
         int getGlTextureWrap(GpuTextureWrap wrap) const;
 
         bool compileShader(unsigned int shader, std::string_view source, const char* stage) const;
+
+        // The caller still owns the shaders, whether or not the link succeeds.
+        std::error_code linkProgram(std::span<const unsigned int> shaders, unsigned int& out) const;
     };
 }

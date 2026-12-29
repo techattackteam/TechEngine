@@ -9,6 +9,7 @@
 #include <render/device/RenderExtent.hpp>
 #include <render/device/RenderHandle.hpp>
 #include <render/device/buffer/Buffer.hpp>
+#include <render/device/pass/ComputePass.hpp>
 #include <render/device/pass/RenderPass.hpp>
 #include <render/device/pipeline/Pipeline.hpp>
 #include <render/device/pipeline/VertexLayout.hpp>
@@ -301,8 +302,10 @@ TEST_CASE("A description the device cannot build is refused with InvalidRenderDe
 TEST_CASE("A shader that fails to compile or link returns its own error and creates nothing", "[client][render][window][gpu]") {
     std::error_code vertexError;
     std::error_code fragmentError;
+    std::error_code computeError;
     std::error_code linkError;
     std::error_code recoveredError;
+    std::error_code recoveredComputeError;
     bool failedHandleSet = false;
     std::size_t afterFailures = 0;
     std::size_t afterRecovery = 0;
@@ -312,10 +315,13 @@ TEST_CASE("A shader that fails to compile or link returns its own error and crea
         TechEngine::ProgramHandle program;
         vertexError = device.createProgram({"#version 460 core\ninvalid shader source", WHITE_FRAGMENT_SOURCE}, program);
         fragmentError = device.createProgram({POSITION_VERTEX_SOURCE, "#version 460 core\ninvalid shader source"}, program);
+        computeError = device.createProgram({"", "", "#version 460 core\ninvalid shader source"}, program);
         linkError = device.createProgram({"#version 460 core\nout vec3 mismatch; void main() { mismatch = vec3(1.0); gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }", "#version 460 core\nin vec4 mismatch; out vec4 color; void main() { color = mismatch; }"}, program);
         failedHandleSet = program.valid();
         afterFailures = device.getLiveObjectCount();
         recoveredError = device.createProgram({POSITION_VERTEX_SOURCE, WHITE_FRAGMENT_SOURCE}, program);
+        TechEngine::ProgramHandle compute;
+        recoveredComputeError = device.createProgram({"", "", "#version 460 core\nlayout(local_size_x = 1) in; void main() {}"}, compute);
         afterRecovery = device.getLiveObjectCount();
         device.shutdown();
         error = glGetError();
@@ -323,11 +329,13 @@ TEST_CASE("A shader that fails to compile or link returns its own error and crea
 
     CHECK(vertexError == TechEngine::ClientError::ShaderCompileFailed);
     CHECK(fragmentError == TechEngine::ClientError::ShaderCompileFailed);
+    CHECK(computeError == TechEngine::ClientError::ShaderCompileFailed);
     CHECK(linkError == TechEngine::ClientError::ShaderLinkFailed);
     CHECK_FALSE(failedHandleSet);
     CHECK(afterFailures == 0);
     CHECK(recoveredError == std::error_code{});
-    CHECK(afterRecovery == 1);
+    CHECK(recoveredComputeError == std::error_code{});
+    CHECK(afterRecovery == 2);
     CHECK(error == GL_NO_ERROR);
 }
 
@@ -1909,5 +1917,298 @@ TEST_CASE("A GL error raised before a creation is logged and dropped, and the cr
     CHECK(linesAfterBuffer == 1);
     CHECK(linesAfterTexture == 2);
     CHECK(linesAfterCleanCreation == 2);
+    CHECK(error == GL_NO_ERROR);
+}
+
+static constexpr std::uint32_t UNWRITTEN = 0xFFFFFFFF;
+
+// Each group writes its own id at its own index, so a swapped axis or a wrong group count shows in the values.
+static constexpr const char* GROUP_ID_COMPUTE_SOURCE = R"(
+    #version 460 core
+    layout(local_size_x = 1) in;
+    layout(std430, binding = 2) writeonly buffer Values {
+        uint values[];
+    };
+    void main() {
+        uvec3 id = gl_WorkGroupID;
+        uint index = id.x + gl_NumWorkGroups.x * (id.y + gl_NumWorkGroups.y * id.z);
+        values[index] = id.x | (id.y << 8) | (id.z << 16);
+    }
+)";
+
+static constexpr const char* DOUBLE_COMPUTE_SOURCE = R"(
+    #version 460 core
+    layout(local_size_x = 1) in;
+    layout(std430, binding = 2) buffer Values {
+        uint values[];
+    };
+    void main() {
+        values[gl_WorkGroupID.x] = values[gl_WorkGroupID.x] * 2 + 1;
+    }
+)";
+
+static constexpr const char* COMMAND_COMPUTE_SOURCE = R"(
+    #version 460 core
+    layout(local_size_x = 1) in;
+    layout(std430, binding = 2) writeonly buffer Command {
+        uint words[5];
+    };
+    void main() {
+        words[0] = 3;
+        words[1] = 1;
+        words[2] = 0;
+        words[3] = 0;
+        words[4] = 0;
+    }
+)";
+
+static std::error_code createValues(TechEngine::IRenderDevice& device, const std::vector<std::uint32_t>& values, TechEngine::BufferHandle& out) {
+    return device.createBuffer({values.size() * sizeof(std::uint32_t), TechEngine::BufferUsage::Dynamic, std::as_bytes(std::span{values})}, out);
+}
+
+TEST_CASE("A compute shader writes a storage buffer, one value per group on each axis, and readBuffer returns the whole buffer or a range of it", "[client][render][window][gpu]") {
+    constexpr std::uint32_t GROUPS_X = 2;
+    constexpr std::uint32_t GROUPS_Y = 3;
+    constexpr std::uint32_t GROUPS_Z = 4;
+    constexpr std::size_t GROUPS = static_cast<std::size_t>(GROUPS_X) * GROUPS_Y * GROUPS_Z;
+    constexpr std::size_t RANGE_START = 5;
+    std::error_code programError;
+    std::error_code bufferError;
+    std::vector<std::uint32_t> values(GROUPS + 1, 0);
+    std::array<std::uint32_t, 3> range{};
+    unsigned int error = GL_NO_ERROR;
+    runOnContext("Device compute test", [&] {
+        TechEngine::GlRenderDevice device;
+        TechEngine::ProgramHandle program;
+        TechEngine::BufferHandle buffer;
+        programError = device.createProgram({"", "", GROUP_ID_COMPUTE_SOURCE}, program);
+        bufferError = createValues(device, std::vector<std::uint32_t>(GROUPS + 1, UNWRITTEN), buffer);
+        if (!programError && !bufferError) {
+            device.bindStorageBuffer(2, buffer, 0, values.size() * sizeof(std::uint32_t));
+            device.beginComputePass({});
+            device.dispatch(program, GROUPS_X, GROUPS_Y, GROUPS_Z);
+            device.memoryBarrier();
+            device.endComputePass();
+            device.readBuffer(buffer, 0, std::as_writable_bytes(std::span{values}));
+            device.readBuffer(buffer, RANGE_START * sizeof(std::uint32_t), std::as_writable_bytes(std::span{range}));
+        }
+        device.shutdown();
+        error = glGetError();
+    });
+
+    REQUIRE(programError == std::error_code{});
+    REQUIRE(bufferError == std::error_code{});
+    std::size_t index = 0;
+    for (std::uint32_t z = 0; z < GROUPS_Z; z++) {
+        for (std::uint32_t y = 0; y < GROUPS_Y; y++) {
+            for (std::uint32_t x = 0; x < GROUPS_X; x++) {
+                CAPTURE(x, y, z);
+                CHECK(values[index] == (x | (y << 8) | (z << 16)));
+                index++;
+            }
+        }
+    }
+    CHECK(values[GROUPS] == UNWRITTEN);
+    for (std::size_t i = 0; i < range.size(); i++) {
+        CAPTURE(i);
+        CHECK(range[i] == values[RANGE_START + i]);
+    }
+    CHECK(error == GL_NO_ERROR);
+}
+
+TEST_CASE("After a memory barrier, the next dispatch in the same pass reads what the one before it wrote", "[client][render][window][gpu]") {
+    constexpr std::uint32_t COUNT = 256;
+    std::error_code groupIdError;
+    std::error_code doubleError;
+    std::error_code bufferError;
+    std::vector<std::uint32_t> values(COUNT, 0);
+    unsigned int error = GL_NO_ERROR;
+    runOnContext("Device compute barrier test", [&] {
+        TechEngine::GlRenderDevice device;
+        TechEngine::ProgramHandle groupId;
+        TechEngine::ProgramHandle twice;
+        TechEngine::BufferHandle buffer;
+        groupIdError = device.createProgram({"", "", GROUP_ID_COMPUTE_SOURCE}, groupId);
+        doubleError = device.createProgram({"", "", DOUBLE_COMPUTE_SOURCE}, twice);
+        bufferError = createValues(device, std::vector<std::uint32_t>(COUNT, UNWRITTEN), buffer);
+        if (!groupIdError && !doubleError && !bufferError) {
+            device.bindStorageBuffer(2, buffer, 0, COUNT * sizeof(std::uint32_t));
+            device.beginComputePass({});
+            device.dispatch(groupId, COUNT, 1, 1);
+            device.memoryBarrier();
+            device.dispatch(twice, COUNT, 1, 1);
+            device.memoryBarrier();
+            device.dispatch(twice, COUNT, 1, 1);
+            device.memoryBarrier();
+            device.endComputePass();
+            device.readBuffer(buffer, 0, std::as_writable_bytes(std::span{values}));
+        }
+        device.shutdown();
+        error = glGetError();
+    });
+
+    REQUIRE(groupIdError == std::error_code{});
+    REQUIRE(doubleError == std::error_code{});
+    REQUIRE(bufferError == std::error_code{});
+    for (std::uint32_t i = 0; i < COUNT; i++) {
+        CAPTURE(i);
+        CHECK(values[i] == i * 4 + 3);
+    }
+    CHECK(error == GL_NO_ERROR);
+}
+
+TEST_CASE("A render pass after a compute pass draws from the indirect command that compute wrote", "[client][render][window][gpu]") {
+    std::error_code setupError;
+    std::error_code pipelineError;
+    std::error_code programError;
+    std::error_code bufferError;
+    DevicePixel center;
+    DevicePixel corner;
+    unsigned int error = GL_NO_ERROR;
+    runOnContext("Device compute command test", [&] {
+        TechEngine::GlRenderDevice device;
+        DeviceTriangleScene scene;
+        scene.create(device, WHITE_FRAGMENT_SOURCE);
+        setupError = scene.error;
+        TechEngine::PipelineHandle pipeline;
+        pipelineError = device.createPipeline(scene.pipeline(), pipeline);
+        TechEngine::ProgramHandle program;
+        programError = device.createProgram({"", "", COMMAND_COMPUTE_SOURCE}, program);
+        TechEngine::BufferHandle command;
+        bufferError = createValues(device, std::vector<std::uint32_t>(5, 0), command);
+        if (!setupError && !pipelineError && !programError && !bufferError) {
+            device.bindStorageBuffer(2, command, 0, 5 * sizeof(std::uint32_t));
+            device.beginComputePass({});
+            device.dispatch(program, 1, 1, 1);
+            device.memoryBarrier();
+            device.endComputePass();
+
+            TechEngine::RenderPassDescription pass;
+            pass.target = scene.target;
+            pass.extent = TechEngine::RenderExtent{TARGET_SIZE, TARGET_SIZE};
+            pass.clearColor = {0.0F, 0.0F, 0.0F, 1.0F};
+            device.beginRenderPass(pass);
+            device.bindPipeline(pipeline);
+            device.bindVertexBuffer(0, scene.vertices, 0);
+            device.bindIndexBuffer(scene.indices);
+            device.drawIndexedIndirect(command, 0, 1);
+            device.endRenderPass();
+            const Image image = scene.read(device);
+            center = pixelAt(image, TARGET_SIZE / 2, TARGET_SIZE / 2);
+            corner = pixelAt(image, 0, 0);
+        }
+        device.shutdown();
+        error = glGetError();
+    });
+
+    REQUIRE(setupError == std::error_code{});
+    REQUIRE(pipelineError == std::error_code{});
+    REQUIRE(programError == std::error_code{});
+    REQUIRE(bufferError == std::error_code{});
+    CHECK(center == WHITE);
+    CHECK(corner == BLACK);
+    CHECK(error == GL_NO_ERROR);
+}
+
+TEST_CASE("A refused dispatch or read fires one check, reaches no GL call and writes nothing", "[client][render][window][gpu]") {
+    constexpr std::size_t COUNT = 4;
+    std::error_code setupError;
+    std::error_code computeError;
+    std::error_code bufferError;
+    std::vector<std::size_t> firedPerStep;
+    std::vector<std::uint32_t> values(COUNT, 0);
+    std::array<std::uint32_t, 2> untouched{UNWRITTEN, UNWRITTEN};
+    unsigned int error = GL_NO_ERROR;
+    const TechEngineTests::AssertHandlerGuard asserts;
+    runOnContext("Device compute misuse test", [&] {
+        TechEngine::GlRenderDevice device;
+        DeviceTriangleScene scene;
+        scene.create(device, WHITE_FRAGMENT_SOURCE);
+        setupError = scene.error;
+        TechEngine::ProgramHandle compute;
+        computeError = device.createProgram({"", "", GROUP_ID_COMPUTE_SOURCE}, compute);
+        TechEngine::BufferHandle buffer;
+        bufferError = createValues(device, std::vector<std::uint32_t>(COUNT, UNWRITTEN), buffer);
+        if (setupError || computeError || bufferError) {
+            device.shutdown();
+            return;
+        }
+        const auto step = [&](const auto& call) {
+            const std::size_t before = TechEngineTests::g_fired.size();
+            call();
+            firedPerStep.push_back(TechEngineTests::g_fired.size() - before);
+        };
+        device.bindStorageBuffer(2, buffer, 0, COUNT * sizeof(std::uint32_t));
+        TechEngine::RenderPassDescription pass;
+        pass.target = scene.target;
+        pass.extent = TechEngine::RenderExtent{TARGET_SIZE, TARGET_SIZE};
+
+        step([&] {
+            device.dispatch(compute, 1, 1, 1);
+        });
+        step([&] {
+            device.memoryBarrier();
+        });
+        device.beginRenderPass(pass);
+        step([&] {
+            device.dispatch(compute, 1, 1, 1);
+        });
+        device.endRenderPass();
+        device.beginComputePass({});
+        step([&] {
+            device.dispatch(scene.program, 1, 1, 1);
+        });
+        step([&] {
+            device.dispatch(compute, 0, 1, 1);
+        });
+        step([&] {
+            device.dispatch(compute, 1, TechEngine::MAX_DISPATCH_GROUPS + 1, 1);
+        });
+        device.endComputePass();
+        step([&] {
+            device.readBuffer(buffer, (COUNT - 1) * sizeof(std::uint32_t), std::as_writable_bytes(std::span{untouched}));
+        });
+        device.readBuffer(buffer, 0, std::as_writable_bytes(std::span{values}));
+
+        device.shutdown();
+        error = glGetError();
+    });
+
+    REQUIRE(setupError == std::error_code{});
+    REQUIRE(computeError == std::error_code{});
+    REQUIRE(bufferError == std::error_code{});
+    CHECK(firedPerStep == std::vector<std::size_t>(7, 1));
+    CHECK(TechEngineTests::g_fired.size() == 7);
+    CHECK(values == std::vector<std::uint32_t>(COUNT, UNWRITTEN));
+    CHECK(untouched == std::array<std::uint32_t, 2>{UNWRITTEN, UNWRITTEN});
+    CHECK(error == GL_NO_ERROR);
+}
+
+TEST_CASE("A compute pass opens one debug group, named or not, and its end closes it", "[client][render][window][gpu]") {
+    int depthBefore = -1;
+    int depthInNamedPass = -1;
+    int depthInUnnamedPass = -1;
+    int depthAfter = -1;
+    unsigned int error = GL_NO_ERROR;
+    runOnContext("Device compute debug group test", [&] {
+        TechEngine::GlRenderDevice device;
+        TechEngine::ComputePassDescription pass;
+        pass.debugName = "Named compute pass";
+        glGetIntegerv(GL_DEBUG_GROUP_STACK_DEPTH, &depthBefore);
+        device.beginComputePass(pass);
+        glGetIntegerv(GL_DEBUG_GROUP_STACK_DEPTH, &depthInNamedPass);
+        device.endComputePass();
+        pass.debugName = {};
+        device.beginComputePass(pass);
+        glGetIntegerv(GL_DEBUG_GROUP_STACK_DEPTH, &depthInUnnamedPass);
+        device.endComputePass();
+        glGetIntegerv(GL_DEBUG_GROUP_STACK_DEPTH, &depthAfter);
+        device.shutdown();
+        error = glGetError();
+    });
+
+    CHECK(depthInNamedPass == depthBefore + 1);
+    CHECK(depthInUnnamedPass == depthBefore + 1);
+    CHECK(depthAfter == depthBefore);
     CHECK(error == GL_NO_ERROR);
 }

@@ -2,6 +2,7 @@
 
 #include <render/device/RenderHandle.hpp>
 #include <render/device/buffer/Buffer.hpp>
+#include <render/device/pass/ComputePass.hpp>
 #include <render/device/pass/RenderPass.hpp>
 #include <render/device/pipeline/Pipeline.hpp>
 #include <render/device/program/Program.hpp>
@@ -24,6 +25,9 @@ namespace TechEngine {
         virtual std::error_code createBuffer(const BufferDescription& description, BufferHandle& out) = 0;
 
         virtual void updateBuffer(BufferHandle buffer, std::size_t offset, std::span<const std::byte> data) = 0;
+
+        // Blocks until the GPU has finished with the buffer.
+        virtual void readBuffer(BufferHandle buffer, std::size_t offset, std::span<std::byte> out) const = 0;
 
         virtual void destroyBuffer(BufferHandle buffer) = 0;
 #pragma endregion
@@ -77,6 +81,15 @@ namespace TechEngine {
         virtual void beginRenderPass(const RenderPassDescription& description) = 0;
 
         virtual void endRenderPass() = 0;
+
+        virtual void beginComputePass(const ComputePassDescription& description) = 0;
+
+        virtual void dispatch(ProgramHandle program, std::uint32_t groupsX, std::uint32_t groupsY, std::uint32_t groupsZ) = 0;
+
+        // endComputePass does not issue it. Without it, a later dispatch, draw or readBuffer may miss what the pass wrote.
+        virtual void memoryBarrier() = 0;
+
+        virtual void endComputePass() = 0;
 #pragma endregion
 
 #pragma region Drawing

@@ -24,6 +24,8 @@ namespace TechEngine {
         RenderExtent extent;
     };
 
+    enum class OpenPass : std::uint8_t { None, Render, Compute };
+
     // A find that returns null has already fired its check, so the caller only returns.
     class RenderObjects {
     private:
@@ -34,7 +36,7 @@ namespace TechEngine {
         RenderSlots<RenderTargetHandle, GpuRenderTarget> m_renderTargets;
         PipelineHandle m_boundPipeline;
         BufferHandle m_boundIndexBuffer;
-        bool m_inPass = false;
+        OpenPass m_openPass = OpenPass::None;
 
     public:
 #pragma region Buffers
@@ -103,9 +105,17 @@ namespace TechEngine {
 
 #pragma region Passes
         // target is null for the window.
-        bool beginPass(const RenderPassDescription& description, const GpuRenderTarget*& target);
+        bool beginRenderPass(const RenderPassDescription& description, const GpuRenderTarget*& target);
 
-        bool endPass();
+        bool endRenderPass();
+
+        bool beginComputePass();
+
+        bool isInComputePass(std::string_view caller) const;
+
+        const GpuProgram* findProgramToDispatch(ProgramHandle program, std::uint32_t groupsX, std::uint32_t groupsY, std::uint32_t groupsZ) const;
+
+        bool endComputePass();
 #pragma endregion
 
 #pragma region Drawing
@@ -136,7 +146,7 @@ namespace TechEngine {
             m_renderTargets.destroyAll(targets);
             m_boundPipeline = {};
             m_boundIndexBuffer = {};
-            m_inPass = false;
+            m_openPass = OpenPass::None;
         }
 #pragma endregion
 
