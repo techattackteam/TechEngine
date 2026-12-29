@@ -61,7 +61,7 @@ namespace TechEngine {
                     case ProjectError::DeletesSystemSettings:
                         return "delete would remove a settings asset that project.toml names";
                     case ProjectError::ShaderHasNoStage:
-                        return "shader source names no stage, such as .vert or .frag, before .glsl";
+                        return "shader source names no stage, such as .vert, .frag or .comp, before .glsl";
                     case ProjectError::ShaderStageMissing:
                         return "shader source has no source beside it for each other stage";
                     case ProjectError::ImportCancelled:
@@ -72,6 +72,8 @@ namespace TechEngine {
                         return "edit would change an engine asset, which a project cannot change";
                     case ProjectError::FieldRefused:
                         return "the asset has no such field, or the field cannot hold the value";
+                    case ProjectError::ShaderNameTaken:
+                        return "compute shader source has a vertex or fragment source of the same name beside it";
                 }
                 return "unknown project error";
             }

@@ -149,6 +149,8 @@ TEST_CASE("a shader source's stage is the extension before .glsl, in any case", 
     CHECK(stage == ShaderStage::Vertex);
     REQUIRE(AssetPaths::shaderStageOf("assets/client/My.Forward.frag.glsl", stage));
     CHECK(stage == ShaderStage::Fragment);
+    REQUIRE(AssetPaths::shaderStageOf("assets/client/Tiles.comp.glsl", stage));
+    CHECK(stage == ShaderStage::Compute);
 
     ShaderStage untouched = ShaderStage::Fragment;
     CHECK_FALSE(AssetPaths::shaderStageOf("assets/client/ForwardCommon.glsl", untouched));
@@ -164,6 +166,7 @@ TEST_CASE("a shader's name is its stage source's name without the stage, or the 
     CHECK(AssetPaths::shaderNameOf("engine://assets/client/shaders/Forward.vert.glsl") == "Forward");
     CHECK(AssetPaths::shaderNameOf("assets/client/Forward.frag.glsl") == "Forward");
     CHECK(AssetPaths::shaderNameOf("assets/client/My.Forward.frag.glsl") == "My.Forward");
+    CHECK(AssetPaths::shaderNameOf("assets/client/Tiles.comp.glsl") == "Tiles");
     CHECK(AssetPaths::shaderNameOf("assets/client/ForwardCommon.glsl") == "ForwardCommon");
     CHECK(AssetPaths::shaderNameOf("assets/client/Forward.lit.glsl") == "Forward.lit");
 }
@@ -175,6 +178,8 @@ TEST_CASE("each stage's source sits beside a stage source under the same name, a
     CHECK(AssetPaths::shaderStageSourceOf("assets/client/Forward.VERT.GLSL", ShaderStage::Vertex) == "assets/client/Forward.VERT.GLSL");
     CHECK(AssetPaths::shaderStageSourceOf("assets/client/Forward.VERT.GLSL", ShaderStage::Fragment) == "assets/client/Forward.frag.glsl");
     CHECK(AssetPaths::shaderStageSourceOf("Forward.vert.glsl", ShaderStage::Fragment) == "Forward.frag.glsl");
+    CHECK(AssetPaths::shaderStageSourceOf("assets/client/Tiles.comp.glsl", ShaderStage::Compute) == "assets/client/Tiles.comp.glsl");
+    CHECK(AssetPaths::shaderStageSourceOf("assets/client/Tiles.comp.glsl", ShaderStage::Vertex) == "assets/client/Tiles.vert.glsl");
 }
 
 TEST_CASE("the claim takes the first candidate the create does not find taken", "[editor][assets][paths]") {

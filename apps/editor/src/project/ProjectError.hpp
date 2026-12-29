@@ -35,7 +35,8 @@ namespace TechEngine {
         ImportCancelled,
         DeletesStartupScene,
         EditsEngineAsset,
-        FieldRefused
+        FieldRefused,
+        ShaderNameTaken
     };
 
     const std::error_category& projectErrorCategory();

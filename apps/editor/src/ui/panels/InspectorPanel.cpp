@@ -8,6 +8,7 @@
 #include <TechEngine/core/components/light/SkyLight.hpp>
 #include <TechEngine/core/components/light/SpotLight.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
+#include <TechEngine/core/shader/Shader.hpp>
 
 #include <assets/index/AssetPaths.hpp>
 #include <edit/EditorCommands.hpp>
@@ -44,6 +45,8 @@ namespace TechEngine {
     static constexpr const char* COMPONENT_MENU = "InspectorComponentMenu";
     static constexpr const char* ADD_COMPONENT_MENU = "InspectorAddComponentMenu";
     static constexpr std::array<const char*, 5> FIXED_LABELS = {"Translation", "Rotation", "Scale", "Mesh", "Materials"};
+    // In ShaderStage order.
+    static constexpr std::array<const char*, SHADER_STAGE_COUNT> SHADER_STAGE_LABELS = {"Vertex", "Fragment", "Compute"};
     // Half of the 0.01 that "%.2f" shows: anything closer to zero would print as -0.00.
     static constexpr float EULER_DISPLAY_EPSILON = 0.005f;
     // A world rotation comes back as parent times a decomposed local one, so it never matches the one sent exactly.
@@ -170,6 +173,10 @@ namespace TechEngine {
             ImGui::TextDisabled("Engine assets are read-only");
         }
         ImGui::Separator();
+        if (!asset.shaderStages.empty()) {
+            drawShaderStages(asset);
+            return;
+        }
         if (asset.fields.empty()) {
             ImGui::TextDisabled("This asset has no fields to edit");
             return;
@@ -191,6 +198,18 @@ namespace TechEngine {
             ImGui::EndDisabled();
         }
         ImGui::PopID();
+    }
+
+    void InspectorPanel::drawShaderStages(const AssetRow& asset) const {
+        if (!beginPropertyTable("##stages", m_labelWidth)) {
+            return;
+        }
+        for (const ShaderStageRow& row: asset.shaderStages) {
+            propertyRow(SHADER_STAGE_LABELS[static_cast<std::size_t>(row.stage)]);
+            ImGui::TextUnformatted(row.sourcePath.c_str());
+            ImGui::SetItemTooltip("%s", row.sourcePath.c_str());
+        }
+        endPropertyTable();
     }
 
     void InspectorPanel::drawName(const EditorSnapshot& snapshot) {

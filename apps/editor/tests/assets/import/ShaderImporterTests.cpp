@@ -11,6 +11,7 @@
 #include <TechEngine/platform/files/FileAccess.hpp>
 #include <TechEngine/platform/files/FileError.hpp>
 #include <TechEngine/platform/files/MountTable.hpp>
+#include <TechEngine/testing/LogCapture.hpp>
 #include <TechEngine/testing/ScratchDirectory.hpp>
 
 #include <assets/import/ShaderImporter.hpp>
@@ -48,6 +49,9 @@ static constexpr std::string_view FORWARD_SOURCE = "project://assets/client/Shad
 static constexpr std::string_view FORWARD_SHADER = "project://assets/client/Shaders/Forward.teshader";
 static constexpr std::string_view FORWARD_SHADER_1 = "project://assets/client/Shaders/Forward_1.teshader";
 static constexpr std::string_view FORWARD_TEXT = "#version 460 core\nvoid main() {\n}\n";
+static constexpr std::string_view TILES_SOURCE = "project://assets/client/Shaders/Tiles.comp.glsl";
+static constexpr std::string_view TILES_SHADER = "project://assets/client/Shaders/Tiles.teshader";
+static constexpr std::string_view COMPUTE_TEXT = "layout(local_size_x = 8) in;\nvoid main() {\n}\n";
 static constexpr std::string_view FRAGMENT_TEXT = "out vec4 color;\nvoid main() {\n}\n";
 
 static const ShaderStageSource& stageIn(const Shader& shader, const ShaderStage stage) {
@@ -125,6 +129,7 @@ TEST_CASE("outputPath names the shader after its stage sources, or after a typed
     CHECK(ShaderImporter::outputPath("engine://assets/client/Shaders/Forward.vert.glsl", "", 2) == "engine://assets/client/Shaders/Forward_2.teshader");
     CHECK(ShaderImporter::outputPath("project://assets/client/Forward.vert.glsl", "Opaque", 0) == "project://assets/client/Opaque.teshader");
     CHECK(ShaderImporter::outputPath("project://assets/client/Forward.vert.glsl", "Opaque", 1) == "project://assets/client/Opaque_1.teshader");
+    CHECK(ShaderImporter::outputPath("project://assets/client/Tiles.comp.glsl", "", 0) == "project://assets/client/Tiles.teshader");
     CHECK(ShaderImporter::outputPath("project://assets/client/Common.glsl", "", 0) == "project://assets/client/Common.teshader");
 }
 
@@ -717,6 +722,100 @@ TEST_CASE("a re-import of a shader that is gone returns the read error", "[edito
     CHECK(fixture.shaderFileCount() == 0);
 }
 
+TEST_CASE("importing a compute source writes a shader with one compute stage, its includes flattened", "[editor][assets][shader][compute][os]") {
+    ShaderImportFixture fixture{"shaderImportCompute"};
+    fixture.scratch.writeFile("project/assets/client/Shaders/Common.glsl", "// common\n");
+    fixture.scratch.writeFile("project/assets/client/Shaders/Tiles.comp.glsl", "#include \"Common.glsl\"\nvoid main() {\n}\n");
+    ShaderImportResult result;
+
+    REQUIRE(fixture.importFile(TILES_SOURCE, result) == std::error_code{});
+
+    const Shader shader = fixture.readShader(TILES_SHADER);
+    CHECK(shader.id == ResourceId{FIRST_TEST_ID});
+    CHECK(shader.importBlock.sourcePath == "assets/client/Shaders/Tiles.comp.glsl");
+    REQUIRE(shader.stages.size() == 1);
+    CHECK(stageIn(shader, ShaderStage::Compute).sourcePath == "assets/client/Shaders/Tiles.comp.glsl");
+    CHECK(stageIn(shader, ShaderStage::Compute).source == "// common\nvoid main() {\n}\n");
+    CHECK(stageIn(shader, ShaderStage::Compute).includePaths == std::vector<std::string>{"assets/client/Shaders/Common.glsl"});
+    REQUIRE(result.records.size() == 1);
+    CHECK(result.records[0].id == ResourceId{FIRST_TEST_ID});
+    CHECK(result.records[0].typeTag == TechEngine::SHADER_TYPE_TAG);
+    CHECK(result.records[0].side == Side::Client);
+    CHECK(result.records[0].path == TILES_SHADER);
+    CHECK(fixture.shaderFileCount() == 1);
+}
+
+TEST_CASE("a compute source that shares its folder and name with another stage's source is refused and writes nothing", "[editor][assets][shader][compute][os]") {
+    ShaderImportFixture fixture{"shaderImportComputeNameTaken"};
+    fixture.scratch.writeFile("project/assets/client/Shaders/Tiles.comp.glsl", COMPUTE_TEXT);
+
+    SECTION("a vertex source") {
+        fixture.scratch.writeFile("project/assets/client/Shaders/Tiles.vert.glsl", FORWARD_TEXT);
+    }
+
+    SECTION("a fragment source") {
+        fixture.scratch.writeFile("project/assets/client/Shaders/Tiles.frag.glsl", FRAGMENT_TEXT);
+    }
+
+    SECTION("a pair") {
+        fixture.scratch.writeFile("project/assets/client/Shaders/Tiles.vert.glsl", FORWARD_TEXT);
+        fixture.scratch.writeFile("project/assets/client/Shaders/Tiles.frag.glsl", FRAGMENT_TEXT);
+    }
+
+    ShaderImportResult result;
+    CHECK(fixture.importFile(TILES_SOURCE, result) == ProjectError::ShaderNameTaken);
+    CHECK(result.records.empty());
+    CHECK(fixture.shaderFileCount() == 0);
+    CHECK(fixture.nextId == FIRST_TEST_ID);
+}
+
+TEST_CASE("a compute source of a pair's name in another folder imports", "[editor][assets][shader][compute][os]") {
+    ShaderImportFixture fixture{"shaderImportComputeOtherFolder"};
+    fixture.scratch.writeFile("project/assets/client/Shaders/Tiles.comp.glsl", COMPUTE_TEXT);
+    fixture.scratch.writeFile("project/assets/client/Shaders/Debug/Tiles.vert.glsl", FORWARD_TEXT);
+    fixture.scratch.writeFile("project/assets/client/Shaders/Debug/Tiles.frag.glsl", FRAGMENT_TEXT);
+    ShaderImportResult result;
+
+    REQUIRE(fixture.importFile(TILES_SOURCE, result) == std::error_code{});
+
+    CHECK(fixture.readShader(TILES_SHADER).stages.size() == 1);
+}
+
+TEST_CASE("a pair beside a compute source of its name imports with its own two stages", "[editor][assets][shader][compute][os]") {
+    ShaderImportFixture fixture{"shaderImportPairBesideCompute"};
+    fixture.writeForward(FORWARD_TEXT);
+    fixture.scratch.writeFile("project/assets/client/Shaders/Forward.comp.glsl", COMPUTE_TEXT);
+    ShaderImportResult result;
+
+    REQUIRE(fixture.importFile(FORWARD_SOURCE, result) == std::error_code{});
+
+    const Shader shader = fixture.readShader(FORWARD_SHADER);
+    CHECK(shader.stages.size() == 2);
+    CHECK(shader.findStage(ShaderStage::Compute) == nullptr);
+}
+
+TEST_CASE("a re-import of a compute shader keeps its id and takes the source's new text", "[editor][assets][shader][compute][os]") {
+    ShaderImportFixture fixture{"shaderReimportCompute"};
+    fixture.scratch.writeFile("project/assets/client/Shaders/Tiles.comp.glsl", "// first\n");
+    ShaderImportResult imported;
+    REQUIRE(fixture.importFile(TILES_SOURCE, imported) == std::error_code{});
+    const std::uint64_t idsDrawn = fixture.nextId;
+
+    fixture.scratch.writeFile("project/assets/client/Shaders/Tiles.comp.glsl", "// second\n");
+    ShaderImportResult result;
+
+    REQUIRE(fixture.reimport(TILES_SHADER, result) == std::error_code{});
+
+    const Shader shader = fixture.readShader(TILES_SHADER);
+    CHECK(shader.id == ResourceId{FIRST_TEST_ID});
+    REQUIRE(shader.stages.size() == 1);
+    CHECK(stageIn(shader, ShaderStage::Compute).source == "// second\n");
+    CHECK(fixture.nextId == idsDrawn);
+    CHECK(fixture.shaderFileCount() == 1);
+    REQUIRE(result.records.size() == 1);
+    CHECK(result.records[0].path == TILES_SHADER);
+}
+
 static constexpr std::string_view ENGINE_CLIENT_FOLDER = "engine://assets/client";
 
 static bool hasRecordAt(const ShaderImportResult& result, const std::string_view path) {
@@ -817,6 +916,47 @@ TEST_CASE("importMissing creates no shader for stage sources a listed shader nam
         CHECK(fixture.shaderFileCount() == 2);
         CHECK(fixture.readBytes("engine://assets/client/Shaders/Forward.teshader") == forwardBefore);
     }
+}
+
+TEST_CASE("importMissing creates a shader for a compute source, and a second run creates nothing", "[editor][assets][shader][compute][engine][os]") {
+    ShaderImportFixture fixture{"shaderImportMissingCompute"};
+    fixture.scratch.writeFile("engine/assets/client/Shaders/Tiles.comp.glsl", COMPUTE_TEXT);
+    ShaderImportResult first;
+
+    REQUIRE(fixture.importer().importMissing(ENGINE_CLIENT_FOLDER, {}, first) == std::error_code{});
+
+    REQUIRE(first.records.size() == 1);
+    CHECK(first.records[0].path == "engine://assets/client/Shaders/Tiles.teshader");
+    const Shader shader = fixture.readShader(first.records[0].path);
+    REQUIRE(shader.stages.size() == 1);
+    CHECK(stageIn(shader, ShaderStage::Compute).source == COMPUTE_TEXT);
+
+    const std::vector<std::string> shaderPaths{first.records[0].path};
+    ShaderImportResult second;
+    REQUIRE(fixture.importer().importMissing(ENGINE_CLIENT_FOLDER, shaderPaths, second) == std::error_code{});
+    CHECK(second.records.empty());
+    CHECK(fixture.shaderFileCount() == 1);
+}
+
+TEST_CASE("importMissing logs and skips a compute source that shares a pair's name, and still creates the pair and the others", "[editor][assets][shader][compute][engine][os]") {
+    const TechEngineTests::LogCaptureGuard logs;
+    ShaderImportFixture fixture{"shaderImportMissingComputeNameTaken"};
+    fixture.scratch.writeFile("engine/assets/client/Shaders/Forward.comp.glsl", COMPUTE_TEXT);
+    fixture.scratch.writeFile("engine/assets/client/Shaders/Forward.vert.glsl", FORWARD_TEXT);
+    fixture.scratch.writeFile("engine/assets/client/Shaders/Forward.frag.glsl", FRAGMENT_TEXT);
+    fixture.scratch.writeFile("engine/assets/client/Shaders/Tiles.comp.glsl", COMPUTE_TEXT);
+    ShaderImportResult result;
+
+    REQUIRE(fixture.importer().importMissing(ENGINE_CLIENT_FOLDER, {}, result) == std::error_code{});
+
+    REQUIRE(result.records.size() == 2);
+    CHECK(hasRecordAt(result, "engine://assets/client/Shaders/Forward.teshader"));
+    CHECK(hasRecordAt(result, "engine://assets/client/Shaders/Tiles.teshader"));
+    CHECK(fixture.shaderFileCount() == 2);
+    const Shader forward = fixture.readShader("engine://assets/client/Shaders/Forward.teshader");
+    CHECK(forward.stages.size() == 2);
+    CHECK(forward.findStage(ShaderStage::Compute) == nullptr);
+    CHECK(logs.contains("engine://assets/client/Shaders/Forward.comp.glsl"));
 }
 
 TEST_CASE("importMissing on a folder with no stage source creates nothing", "[editor][assets][shader][engine][os]") {
@@ -984,6 +1124,49 @@ TEST_CASE("refreshRendererSettings keeps the tonemap and the anti-aliasing a cur
     CHECK(refreshed.antiAliasing == TechEngine::AntiAliasing::Off);
     CHECK(refreshed.forwardShader.id == ENGINE_FORWARD_ID);
     CHECK(refreshed.finalShader.id == ENGINE_FINAL_ID);
+}
+
+// The file's shader count and the shaders after it, then ACES fitted and no anti-aliasing.
+static std::vector<std::byte> settingsWithShaders(const std::vector<ResourceId>& shaders) {
+    std::vector<std::byte> bytes;
+    TechEngine::Writer writer{bytes};
+    writer.writeHeader(TechEngine::RENDERER_SETTINGS_KIND);
+    writer.write(ENGINE_SETTINGS_ID.value());
+    writer.write(static_cast<std::uint32_t>(shaders.size()));
+    for (const ResourceId shader: shaders) {
+        writer.write(shader.value());
+    }
+    writer.write(static_cast<std::uint8_t>(TechEngine::Tonemap::AcesFitted));
+    writer.write(static_cast<std::uint8_t>(TechEngine::AntiAliasing::Off));
+    return bytes;
+}
+
+TEST_CASE("refreshRendererSettings fills the shaders a shorter settings file lacks and keeps its tonemap and anti-aliasing", "[editor][assets][shader][engine][os]") {
+    ShaderImportFixture fixture{"shaderRefreshFewer"};
+    TechEngineTests::writeBytes(fixture.scratch, ENGINE_SETTINGS_FILE, settingsWithShaders({ENGINE_FORWARD_ID}));
+    const std::vector<TechEngine::AssetRecord> records{engineShaderRecord(ENGINE_FORWARD_ID, "forward/Forward"), engineShaderRecord(ENGINE_SKY_SH_ID, "sky/SkySh")};
+    TechEngine::AssetRecord out;
+
+    REQUIRE(fixture.importer().refreshRendererSettings(ENGINE_SETTINGS_PATH, ENGINE_SHADERS, records, out) == std::error_code{});
+
+    const TechEngine::RendererSettings refreshed = readEngineSettings(fixture);
+    CHECK(refreshed.id == ENGINE_SETTINGS_ID);
+    CHECK(refreshed.forwardShader.id == ENGINE_FORWARD_ID);
+    CHECK(refreshed.skyShShader.id == ENGINE_SKY_SH_ID);
+    CHECK(refreshed.tonemap == TechEngine::Tonemap::AcesFitted);
+    CHECK(refreshed.antiAliasing == TechEngine::AntiAliasing::Off);
+}
+
+TEST_CASE("refreshRendererSettings refuses a file with more shaders than there are and leaves it as it was", "[editor][assets][shader][engine][os]") {
+    ShaderImportFixture fixture{"shaderRefreshMore"};
+    const std::vector<std::byte> longer = settingsWithShaders(std::vector<ResourceId>(10, STALE_SHADER_ID));
+    TechEngineTests::writeBytes(fixture.scratch, ENGINE_SETTINGS_FILE, longer);
+    const std::vector<TechEngine::AssetRecord> records{engineShaderRecord(ENGINE_FORWARD_ID, "forward/Forward")};
+    TechEngine::AssetRecord out;
+
+    CHECK(fixture.importer().refreshRendererSettings(ENGINE_SETTINGS_PATH, ENGINE_SHADERS, records, out) == ReadError::Malformed);
+
+    CHECK(fixture.readBytes(ENGINE_SETTINGS_PATH) == longer);
 }
 
 TEST_CASE("refreshRendererSettings does not write a file that already names each engine shader", "[editor][assets][shader][engine][os]") {

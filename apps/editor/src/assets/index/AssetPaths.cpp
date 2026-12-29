@@ -18,6 +18,7 @@ namespace TechEngine {
     static constexpr std::array<std::pair<ShaderStage, std::string_view>, SHADER_STAGE_COUNT> SHADER_STAGE_EXTENSIONS{{
         {ShaderStage::Vertex, ".vert"},
         {ShaderStage::Fragment, ".frag"},
+        {ShaderStage::Compute, ".comp"},
     }};
 
     bool AssetPaths::isValidName(const std::string_view name) {

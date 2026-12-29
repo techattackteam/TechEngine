@@ -45,16 +45,20 @@ namespace TechEngine {
         std::error_code reimport(std::string_view assetPath, ShaderImportResult& out) const;
 
         // Creates a shader for each set of stage sources under `folder` that no shader in `shaderPaths` names. A .glsl with no
-        // stage in its name is only ever an include, and a stage whose other stages are missing is logged and skipped. `out`
-        // holds a record for each shader created.
+        // stage in its name is only ever an include, and a stage whose other stages are missing is logged and skipped,
+        // as is a compute source that shares its name with a vertex or fragment source beside it. `out` holds a record for
+        // each shader created.
         std::error_code importMissing(std::string_view folder, std::span<const std::string> shaderPaths, ShaderImportResult& out) const;
 
         // Rewrites the renderer settings at `settingsPath` so each shader field names the shader at that field's path under
-        // `shadersFolder`, found in `records`. Keeps the file's id whatever its format version, because a new shader field
-        // bumps the version and the index then skips the old file. `out` is the file's record, for the caller to index.
+        // `shadersFolder`, found in `records`. Keeps the file's id whatever its format version, because the index skips a
+        // file of an older version. `out` is the file's record, for the caller to index.
         std::error_code refreshRendererSettings(std::string_view settingsPath, std::string_view shadersFolder, std::span<const AssetRecord> records, AssetRecord& out) const;
 
     private:
+        // The stages of the one shader that holds `stage`, in ShaderStage order.
+        static std::span<const ShaderStage> getStageSet(ShaderStage stage);
+
         std::error_code flattenStages(std::string_view alias, std::string_view relativeSource, Shader& out) const;
 
         std::error_code flatten(std::string_view alias, std::string_view relativeSource, ShaderStageSource& out) const;

@@ -25,6 +25,8 @@
 #include <vector>
 
 namespace TechEngine {
+    enum class ShaderStage : std::uint8_t;
+
     struct HierarchyRow {
         Entity entity;
         std::uint32_t depth = 0;
@@ -64,6 +66,11 @@ namespace TechEngine {
         std::vector<FieldRow> fields;
     };
 
+    struct ShaderStageRow {
+        ShaderStage stage{};
+        std::string sourcePath;
+    };
+
     struct AssetRow {
         ResourceId id;
         // Empty when the index does not hold the asset.
@@ -72,6 +79,8 @@ namespace TechEngine {
         bool isEngineOwned = false;
         // Empty for a type the editor does not edit, and for an asset that did not load.
         std::vector<FieldRow> fields;
+        // In the shader's order. Empty for any other type, and for a shader that did not load.
+        std::vector<ShaderStageRow> shaderStages;
     };
 
     struct TransformRow {

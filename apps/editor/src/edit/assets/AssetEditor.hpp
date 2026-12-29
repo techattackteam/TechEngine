@@ -19,12 +19,14 @@ namespace TechEngine {
     struct AssetRow;
     struct Material;
     struct RendererSettings;
+    struct Shader;
     struct Texture;
 
-    // Edits the payloads of materials, textures and renderer settings in the cache. Simulation thread only.
+    // Edits the payloads of materials, textures and renderer settings in the cache, and only shows a shader's. Simulation
+    // thread only.
     class AssetEditor {
     private:
-        using EditedHandle = std::variant<ResourceHandle<Material>, ResourceHandle<Texture>, ResourceHandle<RendererSettings>>;
+        using EditedHandle = std::variant<ResourceHandle<Material>, ResourceHandle<Texture>, ResourceHandle<RendererSettings>, ResourceHandle<Shader>>;
 
         const EditSession* m_session = nullptr;
         ResourceCache* m_resources = nullptr;

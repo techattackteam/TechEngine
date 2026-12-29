@@ -86,11 +86,16 @@ public:
 
     ResourceId importShader(const std::string_view name, const std::string_view vertexText, const std::string_view fragmentText) {
         writeStages(name, vertexText, fragmentText);
+        return importSource(std::string(name) + ".vert.glsl");
+    }
+
+    // The source's file name, already written under the shaders folder.
+    ResourceId importSource(const std::string_view fileName) {
         const TechEngine::ShaderImporter importer(files, [this] {
             return ResourceId{nextId++};
         });
         TechEngine::ShaderImportRequest request;
-        request.sourcePath = "project://" + std::string(RELOAD_SHADERS_FOLDER) + "/" + std::string(name) + ".vert.glsl";
+        request.sourcePath = "project://" + std::string(RELOAD_SHADERS_FOLDER) + "/" + std::string(fileName);
         TechEngine::ShaderImportResult result;
         REQUIRE(importer.importFile(request, result) == std::error_code{});
         REQUIRE(result.records.size() == 1);
@@ -170,6 +175,25 @@ TEST_CASE("reload shaders re-imports a shader whose source changed and swaps the
     CHECK(uploads[0].slot == handle.slot());
     CHECK(uploads[0].typeTag == TechEngine::SHADER_TYPE_TAG);
     CHECK(uploads[0].id == forward);
+}
+
+TEST_CASE("reload shaders swaps in a compute shader's new text under the same id and handle", "[editor][edit][shader][compute][reload][os]") {
+    ReloadShadersScratch env{"reloadShadersCompute"};
+    const std::string tilesSource = std::string(RELOAD_SHADERS_FOLDER) + "/Tiles.comp.glsl";
+    env.scratch.writeFile(tilesSource, "// first\n");
+    const ResourceId tiles = env.importSource("Tiles.comp.glsl");
+    env.buildIndex();
+    const ResourceHandle<Shader> handle = env.load(tiles);
+    env.takeAndFinishUploads();
+
+    env.scratch.writeFile(tilesSource, "// second\n");
+    env.apply();
+
+    CHECK(env.loadedStage(handle, ShaderStage::Compute) == "// second\n");
+    const std::vector<ResourceUploadRecord> uploads = env.takeAndFinishUploads();
+    REQUIRE(uploads.size() == 1);
+    CHECK(uploads[0].slot == handle.slot());
+    CHECK(uploads[0].id == tiles);
 }
 
 TEST_CASE("reload shaders reloads only the shaders whose sources or includes changed and leaves the others alone", "[editor][edit][shader][reload][os]") {

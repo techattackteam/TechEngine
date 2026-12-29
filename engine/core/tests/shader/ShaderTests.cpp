@@ -54,6 +54,19 @@ static Shader makeShader() {
     return shader;
 }
 
+static Shader makeComputeShader() {
+    Shader shader;
+    shader.id = SHADER_ASSET_ID;
+    shader.importBlock = ImportBlock{"assets/client/Shaders/Tiles.comp.glsl", 0, "", ImportSettings{1.0F, UpAxis::Y}};
+    shader.stages.push_back(ShaderStageSource{
+        ShaderStage::Compute,
+        "assets/client/Shaders/Tiles.comp.glsl",
+        {"assets/client/Shaders/Common.glsl"},
+        "layout(local_size_x = 8) in;\nvoid main() {\n}\n",
+    });
+    return shader;
+}
+
 // Writes stage values as they are, including orders and values that write itself never produces.
 static std::vector<std::byte> writeStageValues(const std::vector<std::uint8_t>& stageValues) {
     std::vector<std::byte> bytes;
@@ -108,6 +121,43 @@ TEST_CASE("a shader with one stage, no includes and an empty source writes and r
     CHECK(loaded == written);
 }
 
+TEST_CASE("a shader whose only stage is compute writes and reads back equal", "[core][shader]") {
+    const Shader written = makeComputeShader();
+    Shader loaded = makeShader();
+
+    REQUIRE(loaded.read(writeShader(written)) == std::error_code{});
+
+    CHECK(loaded == written);
+    REQUIRE(loaded.findStage(ShaderStage::Compute) != nullptr);
+    CHECK(loaded.findStage(ShaderStage::Compute)->sourcePath == "assets/client/Shaders/Tiles.comp.glsl");
+    CHECK(loaded.findStage(ShaderStage::Vertex) == nullptr);
+    CHECK(loaded.findStage(ShaderStage::Fragment) == nullptr);
+}
+
+TEST_CASE("read refuses compute beside another stage and leaves the shader as it was", "[core][shader]") {
+    std::vector<std::uint8_t> stageValues;
+
+    SECTION("a vertex stage") {
+        stageValues = {0, 2};
+    }
+
+    SECTION("a fragment stage") {
+        stageValues = {1, 2};
+    }
+
+    SECTION("both") {
+        stageValues = {0, 1, 2};
+    }
+
+    SECTION("a second compute stage") {
+        stageValues = {2, 2};
+    }
+
+    Shader loaded = makeShader();
+    REQUIRE(loaded.read(writeStageValues(stageValues)) == ReadError::Malformed);
+    CHECK(loaded == makeShader());
+}
+
 TEST_CASE("a shader's source keeps every byte, a NUL and bytes above 0x7F included", "[core][shader]") {
     Shader written = makeShader();
     written.stages[1].source = std::string("// caf\xC3\xA9\n\0\x7F\xFF\n", 13);
@@ -140,6 +190,7 @@ TEST_CASE("findStage finds each stage the shader holds and nothing else", "[core
     CHECK(shader.findStage(ShaderStage::Vertex)->sourcePath == "assets/client/Shaders/Forward.vert.glsl");
     REQUIRE(shader.findStage(ShaderStage::Fragment) != nullptr);
     CHECK(shader.findStage(ShaderStage::Fragment)->sourcePath == "assets/client/Shaders/Forward.frag.glsl");
+    CHECK(shader.findStage(ShaderStage::Compute) == nullptr);
 
     shader.stages.resize(1);
     CHECK(shader.findStage(ShaderStage::Fragment) == nullptr);
@@ -200,12 +251,12 @@ TEST_CASE("read rejects bytes that break the container and leaves the shader unt
     }
 
     SECTION("more stages than there are") {
-        bytes = writeStageValues({0, 1, 1});
+        bytes = writeStageValues({0, 1, 2, 2});
         expected = ReadError::Malformed;
     }
 
     SECTION("an unknown stage") {
-        bytes = writeStageValues({2});
+        bytes = writeStageValues({3});
         expected = ReadError::Malformed;
     }
 

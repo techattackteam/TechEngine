@@ -58,6 +58,7 @@ namespace TechEngine {
         // Empty for a stage the shader does not have.
         std::string vertexShaderSource;
         std::string fragmentShaderSource;
+        std::string computeShaderSource;
         ResourceSlotId forwardShader;
         ResourceSlotId shapeShader;
         ResourceSlotId gridShader;
