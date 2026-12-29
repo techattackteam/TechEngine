@@ -399,8 +399,8 @@ namespace TechEngine {
     }
 
     bool RenderObjects::beginComputePass() {
+        TE_CHECK(m_openPass == OpenPass::None, "RenderDevice::beginComputePass called while a pass is already open");
         if (m_openPass != OpenPass::None) {
-            TE_CHECK(false, "RenderDevice::beginComputePass called while a pass is already open");
             return false;
         }
         m_openPass = OpenPass::Compute;
@@ -414,6 +414,9 @@ namespace TechEngine {
     }
 
     const GpuProgram* RenderObjects::findProgramToDispatch(const ProgramHandle program, const std::uint32_t groupsX, const std::uint32_t groupsY, const std::uint32_t groupsZ) const {
+        if (!isInComputePass("dispatch")) {
+            return nullptr;
+        }
         const GpuProgram* gpuProgram = findProgram(program, "dispatch");
         if (gpuProgram == nullptr) {
             return nullptr;
@@ -432,8 +435,7 @@ namespace TechEngine {
     }
 
     bool RenderObjects::endComputePass() {
-        if (m_openPass != OpenPass::Compute) {
-            TE_CHECK(false, "RenderDevice::endComputePass called while no compute pass is open");
+        if (!isInComputePass("endComputePass")) {
             return false;
         }
         m_openPass = OpenPass::None;
