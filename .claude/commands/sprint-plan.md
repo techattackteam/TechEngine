@@ -9,7 +9,9 @@ plan together as equal drivers (you draft and challenge, I decide scope).
 Sprints are **2 weeks**, each week **Sat → Fri**. Today (the planning weekend) is **day 1 of
 the new sprint**, not the tail of the old one, and it is still a dev day; keep this session
 tight. Set the new sprint's date range from that rule: start = this Saturday, end = the
-Friday 2 weeks out. **Never derive sprint dates from the calendar month.**
+Friday 2 weeks out. When the closing sprint ended early, the new one may start today instead:
+it runs the extra days plus the normal two weeks from that Saturday, and the capacity note counts
+them. **Never derive sprint dates from the calendar month.**
 
 **This is the fitting half of planning.** The thinking half ran in week 2 of the closing sprint
 as `/sprint-prep`: the goal, the decisions and the draft cards
