@@ -13,10 +13,9 @@ namespace TechEngine {
     class MeshImporter {
     private:
         ImportSettings m_settings;
-        bool m_gltfSource = false;
 
     public:
-        MeshImporter(const ImportSettings& settings, bool gltfSource);
+        explicit MeshImporter(const ImportSettings& settings);
 
         // Fills the positions, indices and vertex streams, baked by the settings, and leaves the rest of out alone.
         // Returns false for a mesh that is not made of triangles.
