@@ -189,7 +189,7 @@ namespace TechEngine {
             return claimError;
         }
 
-        const MeshImporter meshImporter(request.settings, gltfSource);
+        const MeshImporter meshImporter(request.settings);
         const MaterialImporter materialImporter(*m_files, *scene, request.sourcePath, parts.relative, gltfSource);
         if (request.mode == ImportMode::MergedMesh) {
             return importMergedMesh(*scene, request, parts.relative, folder, meshImporter, materialImporter, progress, out);

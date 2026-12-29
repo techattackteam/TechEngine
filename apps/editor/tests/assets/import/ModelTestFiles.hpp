@@ -86,11 +86,14 @@ namespace TechEngineTests {
                                                           "vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3 4/4\n";
 
     inline const TechEngine::Vec3 QUAD_NORMAL{0.0f, 0.6f, 0.8f};
-    inline const TechEngine::Vec4 QUAD_TANGENT{1.0f, 0.0f, 0.0f, 1.0f};
+    inline const TechEngine::Vec4 QUAD_TANGENT{1.0f, 0.0f, 0.0f, -1.0f};
+    inline const TechEngine::Vec4 MIRRORED_QUAD_TANGENT{-1.0f, 0.0f, 0.0f, 1.0f};
 
     // A quad of two triangles sharing two corners: (1, 2, 3), (4, 2, 3), (1, 5, 3) and (4, 5, 3), indices 0 1 2 2 1 3.
     // Every corner has the normal QUAD_NORMAL and the tangent QUAD_TANGENT. Its glTF UVs are (0, 0), (1, 0), (0, 1) and
-    // (1, 1), so U runs along +X and glTF's V along +Y. Accessors: 0 indices, 1 POSITION, 2 NORMAL, 3 TEXCOORD_0, 4 TANGENT.
+    // (1, 1), so U runs along +X and glTF's V along +Y. The tangent's w is -1 because a glTF bitangent points to the top of
+    // the picture, against glTF's V. Accessors: 0 indices, 1 POSITION, 2 NORMAL, 3 TEXCOORD_0, 4 TANGENT, then 5 TEXCOORD_0
+    // with U running along -X, and 6 its tangent, MIRRORED_QUAD_TANGENT.
     inline std::string gltfQuadFile(const std::string_view body) {
         std::string text = R"({"asset":{"version":"2.0"},"scene":0,)";
         text += body;
@@ -98,16 +101,21 @@ namespace TechEngineTests {
         text += R"({"bufferView":1,"componentType":5126,"count":4,"type":"VEC3","min":[1,2,3],"max":[4,5,3]},)";
         text += R"({"bufferView":2,"componentType":5126,"count":4,"type":"VEC3"},)";
         text += R"({"bufferView":3,"componentType":5126,"count":4,"type":"VEC2"},)";
-        text += R"({"bufferView":4,"componentType":5126,"count":4,"type":"VEC4"}],)";
+        text += R"({"bufferView":4,"componentType":5126,"count":4,"type":"VEC4"},)";
+        text += R"({"bufferView":5,"componentType":5126,"count":4,"type":"VEC2"},)";
+        text += R"({"bufferView":6,"componentType":5126,"count":4,"type":"VEC4"}],)";
         text += R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":12,"target":34963},)";
         text += R"({"buffer":0,"byteOffset":12,"byteLength":48,"target":34962},)";
         text += R"({"buffer":0,"byteOffset":60,"byteLength":48,"target":34962},)";
         text += R"({"buffer":0,"byteOffset":108,"byteLength":32,"target":34962},)";
-        text += R"({"buffer":0,"byteOffset":140,"byteLength":64,"target":34962}],)";
-        text += R"("buffers":[{"byteLength":204,"uri":"data:application/octet-stream;base64,)";
-        text += "AAABAAIAAgABAAMAAACAPwAAAEAAAEBAAACAQAAAAEAAAEBAAACAPwAAoEAAAEBAAACAQAAAoEAAAEBAAAAAAJqZGT/NzEw/AAAAAJqZGT/NzEw/"
-                "AAAAAJqZGT/NzEw/AAAAAJqZGT/NzEw/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AACAPwAAgD8AAIA/AAAAAAAAAAAAAIA/AACAPwAAAAAAAAAA"
-                "AACAPwAAgD8AAAAAAAAAAAAAgD8AAIA/AAAAAAAAAAAAAIA/";
+        text += R"({"buffer":0,"byteOffset":140,"byteLength":64,"target":34962},)";
+        text += R"({"buffer":0,"byteOffset":204,"byteLength":32,"target":34962},)";
+        text += R"({"buffer":0,"byteOffset":236,"byteLength":64,"target":34962}],)";
+        text += R"("buffers":[{"byteLength":300,"uri":"data:application/octet-stream;base64,)";
+        text += "AAABAAIAAgABAAMAAACAPwAAAEAAAEBAAACAQAAAAEAAAEBAAACAPwAAoEAAAEBAAACAQAAAoEAAAEBAAAAAAJqZGT/NzEw/AAAAAJqZGT/NzEw/AAAA"
+                "AJqZGT/NzEw/AAAAAJqZGT/NzEw/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AACAPwAAgD8AAIA/AAAAAAAAAAAAAIC/AACAPwAAAAAAAAAAAACAvwAA"
+                "gD8AAAAAAAAAAAAAgL8AAIA/AAAAAAAAAAAAAIC/AACAPwAAAAAAAAAAAAAAAAAAgD8AAIA/AAAAAAAAgD8AAIC/AAAAAAAAAAAAAIA/AACAvwAAAAAA"
+                "AAAAAACAPwAAgL8AAAAAAAAAAAAAgD8AAIC/AAAAAAAAAAAAAIA/";
         text += R"("}]})";
         return text;
     }
@@ -119,6 +127,14 @@ namespace TechEngineTests {
     inline constexpr std::string_view GLTF_QUAD_WITHOUT_TANGENTS_BODY = R"("scenes":[{"nodes":[0]}],)"
                                                                         R"("nodes":[{"name":"Panel","mesh":0}],)"
                                                                         R"("meshes":[{"name":"Panel","primitives":[{"attributes":{"POSITION":1,"NORMAL":2,"TEXCOORD_0":3},"indices":0}]}])";
+
+    inline constexpr std::string_view GLTF_MIRRORED_UV_QUAD_WITH_TANGENTS_BODY = R"("scenes":[{"nodes":[0]}],)"
+                                                                                 R"("nodes":[{"name":"Panel","mesh":0}],)"
+                                                                                 R"("meshes":[{"name":"Panel","primitives":[{"attributes":{"POSITION":1,"NORMAL":2,"TEXCOORD_0":5,"TANGENT":6},"indices":0}]}])";
+
+    inline constexpr std::string_view GLTF_MIRRORED_UV_QUAD_WITHOUT_TANGENTS_BODY = R"("scenes":[{"nodes":[0]}],)"
+                                                                                    R"("nodes":[{"name":"Panel","mesh":0}],)"
+                                                                                    R"("meshes":[{"name":"Panel","primitives":[{"attributes":{"POSITION":1,"NORMAL":2,"TEXCOORD_0":5},"indices":0}]}])";
 
     inline constexpr std::string_view GLTF_QUAD_WITHOUT_UVS_BODY = R"("scenes":[{"nodes":[0]}],)"
                                                                    R"("nodes":[{"name":"Panel","mesh":0}],)"

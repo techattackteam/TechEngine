@@ -76,7 +76,7 @@ namespace TechEngine {
         generation.cornerTangents[cornerIndex(face, corner)] = Vec4(tangent[0], tangent[1], tangent[2], sign);
     }
 
-    MeshImporter::MeshImporter(const ImportSettings& settings, const bool gltfSource) : m_settings(settings), m_gltfSource(gltfSource) {
+    MeshImporter::MeshImporter(const ImportSettings& settings) : m_settings(settings) {
     }
 
     bool MeshImporter::read(const aiMesh& source, Mesh& out) const {
@@ -164,9 +164,8 @@ namespace TechEngine {
         }
 
         if (source.HasNormals() && source.HasTangentsAndBitangents()) {
-            // assimp flips glTF's V but builds the bitangent from glTF's own w, so that bitangent points against the
-            // stored UVs. The settings' bake is a rotation, so only a mirror in world flips a sign taken before it.
-            const float sourceFlip = m_gltfSource ? -1.0f : 1.0f;
+            // A glTF bitangent points against glTF's V, and assimp flips that V, so it already follows the stored UVs. The
+            // settings' bake is a rotation, so only a mirror in world flips a sign taken before it.
             const float mirrorFlip = glm::determinant(world) < 0.0f ? -1.0f : 1.0f;
             out.tangents.reserve(vertexCount);
             for (std::size_t i = 0; i < vertexCount; i++) {
@@ -174,7 +173,7 @@ namespace TechEngine {
                 const Vec3 tangent = toVec3(source.mTangents[i]);
                 const Vec3 bitangent = toVec3(source.mBitangents[i]);
                 const float handedness = glm::dot(glm::cross(normal, tangent), bitangent) < 0.0f ? -1.0f : 1.0f;
-                out.tangents.push_back(Vec4(bakeDirection(world * tangent), handedness * sourceFlip * mirrorFlip));
+                out.tangents.push_back(Vec4(bakeDirection(world * tangent), handedness * mirrorFlip));
             }
         }
     }

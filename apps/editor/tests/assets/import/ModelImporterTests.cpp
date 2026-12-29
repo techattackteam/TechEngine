@@ -807,7 +807,7 @@ TEST_CASE("an OBJ file imports, with its quad split into two triangles", "[edito
     CHECK(holder != model.nodes.end());
 }
 
-TEST_CASE("a glTF fixture with tangents keeps them, with w turned to the stored UVs", "[editor][assets][import][tangents][os]") {
+TEST_CASE("a glTF fixture with tangents keeps them", "[editor][assets][import][tangents][os]") {
     ModelImportFixture fixture{"importKeepsTangents"};
     fixture.scratch.writeFile("assets/client/Panel.gltf", TechEngineTests::gltfQuadFile(TechEngineTests::GLTF_QUAD_WITH_TANGENTS_BODY));
 
@@ -833,11 +833,11 @@ TEST_CASE("a glTF fixture with tangents keeps them, with w turned to the stored 
         }
     }
 
-    SECTION("each tangent keeps its direction, and w is the negation of glTF's, because V was flipped") {
+    SECTION("each tangent keeps its direction and its w") {
         REQUIRE(mesh.tangents.size() == 4);
         for (const Vec4 tangent: mesh.tangents) {
             checkVec3(Vec3(tangent), Vec3(TechEngineTests::QUAD_TANGENT));
-            CHECK(tangent.w == -TechEngineTests::QUAD_TANGENT.w);
+            CHECK(tangent.w == TechEngineTests::QUAD_TANGENT.w);
         }
     }
 
@@ -881,8 +881,19 @@ TEST_CASE("a glTF fixture without tangents gets unit MikkTSpace tangents with w 
 
 TEST_CASE("a generated tangent and a file tangent agree on the same quad", "[editor][assets][import][tangents][os]") {
     ModelImportFixture fixture{"importTangentsAgree"};
-    fixture.scratch.writeFile("assets/client/Filed.gltf", TechEngineTests::gltfQuadFile(TechEngineTests::GLTF_QUAD_WITH_TANGENTS_BODY));
-    fixture.scratch.writeFile("assets/client/Made.gltf", TechEngineTests::gltfQuadFile(TechEngineTests::GLTF_QUAD_WITHOUT_TANGENTS_BODY));
+    Vec4 expected{};
+
+    SECTION("U runs along +X") {
+        fixture.scratch.writeFile("assets/client/Filed.gltf", TechEngineTests::gltfQuadFile(TechEngineTests::GLTF_QUAD_WITH_TANGENTS_BODY));
+        fixture.scratch.writeFile("assets/client/Made.gltf", TechEngineTests::gltfQuadFile(TechEngineTests::GLTF_QUAD_WITHOUT_TANGENTS_BODY));
+        expected = TechEngineTests::QUAD_TANGENT;
+    }
+
+    SECTION("mirrored UVs run U along -X and turn w around") {
+        fixture.scratch.writeFile("assets/client/Filed.gltf", TechEngineTests::gltfQuadFile(TechEngineTests::GLTF_MIRRORED_UV_QUAD_WITH_TANGENTS_BODY));
+        fixture.scratch.writeFile("assets/client/Made.gltf", TechEngineTests::gltfQuadFile(TechEngineTests::GLTF_MIRRORED_UV_QUAD_WITHOUT_TANGENTS_BODY));
+        expected = TechEngineTests::MIRRORED_QUAD_TANGENT;
+    }
 
     ModelImportResult filedResult;
     REQUIRE(fixture.importFile("Filed.gltf", ImportSettings{}, filedResult) == std::error_code{});
@@ -899,9 +910,13 @@ TEST_CASE("a generated tangent and a file tangent agree on the same quad", "[edi
         });
         REQUIRE(match != filed.positions.end());
         const Vec4 filedTangent = filed.tangents[static_cast<std::size_t>(match - filed.positions.begin())];
-        checkVec3(Vec3(made.tangents[i]), Vec3(filedTangent));
-        CHECK(made.tangents[i].w == filedTangent.w);
+        checkVec3(Vec3(filedTangent), Vec3(expected));
+        CHECK(filedTangent.w == expected.w);
+        checkVec3(Vec3(made.tangents[i]), Vec3(expected));
+        CHECK(made.tangents[i].w == expected.w);
     }
+    checkBitangentsFollowUv(filed);
+    checkBitangentsFollowUv(made);
 }
 
 TEST_CASE("a mesh with normals and no UV0 gets no tangents", "[editor][assets][import][tangents][os]") {
@@ -930,17 +945,16 @@ TEST_CASE("after a Z-up bake, cross(n, t.xyz) * w still matches the baked bitang
         REQUIRE(mesh.normals.size() == 4);
         REQUIRE(mesh.tangents.size() == 4);
 
-        // assimp's bitangent is glTF's, cross(n, t) * w; against the flipped V that the mesh stores, it points backwards.
         const Vec3 sourceNormal = TechEngineTests::QUAD_NORMAL;
         const Vec3 sourceTangent = Vec3(TechEngineTests::QUAD_TANGENT);
-        const Vec3 storedBitangent = -glm::cross(sourceNormal, sourceTangent) * TechEngineTests::QUAD_TANGENT.w;
+        const Vec3 sourceBitangent = glm::cross(sourceNormal, sourceTangent) * TechEngineTests::QUAD_TANGENT.w;
 
         for (std::size_t i = 0; i < 4; i++) {
             checkVec3(mesh.normals[i], turnedUpright(sourceNormal));
             CHECK(glm::length(mesh.normals[i]) == Catch::Approx(1.0f).margin(TOLERANCE));
             checkVec3(Vec3(mesh.tangents[i]), turnedUpright(sourceTangent));
             const Vec3 built = glm::cross(mesh.normals[i], Vec3(mesh.tangents[i])) * mesh.tangents[i].w;
-            checkVec3(built, turnedUpright(storedBitangent));
+            checkVec3(built, turnedUpright(sourceBitangent));
         }
         checkBitangentsFollowUv(mesh);
     }
@@ -958,7 +972,7 @@ TEST_CASE("after a Z-up bake, cross(n, t.xyz) * w still matches the baked bitang
     }
 }
 
-TEST_CASE("an OBJ's tangents are made in its own UV space, with no glTF negation", "[editor][assets][import][tangents][os]") {
+TEST_CASE("an OBJ's tangents are made in its own UV space", "[editor][assets][import][tangents][os]") {
     ModelImportFixture fixture{"importObjTangents"};
     fixture.scratch.writeFile("assets/client/Quad.obj", TechEngineTests::OBJ_QUAD_WITH_UVS);
 

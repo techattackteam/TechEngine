@@ -7,6 +7,7 @@
 #include <render/device/GlRenderDevice.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <glm/geometric.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -212,7 +213,7 @@ TEST_CASE("a stream the mesh lacks is filled with import's defaults", "[client][
     }
 }
 
-TEST_CASE("a mesh with every stream keeps each value at its vertex, with V flipped and the tangent's sign flipped with it", "[client][render][geometry]") {
+TEST_CASE("a mesh with every stream keeps each value at its vertex and only V is flipped", "[client][render][geometry]") {
     Mesh mesh;
     mesh.positions = {Vec3{0.0F, 0.0F, 0.0F}, Vec3{1.0F, 0.0F, 0.0F}};
     mesh.normals = {Vec3{0.0F, 1.0F, 0.0F}, Vec3{0.0F, 0.0F, 1.0F}};
@@ -224,10 +225,30 @@ TEST_CASE("a mesh with every stream keeps each value at its vertex, with V flipp
 
     REQUIRE(attributes.size() == 2);
     for (std::size_t i = 0; i < attributes.size(); i++) {
-        const Vec4 tangent = mesh.tangents[i];
         REQUIRE(attributes[i].normal == mesh.normals[i]);
-        REQUIRE(attributes[i].tangent == Vec4{tangent.x, tangent.y, tangent.z, -tangent.w});
+        REQUIRE(attributes[i].tangent == mesh.tangents[i]);
         REQUIRE(attributes[i].uv0 == Vec2{mesh.uv0[i].x, 1.0F - mesh.uv0[i].y});
+    }
+}
+
+TEST_CASE("the uploaded bitangent points to the top of the picture where a normal map's green points", "[client][render][geometry]") {
+    Mesh mesh;
+    // The mesh's V grows along +Y, toward the top of the picture, and MikkTSpace gives such a quad a w of +1.
+    mesh.positions = {Vec3{0.0F, 0.0F, 0.0F}, Vec3{0.0F, 1.0F, 0.0F}};
+    mesh.normals = {Vec3{0.0F, 0.0F, 1.0F}, Vec3{0.0F, 0.0F, 1.0F}};
+    mesh.tangents = {Vec4{1.0F, 0.0F, 0.0F, 1.0F}, Vec4{1.0F, 0.0F, 0.0F, 1.0F}};
+    mesh.uv0 = {Vec2{0.0F, 0.0F}, Vec2{0.0F, 1.0F}};
+    std::vector<GeometryAttributes> attributes;
+
+    GeometryBuffers::interleaveAttributes(mesh, attributes);
+
+    REQUIRE(attributes.size() == 2);
+    // Row 0 is the top of the picture, so the top vertex samples V 0.
+    REQUIRE(attributes[0].uv0.y == 1.0F);
+    REQUIRE(attributes[1].uv0.y == 0.0F);
+    for (const GeometryAttributes& vertex: attributes) {
+        const Vec3 bitangent = glm::cross(vertex.normal, Vec3{vertex.tangent}) * vertex.tangent.w;
+        REQUIRE(bitangent == Vec3{0.0F, 1.0F, 0.0F});
     }
 }
 
