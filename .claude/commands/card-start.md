@@ -66,6 +66,10 @@ so a summary of it is worth nothing.
 - **A decision this card needs that no artifact makes.** Say the gap exists. On a Dev card,
   that stops the scaffold below; on a planning card, it is what the proposal answers.
 - **What it unblocks**, and whether it closes its story.
+- **The "before" image**, when the card changes an existing picture (lighting, anti-aliasing, the
+  default curve). Name the scene and the camera, and ask me to take it before the first edit, because
+  it is lost once the code changes. I may drop the captures here with a one-line reason
+  ([[Planning Workflow - Artifact Gate]] § *Seen before merge*).
 
 **Does not:**
 - A restatement of the card, or of the design note.
@@ -150,6 +154,9 @@ The unattended lane runs this before it works a 🤖 Auto card. Nobody is there 
   take the decisions [[Planning Workflow - Artifact Gate]] § *The 🤖 Claude gate* allows,
   each listed in the PR. A gap that the gate keeps for me (an ADR-level decision) still
   stops it, with the question and a proposed answer in the report.
+- **The lane takes no captures.** When the card has a visible result, the PR body says in one line what
+  to open and what I should see. When it changes an existing picture, the line also asks me for the
+  "before" image from `master`.
 - **Skipping the scaffold does not skip its rewrite rule.** The lane's own diff obeys
   *Code that changes is rewritten, not bolted on* (*Dev card* above), and the PR body lists
   the existing lines it rewrote or deleted, the same list a scaffold hands me.

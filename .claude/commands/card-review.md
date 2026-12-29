@@ -84,6 +84,11 @@ the only record a PR page keeps, so write it for a reader who never saw the sess
   that now records it. For a 🤖 Claude card, keep its *Decisions I took* list here.
 - **Verification:** what was built, tested or checked in a window, only as reported in the
   session, and what is still unverified.
+  - **Ask me what I saw in the window** if the session does not say, and write my answer as one line:
+    seen (what, and in which scene), not seen, or nothing to see.
+  - **Leave a place for the before and after images** when the card owes them, and say so if one is
+    missing. The look and the images come before the merge
+    (`docs/06 Sprints/Planning Workflow - Artifact Gate.md` § *Seen before merge*).
 
 Follow `CLAUDE.md` rule 10: no AI attribution in the draft. Draft it even when findings remain,
 so it can be pasted once they are fixed.
