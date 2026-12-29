@@ -10,6 +10,7 @@
 #include <render/device/RenderHandle.hpp>
 #include <render/device/RenderObjects.hpp>
 #include <render/device/buffer/Buffer.hpp>
+#include <render/device/pass/ComputePass.hpp>
 #include <render/device/pass/RenderPass.hpp>
 #include <render/device/pipeline/Pipeline.hpp>
 #include <render/device/pipeline/VertexLayout.hpp>
@@ -24,6 +25,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <system_error>
 #include <type_traits>
@@ -728,4 +730,216 @@ TEST_CASE("A sampler set before makeTextureResident leaves the texture with no h
     CHECK(afterResident != 0);
     CHECK(checksAfterMultisampled == 1);
     CHECK(checksAfterDestroyed == 2);
+}
+
+TEST_CASE("A program is a vertex and a fragment stage, or a compute stage alone, and any other mix is refused with InvalidRenderDescription and creates nothing", "[client][render][window]") {
+    NullDeviceFixture fixture;
+    TechEngine::NullRenderDevice& device = fixture.device;
+    TechEngine::ProgramHandle graphics;
+    TechEngine::ProgramHandle compute;
+    const std::error_code graphicsError = device.createProgram({"vertex", "fragment"}, graphics);
+    const std::error_code computeError = device.createProgram({"", "", "compute"}, compute);
+    const std::size_t before = device.getLiveObjectCount();
+
+    const std::array<TechEngine::ProgramDescription, 6> refused{
+        TechEngine::ProgramDescription{"", "", ""},
+        TechEngine::ProgramDescription{"vertex", "", ""},
+        TechEngine::ProgramDescription{"", "fragment", ""},
+        TechEngine::ProgramDescription{"vertex", "", "compute"},
+        TechEngine::ProgramDescription{"", "fragment", "compute"},
+        TechEngine::ProgramDescription{"vertex", "fragment", "compute"},
+    };
+    for (std::size_t i = 0; i < refused.size(); i++) {
+        CAPTURE(i);
+        TechEngine::ProgramHandle program;
+        const std::error_code refusedError = device.createProgram(refused[i], program);
+        CHECK(refusedError == TechEngine::ClientError::InvalidRenderDescription);
+        CHECK_FALSE(program.valid());
+    }
+
+    CHECK(graphicsError == std::error_code{});
+    CHECK(graphics.valid());
+    CHECK(computeError == std::error_code{});
+    CHECK(compute.valid());
+    CHECK(before == 2);
+    CHECK(device.getLiveObjectCount() == before);
+}
+
+TEST_CASE("A pipeline built on a compute program is refused with InvalidRenderDescription and creates nothing", "[client][render][window]") {
+    NullDeviceFixture fixture;
+    TechEngine::NullRenderDevice& device = fixture.device;
+    NullDeviceScene scene;
+    scene.create(device);
+    REQUIRE(scene.error == std::error_code{});
+    TechEngine::PipelineDescription description = scene.pipelineDescription();
+    REQUIRE(device.createProgram({"", "", "compute"}, description.program) == std::error_code{});
+    const std::size_t before = device.getLiveObjectCount();
+
+    TechEngine::PipelineHandle pipeline;
+    const std::error_code pipelineError = device.createPipeline(description, pipeline);
+
+    CHECK(pipelineError == TechEngine::ClientError::InvalidRenderDescription);
+    CHECK_FALSE(pipeline.valid());
+    CHECK(device.getLiveObjectCount() == before);
+}
+
+TEST_CASE("Compute calls outside a compute pass, and passes that overlap, fire one check each and leave the open pass open", "[client][render][window]") {
+    NullDeviceFixture fixture;
+    TechEngine::NullRenderDevice& device = fixture.device;
+    NullDeviceScene scene;
+    scene.create(device);
+    REQUIRE(scene.error == std::error_code{});
+    TechEngine::ProgramHandle compute;
+    REQUIRE(device.createProgram({"", "", "compute"}, compute) == std::error_code{});
+
+    const TechEngineTests::AssertHandlerGuard asserts;
+    const auto checksFired = [](const auto& call) {
+        const std::size_t before = TechEngineTests::g_fired.size();
+        call();
+        return TechEngineTests::g_fired.size() - before;
+    };
+    const auto beginRender = [&] {
+        device.beginRenderPass(scene.pass());
+    };
+    const auto endRender = [&] {
+        device.endRenderPass();
+    };
+    const auto beginCompute = [&] {
+        device.beginComputePass({});
+    };
+    const auto endCompute = [&] {
+        device.endComputePass();
+    };
+    const auto dispatch = [&] {
+        device.dispatch(compute, 1, 1, 1);
+    };
+    const auto barrier = [&] {
+        device.memoryBarrier();
+    };
+    const auto bindPipeline = [&] {
+        device.bindPipeline(scene.pipeline);
+    };
+    const auto draw = [&] {
+        device.draw(3, 0);
+    };
+
+    CHECK(checksFired(dispatch) == 1);
+    CHECK(checksFired(barrier) == 1);
+    CHECK(checksFired(endCompute) == 1);
+
+    CHECK(checksFired(beginRender) == 0);
+    CHECK(checksFired(bindPipeline) == 0);
+    CHECK(checksFired(beginCompute) == 1);
+    CHECK(checksFired(dispatch) == 1);
+    CHECK(checksFired(barrier) == 1);
+    CHECK(checksFired(endCompute) == 1);
+    CHECK(checksFired(draw) == 0);
+    CHECK(checksFired(endRender) == 0);
+
+    CHECK(checksFired(beginCompute) == 0);
+    CHECK(checksFired(beginCompute) == 1);
+    CHECK(checksFired(beginRender) == 1);
+    CHECK(checksFired(bindPipeline) == 1);
+    CHECK(checksFired(draw) == 1);
+    CHECK(checksFired(endRender) == 1);
+    CHECK(checksFired(dispatch) == 0);
+    CHECK(checksFired(barrier) == 0);
+    CHECK(checksFired(dispatch) == 0);
+    CHECK(checksFired(endCompute) == 0);
+
+    CHECK(checksFired(endCompute) == 1);
+    CHECK(checksFired(beginRender) == 0);
+    CHECK(checksFired(draw) == 1);
+    CHECK(checksFired(endRender) == 0);
+}
+
+TEST_CASE("A dispatch of a stale or graphics program, or with a group count of 0 or past the limit on any axis, fires one check", "[client][render][window]") {
+    NullDeviceFixture fixture;
+    TechEngine::NullRenderDevice& device = fixture.device;
+    TechEngine::ProgramHandle graphics;
+    TechEngine::ProgramHandle compute;
+    TechEngine::ProgramHandle stale;
+    REQUIRE(device.createProgram({"vertex", "fragment"}, graphics) == std::error_code{});
+    REQUIRE(device.createProgram({"", "", "compute"}, compute) == std::error_code{});
+    REQUIRE(device.createProgram({"", "", "compute"}, stale) == std::error_code{});
+    device.destroyProgram(stale);
+
+    const TechEngineTests::AssertHandlerGuard asserts;
+    const auto checksFired = [&](const TechEngine::ProgramHandle program, const std::uint32_t x, const std::uint32_t y, const std::uint32_t z) {
+        const std::size_t before = TechEngineTests::g_fired.size();
+        device.dispatch(program, x, y, z);
+        return TechEngineTests::g_fired.size() - before;
+    };
+    constexpr std::uint32_t LIMIT = TechEngine::MAX_DISPATCH_GROUPS;
+    device.beginComputePass({});
+
+    CHECK(checksFired(compute, 1, 1, 1) == 0);
+    CHECK(checksFired(compute, LIMIT, LIMIT, LIMIT) == 0);
+    CHECK(checksFired(stale, 1, 1, 1) == 1);
+    CHECK(checksFired({}, 1, 1, 1) == 1);
+    CHECK(checksFired(graphics, 1, 1, 1) == 1);
+    for (const std::uint32_t refused: {std::uint32_t{0}, LIMIT + 1, std::numeric_limits<std::uint32_t>::max()}) {
+        CAPTURE(refused);
+        CHECK(checksFired(compute, refused, 1, 1) == 1);
+        CHECK(checksFired(compute, 1, refused, 1) == 1);
+        CHECK(checksFired(compute, 1, 1, refused) == 1);
+    }
+    CHECK(checksFired(compute, 1, 1, 1) == 0);
+
+    device.endComputePass();
+    CHECK(TechEngineTests::g_fired.size() == 12);
+}
+
+TEST_CASE("Shutting down inside a compute pass closes it, so the next pass opens with no check", "[client][render][window]") {
+    NullDeviceFixture fixture;
+    TechEngine::NullRenderDevice& device = fixture.device;
+    const TechEngineTests::AssertHandlerGuard asserts;
+
+    device.beginComputePass({});
+    device.shutdown();
+    device.beginComputePass({});
+    device.endComputePass();
+
+    CHECK(TechEngineTests::g_fired.empty());
+}
+
+TEST_CASE("readBuffer on the null device fills zeros in the range it was given, and a stale handle or a range past the buffer is caught by a check and writes nothing", "[client][render][window]") {
+    NullDeviceFixture fixture;
+    TechEngine::NullRenderDevice& device = fixture.device;
+    TechEngine::BufferHandle buffer;
+    TechEngine::BufferHandle stale;
+    REQUIRE(device.createBuffer({VERTEX_BYTES.size(), TechEngine::BufferUsage::Static, VERTEX_BYTES}, buffer) == std::error_code{});
+    REQUIRE(device.createBuffer({VERTEX_BYTES.size(), TechEngine::BufferUsage::Static, VERTEX_BYTES}, stale) == std::error_code{});
+    device.destroyBuffer(stale);
+    const auto isAll = [](const std::span<const std::byte> bytes, const std::byte expected) {
+        return std::ranges::all_of(bytes, [expected](const std::byte value) {
+            return value == expected;
+        });
+    };
+    std::array<std::byte, 36> whole{};
+    std::array<std::byte, 8> tail{};
+    std::array<std::byte, 8> untouched{};
+    whole.fill(std::byte{0xFF});
+    tail.fill(std::byte{0xFF});
+    untouched.fill(std::byte{0xFF});
+
+    const TechEngineTests::AssertHandlerGuard asserts;
+    device.readBuffer(buffer, 0, whole);
+    device.readBuffer(buffer, VERTEX_BYTES.size() - tail.size(), tail);
+    device.readBuffer(buffer, VERTEX_BYTES.size(), {});
+    const std::size_t afterInRange = TechEngineTests::g_fired.size();
+    device.readBuffer(buffer, VERTEX_BYTES.size() - untouched.size() + 1, untouched);
+    const std::size_t afterPastEnd = TechEngineTests::g_fired.size();
+    device.readBuffer(buffer, std::numeric_limits<std::size_t>::max(), untouched);
+    const std::size_t afterHugeOffset = TechEngineTests::g_fired.size();
+    device.readBuffer(stale, 0, untouched);
+    const std::size_t afterStale = TechEngineTests::g_fired.size();
+
+    CHECK(isAll(whole, std::byte{0}));
+    CHECK(isAll(tail, std::byte{0}));
+    CHECK(afterInRange == 0);
+    CHECK(afterPastEnd == 1);
+    CHECK(afterHugeOffset == 2);
+    CHECK(afterStale == 3);
+    CHECK(isAll(untouched, std::byte{0xFF}));
 }

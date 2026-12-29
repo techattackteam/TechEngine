@@ -10,12 +10,16 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 namespace TechEngine {
-    static constexpr std::string_view UNNAMED_PASS = "Render pass";
+    static constexpr std::string_view UNNAMED_RENDER_PASS = "Render pass";
+    static constexpr std::string_view UNNAMED_COMPUTE_PASS = "Compute pass";
     // A lost context can report an error on every call, so a loop that waits for GL_NO_ERROR may never end.
     static constexpr int MAX_OLDER_ERRORS = 10;
 
@@ -51,6 +55,14 @@ namespace TechEngine {
             return;
         }
         glNamedBufferSubData(gpuBuffer->id, offset, data.size(), data.data());
+    }
+
+    void GlRenderDevice::readBuffer(const BufferHandle buffer, const std::size_t offset, const std::span<std::byte> out) const {
+        const GpuBuffer* gpuBuffer = m_objects.findBufferRange(buffer, offset, out.size(), "readBuffer");
+        if (gpuBuffer == nullptr) {
+            return;
+        }
+        glGetNamedBufferSubData(gpuBuffer->id, offset, out.size(), out.data());
     }
 
     void GlRenderDevice::destroyBuffer(const BufferHandle buffer) {
@@ -271,42 +283,46 @@ namespace TechEngine {
         if (descriptionError) {
             return descriptionError;
         }
-        unsigned int vertexShader = glCreateShader(GL_VERTEX_SHADER);
+        if (!description.computeSource.empty()) {
+            const unsigned int computeShader = glCreateShader(GL_COMPUTE_SHADER);
+            if (!compileShader(computeShader, description.computeSource, "compute")) {
+                glDeleteShader(computeShader);
+                return ClientError::ShaderCompileFailed;
+            }
+            const std::array<unsigned int, 1> shaders{computeShader};
+            unsigned int program = 0;
+            const std::error_code linkError = linkProgram(shaders, program);
+            glDeleteShader(computeShader);
+            if (linkError) {
+                return linkError;
+            }
+            out = m_objects.addProgram(GpuProgram{program, true});
+            return {};
+        }
+
+        const unsigned int vertexShader = glCreateShader(GL_VERTEX_SHADER);
         if (!compileShader(vertexShader, description.vertexSource, "vertex")) {
             glDeleteShader(vertexShader);
             return ClientError::ShaderCompileFailed;
         }
-        unsigned int fragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
+
+        const unsigned int fragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
         if (!compileShader(fragmentShader, description.fragmentSource, "fragment")) {
             glDeleteShader(vertexShader);
             glDeleteShader(fragmentShader);
             return ClientError::ShaderCompileFailed;
         }
-        unsigned int program = glCreateProgram();
-        glAttachShader(program, vertexShader);
-        glAttachShader(program, fragmentShader);
-        glLinkProgram(program);
-        int linkStatus = 0;
-        glGetProgramiv(program, GL_LINK_STATUS, &linkStatus);
 
-        if (linkStatus == GL_FALSE) {
-            int infoLogLength = 0;
-            glGetProgramiv(program, GL_INFO_LOG_LENGTH, &infoLogLength);
-            std::string infoLog(infoLogLength, '\0');
-            glGetProgramInfoLog(program, infoLogLength, nullptr, infoLog.data());
-            TE_LOGGER_ERROR("Failed to link program: {0}", infoLog);
-            glDeleteShader(vertexShader);
-            glDeleteShader(fragmentShader);
-            glDeleteProgram(program);
-            return ClientError::ShaderLinkFailed;
-        }
-
-        glDetachShader(program, vertexShader);
-        glDetachShader(program, fragmentShader);
+        const std::array<unsigned int, 2> shaders{vertexShader, fragmentShader};
+        unsigned int program = 0;
+        const std::error_code linkError = linkProgram(shaders, program);
         glDeleteShader(vertexShader);
         glDeleteShader(fragmentShader);
-        out = m_objects.addProgram(GpuProgram{program});
 
+        if (linkError) {
+            return linkError;
+        }
+        out = m_objects.addProgram(GpuProgram{program});
         return {};
     }
 
@@ -336,6 +352,32 @@ namespace TechEngine {
             return false;
         }
         return true;
+    }
+
+    std::error_code GlRenderDevice::linkProgram(const std::span<const unsigned int> shaders, unsigned int& out) const {
+        const unsigned int program = glCreateProgram();
+        for (const unsigned int shader: shaders) {
+            glAttachShader(program, shader);
+        }
+        glLinkProgram(program);
+        int linkStatus = 0;
+        glGetProgramiv(program, GL_LINK_STATUS, &linkStatus);
+
+        if (linkStatus == GL_FALSE) {
+            int infoLogLength = 0;
+            glGetProgramiv(program, GL_INFO_LOG_LENGTH, &infoLogLength);
+            std::string infoLog(infoLogLength, '\0');
+            glGetProgramInfoLog(program, infoLogLength, nullptr, infoLog.data());
+            TE_LOGGER_ERROR("Failed to link program: {0}", infoLog);
+            glDeleteProgram(program);
+            return ClientError::ShaderLinkFailed;
+        }
+
+        for (const unsigned int shader: shaders) {
+            glDetachShader(program, shader);
+        }
+        out = program;
+        return {};
     }
 #pragma endregion
 
@@ -423,18 +465,12 @@ namespace TechEngine {
 #pragma region Passes
     void GlRenderDevice::beginRenderPass(const RenderPassDescription& description) {
         const GpuRenderTarget* renderTarget = nullptr;
-        if (!m_objects.beginPass(description, renderTarget)) {
+        if (!m_objects.beginRenderPass(description, renderTarget)) {
             return;
         }
         const RenderExtent extent = description.extent;
 
-        const std::string_view groupName = description.debugName.empty() ? UNNAMED_PASS : description.debugName;
-        glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, 0, static_cast<GLsizei>(groupName.size()), groupName.data());
-#ifdef TE_PROFILE_ENABLED
-        if (description.gpuZone != nullptr) {
-            m_passZone.emplace(description.gpuZone, true);
-        }
-#endif
+        openPassScope(description.debugName.empty() ? UNNAMED_RENDER_PASS : description.debugName, description.gpuZone);
         glBindFramebuffer(GL_FRAMEBUFFER, renderTarget != nullptr ? renderTarget->framebuffer : 0);
         glViewport(0, 0, extent.width, extent.height);
         glEnable(GL_SCISSOR_TEST);
@@ -451,12 +487,55 @@ namespace TechEngine {
     }
 
     void GlRenderDevice::endRenderPass() {
-        if (!m_objects.endPass()) {
+        if (!m_objects.endRenderPass()) {
             return;
         }
         glDisable(GL_SCISSOR_TEST);
         // Code outside the device, such as ImGui's backend, draws into whatever is bound and never binds the window itself.
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        closePassScope();
+    }
+
+    void GlRenderDevice::beginComputePass(const ComputePassDescription& description) {
+        if (!m_objects.beginComputePass()) {
+            return;
+        }
+        openPassScope(description.debugName.empty() ? UNNAMED_COMPUTE_PASS : description.debugName, description.gpuZone);
+    }
+
+    void GlRenderDevice::dispatch(const ProgramHandle program, const std::uint32_t groupsX, const std::uint32_t groupsY, const std::uint32_t groupsZ) {
+        const GpuProgram* gpuProgram = m_objects.findProgramToDispatch(program, groupsX, groupsY, groupsZ);
+        if (gpuProgram == nullptr) {
+            return;
+        }
+        glUseProgram(gpuProgram->id);
+        glDispatchCompute(groupsX, groupsY, groupsZ);
+    }
+
+    void GlRenderDevice::memoryBarrier() {
+        if (!m_objects.isInComputePass("memoryBarrier")) {
+            return;
+        }
+        glMemoryBarrier(GL_ALL_BARRIER_BITS);
+    }
+
+    void GlRenderDevice::endComputePass() {
+        if (!m_objects.endComputePass()) {
+            return;
+        }
+        closePassScope();
+    }
+
+    void GlRenderDevice::openPassScope(const std::string_view name, [[maybe_unused]] const GpuZoneSite* gpuZone) {
+        glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, 0, static_cast<GLsizei>(name.size()), name.data());
+#ifdef TE_PROFILE_ENABLED
+        if (gpuZone != nullptr) {
+            m_passZone.emplace(gpuZone, true);
+        }
+#endif
+    }
+
+    void GlRenderDevice::closePassScope() {
 #ifdef TE_PROFILE_ENABLED
         m_passZone.reset();
 #endif

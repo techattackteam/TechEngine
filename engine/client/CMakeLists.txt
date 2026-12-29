@@ -63,6 +63,7 @@ techengine_module(client
         src/render/device/draw/IndexedIndirectCommand.hpp
         src/render/device/fence/FrameFence.hpp
         src/render/device/material/Material.hpp
+        src/render/device/pass/ComputePass.hpp
         src/render/device/pass/RenderPass.hpp
         src/render/device/pipeline/Pipeline.hpp
         src/render/device/pipeline/VertexLayout.hpp
