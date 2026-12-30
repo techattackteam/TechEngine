@@ -1073,6 +1073,7 @@ static std::vector<std::byte> triangleMeshBytes() {
     mesh.positions = TRIANGLE_POSITIONS;
     mesh.indices = {0, 1, 2};
     mesh.slots = {TechEngine::MeshSlot{"Slot 0", 0, 3, TechEngine::ResourceId{}}};
+    mesh.updateSlotBounds();
     std::vector<std::byte> bytes;
     mesh.write(bytes);
     return bytes;

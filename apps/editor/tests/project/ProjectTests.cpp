@@ -814,6 +814,7 @@ static std::vector<std::byte> meshBytes(const ResourceId id) {
     mesh.positions = {TechEngine::Vec3(-0.5f, -0.5f, 0.0f), TechEngine::Vec3(0.5f, -0.5f, 0.0f), TechEngine::Vec3(0.0f, 0.5f, 0.0f)};
     mesh.indices = {0, 1, 2};
     mesh.slots = {TechEngine::MeshSlot{"Slot 0", 0, 3, TechEngine::ResourceId{}}};
+    mesh.updateSlotBounds();
     std::vector<std::byte> bytes;
     mesh.write(bytes);
     return bytes;
@@ -825,6 +826,7 @@ static std::vector<std::byte> meshWithDefaults(const ResourceId id, const Resour
     mesh.positions = {TechEngine::Vec3(-0.5f, -0.5f, 0.0f), TechEngine::Vec3(0.5f, -0.5f, 0.0f), TechEngine::Vec3(0.0f, 0.5f, 0.0f)};
     mesh.indices = {0, 1, 2, 0, 2, 1};
     mesh.slots = {TechEngine::MeshSlot{"First", 0, 3, firstMaterial}, TechEngine::MeshSlot{"Second", 3, 3, secondMaterial}};
+    mesh.updateSlotBounds();
     std::vector<std::byte> bytes;
     mesh.write(bytes);
     return bytes;

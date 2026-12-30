@@ -3,8 +3,11 @@
 #include <TechEngine/core/components/Camera.hpp>
 #include <TechEngine/core/components/CameraPath.hpp>
 #include <TechEngine/core/components/Hierarchy.hpp>
+#include <TechEngine/core/components/MeshRenderer.hpp>
 #include <TechEngine/core/components/Name.hpp>
 #include <TechEngine/core/components/Transform.hpp>
+#include <TechEngine/core/mesh/Mesh.hpp>
+#include <TechEngine/core/resources/ResourceCache.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 
@@ -230,6 +233,31 @@ namespace TechEngine {
         out.openScene = m_sceneFile;
         out.sceneRevision = m_sceneRevision;
         out.deletePreview = m_deletePreview;
+    }
+
+    void EditSession::collectSubtreeBounds(const Scene& scene, const ResourceCache& resources, EditorSnapshot& out) const {
+        out.subtreeBounds = {};
+        std::size_t activeRow = 0;
+        const bool found = out.findRow(out.active, activeRow);
+        if (!found || !scene.isRegistered(componentTypeId<MeshRenderer>())) {
+            return;
+        }
+
+        const std::uint32_t activeDepth = out.hierarchy[activeRow].depth;
+        for (std::size_t i = activeRow; i < out.hierarchy.size(); i++) {
+            const HierarchyRow& row = out.hierarchy[i];
+            if (i > activeRow && row.depth <= activeDepth) {
+                break;
+            }
+            if (!scene.hasComponent<MeshRenderer>(row.entity)) {
+                continue;
+            }
+            const Mesh* mesh = resources.resolve(scene.getComponent<MeshRenderer>(row.entity).mesh.handle);
+            if (mesh == nullptr) {
+                continue;
+            }
+            out.subtreeBounds.extend(mesh->getBounds().transformedBy(scene.getComponent<Transform>(row.entity).getWorldMatrix()));
+        }
     }
 
     EditSession::RecordTarget EditSession::getTarget(const EditRecord& record) {

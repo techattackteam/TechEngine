@@ -22,7 +22,25 @@ namespace TechEngine {
     static constexpr std::uint32_t MESH_STREAM_TANGENT = 1u << 1;
     static constexpr std::uint32_t MESH_STREAM_UV0 = 1u << 2;
     static constexpr std::uint32_t MESH_KNOWN_STREAMS = MESH_STREAM_NORMAL | MESH_STREAM_TANGENT | MESH_STREAM_UV0;
-    static constexpr std::uint64_t MESH_SLOT_MIN_SIZE = sizeof(std::uint32_t) + sizeof(std::uint32_t) + sizeof(std::uint32_t) + sizeof(std::uint64_t);
+    static constexpr std::uint64_t MESH_SLOT_MIN_SIZE = sizeof(std::uint32_t) + sizeof(std::uint32_t) + sizeof(std::uint32_t) + sizeof(std::uint64_t) + 2 * sizeof(Vec3);
+
+    void Mesh::updateSlotBounds() {
+        const std::span<const std::uint32_t> allIndices{indices};
+        for (MeshSlot& slot: slots) {
+            slot.bounds = {};
+            for (const std::uint32_t index: allIndices.subspan(slot.firstIndex, slot.indexCount)) {
+                slot.bounds.extend(positions[index]);
+            }
+        }
+    }
+
+    Bounds Mesh::getBounds() const {
+        Bounds bounds;
+        for (const MeshSlot& slot: slots) {
+            bounds.extend(slot.bounds);
+        }
+        return bounds;
+    }
 
     void Mesh::write(std::vector<std::byte>& out) const {
         TE_PROFILER_FUNCTION();
@@ -58,6 +76,8 @@ namespace TechEngine {
             writer.write(slot.firstIndex);
             writer.write(slot.indexCount);
             writer.write(slot.defaultMaterial.value());
+            writer.write(slot.bounds.min);
+            writer.write(slot.bounds.max);
         }
     }
 
@@ -114,6 +134,8 @@ namespace TechEngine {
             std::uint64_t materialValue = 0;
             reader.read(materialValue);
             slot.defaultMaterial = ResourceId{materialValue};
+            reader.read(slot.bounds.min);
+            reader.read(slot.bounds.max);
         }
         if (!reader.ok()) {
             return reader.error();
@@ -143,6 +165,10 @@ namespace TechEngine {
         std::uint64_t covered = 0;
         for (const MeshSlot& slot: readSlots) {
             if (slot.firstIndex != covered || slot.indexCount % 3 != 0) {
+                return ReadError::Malformed;
+            }
+            const bool boundsMatch = slot.indexCount == 0 ? slot.bounds == Bounds{} : slot.bounds.isFinite() && !slot.bounds.isEmpty();
+            if (!boundsMatch) {
                 return ReadError::Malformed;
             }
             covered += slot.indexCount;

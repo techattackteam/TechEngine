@@ -391,6 +391,7 @@ namespace TechEngine {
             mesh.mesh.importBlock.sourceIndex = i;
             mesh.mesh.importBlock.sourceName = source.mName.C_Str();
             mesh.mesh.slots = {MeshSlot{slotName(scene, source.mMaterialIndex), 0, static_cast<std::uint32_t>(mesh.mesh.indices.size()), ResourceId{}}};
+            mesh.mesh.updateSlotBounds();
             mesh.materialIndex = source.mMaterialIndex;
             mesh.name = source.mName.C_Str();
             mesh.fileName = uniqueFileName(mesh.name, takenFileNames);
@@ -613,6 +614,7 @@ namespace TechEngine {
             }
             out.slots.back().indexCount += static_cast<std::uint32_t>(part.mesh.indices.size());
         }
+        out.updateSlotBounds();
     }
 
     // The settings turn and scale the whole source, so a node's local transform is carried into the turned space:

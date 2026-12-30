@@ -18,6 +18,7 @@
 
 namespace TechEngine {
     class ComponentRegistry;
+    class ResourceCache;
     class Scene;
     struct ComponentRow;
     struct ComponentTypeRecord;
@@ -134,6 +135,9 @@ namespace TechEngine {
         void setDeletePreview(DeletePreview preview);
 
         void buildSnapshot(const Scene& scene, const ComponentRegistry& registry, EditorSnapshot& out) const;
+
+        // Reads out.hierarchy and out.active, so it runs after buildSnapshot.
+        void collectSubtreeBounds(const Scene& scene, const ResourceCache& resources, EditorSnapshot& out) const;
 
     private:
         static RecordTarget getTarget(const EditRecord& record);

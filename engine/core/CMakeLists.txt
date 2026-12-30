@@ -17,6 +17,7 @@ techengine_module(core
           src/jobs/JobSystem.cpp
           src/jobs/ThreadRegistration.cpp
           src/material/Material.cpp
+          src/mesh/Bounds.cpp
           src/mesh/Mesh.cpp
           src/model/Model.cpp
           src/renderer/RendererSettings.cpp
@@ -75,6 +76,7 @@ techengine_module(core
           include/TechEngine/core/jobs/JobSystem.hpp
           include/TechEngine/core/jobs/ThreadRegistration.hpp
           include/TechEngine/core/material/Material.hpp
+          include/TechEngine/core/mesh/Bounds.hpp
           include/TechEngine/core/mesh/Mesh.hpp
           include/TechEngine/core/model/Model.hpp
           include/TechEngine/core/renderer/AntiAliasing.hpp
@@ -157,6 +159,7 @@ if(TE_BUILD_TESTS)
           tests/jobs/DedicatedThreadTests.cpp
           tests/jobs/JobSystemTests.cpp
           tests/material/MaterialTests.cpp
+          tests/mesh/BoundsTests.cpp
           tests/mesh/MeshTests.cpp
           tests/model/ModelTests.cpp
           tests/renderer/RendererSettingsTests.cpp

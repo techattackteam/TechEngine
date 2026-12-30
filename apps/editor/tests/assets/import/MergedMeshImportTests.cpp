@@ -296,6 +296,15 @@ TEST_CASE("two materials give two slots in material-index order", "[editor][asse
             CHECK(mesh.positions[mesh.indices[3 + i]].z == Catch::Approx(3.0f));
         }
     }
+
+    SECTION("each slot's box holds its own triangle only") {
+        CHECK(mesh.slots[0].bounds.min.z == Catch::Approx(13.0f));
+        CHECK(mesh.slots[0].bounds.max.z == Catch::Approx(13.0f));
+        CHECK(mesh.slots[1].bounds.min.z == Catch::Approx(3.0f));
+        CHECK(mesh.slots[1].bounds.max.z == Catch::Approx(3.0f));
+        CHECK(mesh.getBounds().min.z == Catch::Approx(3.0f));
+        CHECK(mesh.getBounds().max.z == Catch::Approx(13.0f));
+    }
 }
 
 TEST_CASE("two materials with one name give two slots with different names", "[editor][assets][import][merged][os]") {

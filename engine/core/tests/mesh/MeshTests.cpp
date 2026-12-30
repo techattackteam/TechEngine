@@ -1,6 +1,7 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/core/assets/ImportBlock.hpp>
 #include <TechEngine/core/jobs/JobSystem.hpp>
+#include <TechEngine/core/mesh/Bounds.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
 #include <TechEngine/core/resources/ResourceCache.hpp>
 #include <TechEngine/core/resources/ResourceHandle.hpp>
@@ -15,11 +16,13 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <system_error>
 #include <utility>
 #include <vector>
 
+using TechEngine::Bounds;
 using TechEngine::ImportBlock;
 using TechEngine::ImportSettings;
 using TechEngine::Mesh;
@@ -45,6 +48,7 @@ static Mesh makeTriangle(const ResourceId id = MESH_ASSET_ID) {
     mesh.positions = {Vec3(-0.5F, -0.5F, 0.0F), Vec3(0.5F, -0.5F, 0.0F), Vec3(0.0F, 0.5F, 0.0F)};
     mesh.indices = {0, 1, 2};
     mesh.slots = {MeshSlot{"Slot 0", 0, 3, ResourceId{}}};
+    mesh.updateSlotBounds();
     return mesh;
 }
 
@@ -59,6 +63,7 @@ static Mesh makeFullMesh() {
     mesh.uv0 = {Vec2(0.0F, 0.0F), Vec2(1.0F, 0.0F), Vec2(1.0F, 1.0F), Vec2(0.0F, 1.0F), Vec2(0.5F, 0.25F)};
     mesh.indices = {0, 1, 2, 2, 3, 0, 3, 2, 4};
     mesh.slots = {MeshSlot{"Stone", 0, 6, STONE_MATERIAL_ID}, MeshSlot{"Glass", 6, 3, GLASS_MATERIAL_ID}};
+    mesh.updateSlotBounds();
     return mesh;
 }
 
@@ -79,6 +84,14 @@ static std::vector<std::byte> writeVersion1Mesh() {
     return bytes;
 }
 
+// Version 2 is version 3 without the slots' boxes, which are the last bytes of a mesh with one slot.
+static std::vector<std::byte> writeVersion2Mesh() {
+    std::vector<std::byte> bytes = writeMesh(makeTriangle());
+    bytes.resize(bytes.size() - 2 * sizeof(Vec3));
+    bytes[sizeof(std::uint32_t)] = std::byte{2};
+    return bytes;
+}
+
 static std::vector<std::byte> writeMeshWithStreamFlags(const std::uint32_t streams) {
     const Mesh triangle = makeTriangle();
     std::vector<std::byte> bytes;
@@ -94,6 +107,8 @@ static std::vector<std::byte> writeMeshWithStreamFlags(const std::uint32_t strea
     writer.write(static_cast<std::uint32_t>(0));
     writer.write(static_cast<std::uint32_t>(3));
     writer.write(static_cast<std::uint64_t>(0));
+    writer.write(triangle.slots[0].bounds.min);
+    writer.write(triangle.slots[0].bounds.max);
     return bytes;
 }
 
@@ -227,6 +242,88 @@ TEST_CASE("read refuses a version 1 mesh with BadVersion", "[core][mesh]") {
     CHECK(loaded == Mesh{});
 }
 
+TEST_CASE("read refuses a version 2 mesh with BadVersion", "[core][mesh]") {
+    Mesh loaded;
+
+    REQUIRE(loaded.read(writeVersion2Mesh()) == ReadError::BadVersion);
+
+    CHECK(loaded == Mesh{});
+}
+
+TEST_CASE("each slot's box holds the vertices its own indices name, and the mesh's box is their union", "[core][mesh][bounds]") {
+    Mesh written = makeFullMesh();
+    // No index names this vertex, so no box may hold it.
+    written.positions.push_back(Vec3(100.0F, 100.0F, 100.0F));
+    written.normals.push_back(Vec3(0.0F, 0.0F, 1.0F));
+    written.tangents.push_back(Vec4(1.0F, 0.0F, 0.0F, 1.0F));
+    written.uv0.push_back(Vec2(0.0F, 0.0F));
+    written.updateSlotBounds();
+
+    Mesh loaded;
+    REQUIRE(loaded.read(writeMesh(written)) == std::error_code{});
+
+    REQUIRE(loaded.slots.size() == 2);
+    CHECK(loaded.slots[0].bounds == Bounds{Vec3(0.0F, 0.0F, 0.0F), Vec3(1.0F, 1.0F, 0.0F)});
+    CHECK(loaded.slots[1].bounds == Bounds{Vec3(0.0F, 1.0F, 0.0F), Vec3(1.0F, 2.0F, 0.0F)});
+    CHECK(loaded.getBounds() == Bounds{Vec3(0.0F, 0.0F, 0.0F), Vec3(1.0F, 2.0F, 0.0F)});
+}
+
+TEST_CASE("a slot with no indices keeps an empty box, which adds nothing to the mesh's", "[core][mesh][bounds]") {
+    Mesh written = makeTriangle();
+    for (Vec3& position: written.positions) {
+        position += Vec3(10.0F, 20.0F, 30.0F);
+    }
+    written.slots = {MeshSlot{"Before", 0, 0, ResourceId{}}, MeshSlot{"Body", 0, 3, ResourceId{}}, MeshSlot{"After", 3, 0, ResourceId{}}};
+    written.updateSlotBounds();
+
+    Mesh loaded;
+    REQUIRE(loaded.read(writeMesh(written)) == std::error_code{});
+
+    CHECK(loaded == written);
+    CHECK(loaded.slots[0].bounds == Bounds{});
+    CHECK(loaded.slots[2].bounds == Bounds{});
+    CHECK(loaded.getBounds() == Bounds{Vec3(9.5F, 19.5F, 30.0F), Vec3(10.5F, 20.5F, 30.0F)});
+}
+
+TEST_CASE("a second update replaces a slot's box instead of growing it", "[core][mesh][bounds]") {
+    Mesh mesh = makeTriangle();
+    for (Vec3& position: mesh.positions) {
+        position *= 0.5F;
+    }
+
+    mesh.updateSlotBounds();
+
+    CHECK(mesh.getBounds() == Bounds{Vec3(-0.25F, -0.25F, 0.0F), Vec3(0.25F, 0.25F, 0.0F)});
+}
+
+TEST_CASE("read refuses a slot's box that its indices cannot have", "[core][mesh][bounds]") {
+    Mesh written = makeFullMesh();
+
+    SECTION("an empty box on a slot with indices, as when nobody updated the boxes") {
+        written.slots[1].bounds = {};
+    }
+
+    SECTION("a box inside out on one axis") {
+        written.slots[0].bounds.min.y = 2.0F;
+    }
+
+    SECTION("a NaN corner") {
+        written.slots[0].bounds.max.z = std::numeric_limits<float>::quiet_NaN();
+    }
+
+    SECTION("an infinite corner") {
+        written.slots[1].bounds.max.x = std::numeric_limits<float>::infinity();
+    }
+
+    SECTION("a box on a slot with no indices") {
+        written.slots.push_back(MeshSlot{"Unused", 9, 0, ResourceId{}, Bounds{Vec3(0.0F), Vec3(1.0F)}});
+    }
+
+    Mesh loaded;
+    REQUIRE(loaded.read(writeMesh(written)) == ReadError::Malformed);
+    CHECK(loaded == Mesh{});
+}
+
 TEST_CASE("read rejects a mesh whose bytes break the format and leaves the mesh untouched", "[core][mesh]") {
     std::vector<std::byte> bytes;
     std::error_code expected;
@@ -288,6 +385,8 @@ TEST_CASE("read rejects a mesh whose bytes break the format and leaves the mesh 
         writer.write(static_cast<std::uint32_t>(0));
         writer.write(static_cast<std::uint32_t>(3));
         writer.write(static_cast<std::uint64_t>(0));
+        writer.write(mesh.slots[0].bounds.min);
+        writer.write(mesh.slots[0].bounds.max);
         bytes = std::move(flagged);
         expected = ReadError::Malformed;
     }
@@ -306,7 +405,7 @@ TEST_CASE("read rejects a mesh whose bytes break the format and leaves the mesh 
 
     SECTION("a slot count larger than the bytes left") {
         bytes = writeMesh(makeTriangle());
-        const std::size_t slotSize = sizeof(std::uint32_t) + 6 + 2 * sizeof(std::uint32_t) + sizeof(std::uint64_t);
+        const std::size_t slotSize = sizeof(std::uint32_t) + 6 + 2 * sizeof(std::uint32_t) + sizeof(std::uint64_t) + 2 * sizeof(Vec3);
         const std::size_t slotCountOffset = bytes.size() - slotSize - sizeof(std::uint32_t);
         bytes[slotCountOffset] = std::byte{0xFF};
         bytes[slotCountOffset + 1] = std::byte{0xFF};
@@ -339,6 +438,7 @@ TEST_CASE("read rejects a mesh whose bytes break the format and leaves the mesh 
 TEST_CASE("the mesh loader lists every non-null default material and no null one", "[core][mesh][resources]") {
     Mesh written = makeFullMesh();
     written.slots = {MeshSlot{"Stone", 0, 3, STONE_MATERIAL_ID}, MeshSlot{"Bare", 3, 3, ResourceId{}}, MeshSlot{"Glass", 6, 3, GLASS_MATERIAL_ID}};
+    written.updateSlotBounds();
     Mesh payload;
     std::vector<ResourceId> dependencies{ResourceId{0x6D65736800000003}};
 
