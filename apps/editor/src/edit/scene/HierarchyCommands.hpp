@@ -64,6 +64,8 @@ namespace TechEngine {
 
         std::size_t getPositionAfter(const Scene& scene, Entity child, Entity anchor) const;
 
+        bool moveChild(Scene& scene, Entity child, std::size_t position) const;
+
         ReparentRecord captureReparent(const Scene& scene, Entity child) const;
     };
 

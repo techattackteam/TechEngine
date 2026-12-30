@@ -21,9 +21,12 @@ namespace TechEngine {
         Entity parent;
     };
 
+    static std::vector<Entity> getChildrenOrRoots(const Scene& scene, const Entity parent) {
+        return parent.valid() ? scene.getChildren(parent) : scene.getRoots();
+    }
+
     static std::size_t getSiblingPosition(const Scene& scene, const Entity entity) {
-        const Entity parent = scene.getParent(entity);
-        const std::vector<Entity> siblings = parent.valid() ? scene.getChildren(parent) : scene.getRoots();
+        const std::vector<Entity> siblings = getChildrenOrRoots(scene, scene.getParent(entity));
         return static_cast<std::size_t>(std::ranges::find(siblings, entity) - siblings.begin());
     }
 
@@ -124,24 +127,7 @@ namespace TechEngine {
             }
         }
 
-        if (!m_parent.valid()) {
-            for (const Entity child: m_children) {
-                if (!scene.getParent(child).valid()) {
-                    continue;
-                }
-                ReparentRecord record = captureReparent(scene, child);
-                const bool unparented = scene.unparent(child, ReparentMode::PreserveWorld);
-                if (!unparented) {
-                    TE_LOGGER_WARN("Failed to make entity {0} a root", child);
-                    continue;
-                }
-                edit.record(std::move(record));
-            }
-            edit.commit();
-            return;
-        }
-
-        if (!scene.contains(m_parent)) {
+        if (m_parent.valid() && !scene.contains(m_parent)) {
             TE_LOGGER_WARN("ReparentEntityCommand applied with a dead parent {0}", m_parent);
             return;
         }
@@ -154,9 +140,13 @@ namespace TechEngine {
         for (const Entity child: m_children) {
             const std::size_t position = getPositionAfter(scene, child, previous);
             ReparentRecord record = captureReparent(scene, child);
-            const bool parented = scene.setParent(child, m_parent, position, ReparentMode::PreserveWorld);
-            if (!parented) {
-                TE_LOGGER_WARN("Failed to reparent entity {0} under {1} at position {2}", child, m_parent, position);
+            if (record.oldParent == m_parent && record.oldPosition == position) {
+                previous = child;
+                continue;
+            }
+            const bool moved = moveChild(scene, child, position);
+            if (!moved) {
+                TE_LOGGER_WARN("ReparentEntityCommand failed to move entity {0} to position {1}", child, position);
                 continue;
             }
             previous = child;
@@ -181,7 +171,7 @@ namespace TechEngine {
     Entity ReparentEntityCommand::getInsertAnchor(const Scene& scene) const {
         Entity anchor;
         std::size_t kept = 0;
-        for (const Entity sibling: scene.getChildren(m_parent)) {
+        for (const Entity sibling: getChildrenOrRoots(scene, m_parent)) {
             if (kept == m_position) {
                 break;
             }
@@ -198,7 +188,7 @@ namespace TechEngine {
             return 0;
         }
         std::size_t position = 0;
-        for (const Entity sibling: scene.getChildren(m_parent)) {
+        for (const Entity sibling: getChildrenOrRoots(scene, m_parent)) {
             if (sibling == child) {
                 continue;
             }
@@ -208,6 +198,16 @@ namespace TechEngine {
             }
         }
         return position;
+    }
+
+    bool ReparentEntityCommand::moveChild(Scene& scene, const Entity child, const std::size_t position) const {
+        if (scene.getParent(child) == m_parent) {
+            return scene.reorderChild(child, position);
+        }
+        if (!m_parent.valid()) {
+            return scene.unparent(child, position, ReparentMode::PreserveWorld);
+        }
+        return scene.setParent(child, m_parent, position, ReparentMode::PreserveWorld);
     }
 
     ReparentRecord ReparentEntityCommand::captureReparent(const Scene& scene, const Entity child) const {

@@ -146,6 +146,10 @@ namespace TechEngine {
         return siblingsBefore;
     }
 
+    std::size_t EditorSnapshot::getRootCount() const {
+        return static_cast<std::size_t>(std::ranges::count(hierarchy, 0u, &HierarchyRow::depth));
+    }
+
     bool EditorSnapshot::resolveDrop(const Entity dragged, const Entity parent, const std::size_t gap, std::size_t& position) const {
         std::size_t draggedRow = 0;
         const bool found = findRow(dragged, draggedRow);
@@ -162,10 +166,6 @@ namespace TechEngine {
             position = gap;
             return true;
         }
-        // Roots have no order in Scene, so a root can only move under another entity.
-        if (!parent.valid()) {
-            return false;
-        }
         const std::size_t current = getSiblingIndexOfRow(draggedRow);
         position = current < gap ? gap - 1 : gap;
         return position != current;
@@ -176,7 +176,6 @@ namespace TechEngine {
             return false;
         }
 
-        bool anyChild = false;
         for (const Entity entity: dragged) {
             std::size_t row = 0;
             const bool found = findRow(entity, row);
@@ -190,29 +189,21 @@ namespace TechEngine {
             if (hierarchy[row].orderedByParent) {
                 return false;
             }
-
-            if (hierarchy[row].depth > 0) {
-                anyChild = true;
-            }
         }
 
-        // Roots have no order in Scene, so a drop at the root only moves the dragged entities that are children.
-        if (!parent.valid()) {
-            if (!anyChild) {
+        std::size_t firstRow = 0;
+        std::uint32_t childDepth = 0;
+        if (parent.valid()) {
+            std::size_t parentRow = 0;
+            const bool parentListed = findRow(parent, parentRow);
+            if (!parentListed) {
                 return false;
             }
-            position = 0;
-            return true;
+            firstRow = parentRow + 1;
+            childDepth = hierarchy[parentRow].depth + 1;
         }
-
-        std::size_t parentRow = 0;
-        const bool parentListed = findRow(parent, parentRow);
-        if (!parentListed) {
-            return false;
-        }
-        const std::uint32_t childDepth = hierarchy[parentRow].depth + 1;
         std::vector<Entity> children;
-        for (std::size_t row = parentRow + 1; row < hierarchy.size() && hierarchy[row].depth >= childDepth; row++) {
+        for (std::size_t row = firstRow; row < hierarchy.size() && hierarchy[row].depth >= childDepth; row++) {
             if (hierarchy[row].depth == childDepth) {
                 children.push_back(hierarchy[row].entity);
             }
