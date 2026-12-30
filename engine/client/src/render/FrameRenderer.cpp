@@ -92,6 +92,13 @@ namespace TechEngine {
         VertexBinding{ATTRIBUTE_BINDING, static_cast<std::uint32_t>(sizeof(GeometryAttributes))},
     };
 
+    static constexpr std::array<VertexAttribute, 1> DEPTH_ATTRIBUTES{
+        VertexAttribute{0, POSITION_BINDING, VertexFormat::Float3, 0},
+    };
+    static constexpr std::array<VertexBinding, 1> DEPTH_BINDINGS{
+        VertexBinding{POSITION_BINDING, static_cast<std::uint32_t>(sizeof(Vec3))},
+    };
+
     static constexpr std::uint32_t SHAPE_VERTEX_BINDING = 0;
 
     static constexpr std::array<VertexAttribute, 2> SHAPE_ATTRIBUTES{
@@ -110,6 +117,11 @@ namespace TechEngine {
     static constexpr const char* CUTOUT_DEFINE = "#define TE_ALPHA_CUTOUT\n";
 
     static constexpr const char* BLENDED_DEFINE = "#define TE_ALPHA_BLENDED\n";
+
+    static constexpr const char* DEPTH_ONLY_DEFINE = "#define TE_DEPTH_ONLY\n";
+
+    // The device refuses a program without a fragment stage.
+    static constexpr const char* DEPTH_ONLY_FRAGMENT = "void main() {}\n";
 
     static constexpr const char* MULTISAMPLE_DEFINE = "#define TE_MULTISAMPLE\n";
 
@@ -246,31 +258,54 @@ namespace TechEngine {
         TE_PROFILER_GPU_SITE(viewZone, "View");
         TE_PROFILER_GPU_SITE(windowZone, "Window");
         const bool isWindow = !view.target->displayTarget.valid();
+        const bool drawsShapes = view.drawShapes && m_shapePass.pipeline.valid() && frame.packet != nullptr;
+        const bool drawsGrid = view.drawGrid && m_gridPass.pipeline.valid();
+        bool drawsView = view.camera != nullptr && (m_prepared || drawsShapes || drawsGrid);
+        if (drawsView) {
+            const std::error_code uniformsError = writeViewUniforms(frame, copies, *view.camera, view);
+            if (uniformsError) {
+                TE_LOGGER_ERROR("A view was skipped because its uniforms were not written: {0}", uniformsError.message());
+                drawsView = false;
+            }
+        }
+        const bool drewDepth = drawsView && drawDepthPrePass(frame, copies, view);
+
         const LoadAction colorLoad = keepsColor ? LoadAction::Load : LoadAction::Clear;
-        RenderPassDescription pass{view.target->hdrTarget, view.extent, colorLoad, frame.clearColor, StoreAction::Store, LoadAction::Clear, 1.0F};
+        const LoadAction depthLoad = drewDepth ? LoadAction::Load : LoadAction::Clear;
+        RenderPassDescription pass{view.target->hdrTarget, view.extent, colorLoad, frame.clearColor, StoreAction::Store, depthLoad, 1.0F};
         pass.debugName = isWindow ? "Window" : "View";
         pass.gpuZone = isWindow ? &windowZone : &viewZone;
         m_device->beginRenderPass(pass);
 
-        const bool drawsShapes = view.drawShapes && m_shapePass.pipeline.valid() && frame.packet != nullptr;
-        const bool drawsGrid = view.drawGrid && m_gridPass.pipeline.valid();
-        if (view.camera != nullptr && (m_prepared || drawsShapes || drawsGrid)) {
-            const std::error_code uniformsError = writeViewUniforms(frame, copies, *view.camera, view);
-            if (uniformsError) {
-                TE_LOGGER_ERROR("A view was skipped because its uniforms were not written: {0}", uniformsError.message());
-            } else {
-                if (m_prepared) {
-                    drawScene(frame, copies, view.viewMode);
-                }
-                if (drawsGrid) {
-                    drawGrid();
-                }
-                if (drawsShapes) {
-                    drawShapes(frame, view.selection);
-                }
+        if (drawsView) {
+            m_device->bindUniformBuffer(FRAME_UNIFORM_BINDING, m_frameUniforms.buffer, 0, sizeof(ForwardFrameUniforms));
+            if (m_prepared) {
+                drawScene(frame, copies, getPipelines(view.viewMode, drewDepth));
+            }
+            if (drawsGrid) {
+                drawGrid();
+            }
+            if (drawsShapes) {
+                drawShapes(frame, view.selection);
             }
         }
         m_device->endRenderPass();
+    }
+
+    bool FrameRenderer::drawDepthPrePass(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view) {
+        TE_PROFILER_GPU_SITE(depthZone, "Depth pre-pass");
+        if (!m_prepared || !view.drawDepthPrePass || view.viewMode == ViewMode::Wireframe) {
+            return false;
+        }
+
+        RenderPassDescription pass{view.target->hdrTarget, view.extent, LoadAction::Load, frame.clearColor, StoreAction::Store, LoadAction::Clear, 1.0F, StoreAction::Store};
+        pass.debugName = "Depth pre-pass";
+        pass.gpuZone = &depthZone;
+        m_device->beginRenderPass(pass);
+        m_device->bindUniformBuffer(FRAME_UNIFORM_BINDING, m_frameUniforms.buffer, 0, sizeof(ForwardFrameUniforms));
+        drawBatches(frame, copies, m_forwardPrograms.depthPipelines, false);
+        m_device->endRenderPass();
+        return true;
     }
 
     std::error_code FrameRenderer::writeViewUniforms(const FrameView& frame, const GpuCopies& copies, const PacketCamera& camera, const ViewDraw& view) {
@@ -300,30 +335,34 @@ namespace TechEngine {
             uniforms.hasSun = 1;
         }
 
-        const std::error_code writeError = m_frameUniforms.write(*m_device, std::as_bytes(std::span{&uniforms, 1}));
-        if (writeError) {
-            return writeError;
-        }
-        m_device->bindUniformBuffer(FRAME_UNIFORM_BINDING, m_frameUniforms.buffer, 0, sizeof(ForwardFrameUniforms));
-        return {};
+        return m_frameUniforms.write(*m_device, std::as_bytes(std::span{&uniforms, 1}));
     }
 
-    void FrameRenderer::drawScene(const FrameView& frame, const GpuCopies& copies, const ViewMode mode) {
-        m_device->bindStorageBuffer(INSTANCE_WORLD_STORAGE_BINDING, m_instanceWorlds.buffer, 0, std::span{frame.instanceWorlds}.size_bytes());
-        m_device->bindStorageBuffer(DRAW_INSTANCE_STORAGE_BINDING, m_drawInstances.buffer, 0, std::span{m_drawList.getInstances()}.size_bytes());
+    void FrameRenderer::drawScene(const FrameView& frame, const GpuCopies& copies, const std::array<PipelineHandle, DRAW_BUCKET_COUNT>& pipelines) {
         m_device->bindStorageBuffer(MATERIAL_STORAGE_BINDING, copies.getMaterials().getBuffer(), 0, copies.getMaterials().getBufferSize());
         if (!m_lights.getLights().empty()) {
             m_device->bindStorageBuffer(LIGHT_STORAGE_BINDING, m_lightStream.buffer, 0, std::span{m_lights.getLights()}.size_bytes());
         }
 
         m_stats.views++;
+        drawBatches(frame, copies, pipelines, true);
+    }
+    void FrameRenderer::drawBatches(const FrameView& frame, const GpuCopies& copies, const std::span<const PipelineHandle> pipelines, const bool bindsAttributes) const {
+        m_device->bindStorageBuffer(INSTANCE_WORLD_STORAGE_BINDING, m_instanceWorlds.buffer, 0, std::span{frame.instanceWorlds}.size_bytes());
+        m_device->bindStorageBuffer(DRAW_INSTANCE_STORAGE_BINDING, m_drawInstances.buffer, 0, std::span{m_drawList.getInstances()}.size_bytes());
+
         const GeometryBuffers& geometry = copies.getGeometry();
-        const std::array<PipelineHandle, DRAW_BUCKET_COUNT>& pipelines = getPipelines(mode);
         for (const DrawBatch& batch: m_drawList.getBatches()) {
-            m_device->bindPipeline(pipelines[static_cast<std::size_t>(batch.bucket)]);
+            const std::size_t bucket = static_cast<std::size_t>(batch.bucket);
+            if (bucket >= pipelines.size()) {
+                continue;
+            }
+            m_device->bindPipeline(pipelines[bucket]);
             const GeometryBlock& block = geometry.getBlock(batch.block);
             m_device->bindVertexBuffer(POSITION_BINDING, block.positionsBuffer, 0);
-            m_device->bindVertexBuffer(ATTRIBUTE_BINDING, block.attributesBuffer, 0);
+            if (bindsAttributes) {
+                m_device->bindVertexBuffer(ATTRIBUTE_BINDING, block.attributesBuffer, 0);
+            }
             m_device->bindIndexBuffer(block.indexBuffer);
             m_device->drawIndexedIndirect(m_commands.buffer, batch.firstCommand * sizeof(IndexedIndirectCommand), batch.commandCount);
         }
@@ -415,18 +454,43 @@ namespace TechEngine {
             abandonPrograms("blended program", blendedError, built);
             return;
         }
+        const std::string depthOnlyVertex = std::string(SHADER_PREAMBLE) + DEPTH_ONLY_DEFINE + std::string(vertexSource);
+        const std::string depthOnlyFragment = std::string(SHADER_PREAMBLE) + DEPTH_ONLY_FRAGMENT;
+        const std::error_code depthOnlyError = m_device->createProgram(ProgramDescription{depthOnlyVertex, depthOnlyFragment}, built.depthOnly);
+        if (depthOnlyError) {
+            abandonPrograms("depth-only program", depthOnlyError, built);
+            return;
+        }
+
         for (std::size_t bucket = 0; bucket < DRAW_BUCKET_COUNT; bucket++) {
-            const PipelineDescription pipeline = describePipeline(static_cast<DrawBucket>(bucket), built.forward, built.cutout, built.blended, FillMode::Solid);
+            const PipelineDescription pipeline = describePipeline(static_cast<DrawBucket>(bucket), built.forward, built.cutout, built.blended, FillMode::Solid, false);
             const std::error_code pipelineError = m_device->createPipeline(pipeline, built.pipelines[bucket]);
             if (pipelineError) {
                 abandonPrograms("pipeline", pipelineError, built);
                 return;
             }
-            const PipelineDescription wireframePipeline = describePipeline(static_cast<DrawBucket>(bucket), built.forward, built.cutout, built.blended, FillMode::Line);
+
+            const PipelineDescription wireframePipeline = describePipeline(static_cast<DrawBucket>(bucket), built.forward, built.cutout, built.blended, FillMode::Line, false);
             const std::error_code wireframeError = m_device->createPipeline(wireframePipeline, built.wireframePipelines[bucket]);
             if (wireframeError) {
                 abandonPrograms("wireframe pipeline", wireframeError, built);
                 return;
+            }
+
+            const PipelineDescription afterDepthPipeline = describePipeline(static_cast<DrawBucket>(bucket), built.forward, built.cutout, built.blended, FillMode::Solid, true);
+            const std::error_code afterDepthError = m_device->createPipeline(afterDepthPipeline, built.afterDepthPipelines[bucket]);
+            if (afterDepthError) {
+                abandonPrograms("after-depth pipeline", afterDepthError, built);
+                return;
+            }
+
+            if (bucket < OPAQUE_BUCKET_COUNT) {
+                const PipelineDescription depthPipeline = describeDepthPipeline(static_cast<DrawBucket>(bucket), built.depthOnly);
+                const std::error_code depthError = m_device->createPipeline(depthPipeline, built.depthPipelines[bucket]);
+                if (depthError) {
+                    abandonPrograms("depth pipeline", depthError, built);
+                    return;
+                }
             }
         }
         destroyPrograms(m_forwardPrograms);
@@ -434,13 +498,17 @@ namespace TechEngine {
     }
 
     void FrameRenderer::destroyPrograms(ForwardPrograms& programs) {
-        for (std::array<PipelineHandle, DRAW_BUCKET_COUNT>* set: {&programs.pipelines, &programs.wireframePipelines}) {
-            for (PipelineHandle& pipeline: *set) {
+        for (const std::span<PipelineHandle> set: {std::span<PipelineHandle>{programs.pipelines}, std::span<PipelineHandle>{programs.wireframePipelines}, std::span<PipelineHandle>{programs.depthPipelines}, std::span<PipelineHandle>{programs.afterDepthPipelines}}) {
+            for (PipelineHandle& pipeline: set) {
                 if (pipeline.valid()) {
                     m_device->destroyPipeline(pipeline);
                     pipeline = {};
                 }
             }
+        }
+        if (programs.depthOnly.valid()) {
+            m_device->destroyProgram(programs.depthOnly);
+            programs.depthOnly = {};
         }
         if (programs.blended.valid()) {
             m_device->destroyProgram(programs.blended);
@@ -517,9 +585,11 @@ namespace TechEngine {
         destroyPrograms(built);
     }
 
-    const std::array<PipelineHandle, DRAW_BUCKET_COUNT>& FrameRenderer::getPipelines(const ViewMode mode) const {
+    const std::array<PipelineHandle, DRAW_BUCKET_COUNT>& FrameRenderer::getPipelines(const ViewMode mode, const bool drewDepth) const {
         if (mode == ViewMode::Wireframe) {
             return m_forwardPrograms.wireframePipelines;
+        } else if (drewDepth) {
+            return m_forwardPrograms.afterDepthPipelines;
         } else {
             return m_forwardPrograms.pipelines;
         }
@@ -620,7 +690,7 @@ namespace TechEngine {
         m_device->endRenderPass();
     }
 
-    PipelineDescription FrameRenderer::describePipeline(const DrawBucket bucket, const ProgramHandle forward, const ProgramHandle cutout, const ProgramHandle blended, const FillMode fill) {
+    PipelineDescription FrameRenderer::describePipeline(const DrawBucket bucket, const ProgramHandle forward, const ProgramHandle cutout, const ProgramHandle blended, const FillMode fill, const bool afterDepthPrePass) {
         PipelineDescription description;
         description.vertexLayout = VertexLayout{GEOMETRY_ATTRIBUTES, GEOMETRY_BINDINGS};
         const bool isCutout = bucket == DrawBucket::Cutout || bucket == DrawBucket::CutoutMirrored || bucket == DrawBucket::CutoutDoubleSided || bucket == DrawBucket::CutoutDoubleSidedMirrored;
@@ -632,10 +702,22 @@ namespace TechEngine {
         description.program = isCutout ? cutout : (isBlended ? blended : forward);
         description.cull = isDoubleSided ? CullMode::None : CullMode::Back;
         description.frontFace = isMirrored ? FrontFace::Clockwise : FrontFace::CounterClockwise;
-        description.depth = DepthState{true, !isBlended, CompareOp::Less};
+        const bool isOpaque = !isCutout && !isBlended;
+        if (afterDepthPrePass && isOpaque) {
+            description.depth = DepthState{true, false, CompareOp::LessOrEqual};
+        } else {
+            description.depth = DepthState{true, !isBlended, CompareOp::Less};
+        }
         description.blend = isBlended ? BlendMode::AlphaBlend : BlendMode::Opaque;
         description.fill = fill;
         description.alphaToCoverage = isCutout;
+        return description;
+    }
+
+    PipelineDescription FrameRenderer::describeDepthPipeline(const DrawBucket bucket, const ProgramHandle depthOnly) {
+        PipelineDescription description = describePipeline(bucket, depthOnly, depthOnly, depthOnly, FillMode::Solid, false);
+        description.vertexLayout = VertexLayout{DEPTH_ATTRIBUTES, DEPTH_BINDINGS};
+        description.writesColor = false;
         return description;
     }
 

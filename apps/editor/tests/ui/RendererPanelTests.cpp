@@ -182,3 +182,17 @@ TEST_CASE("the Debug section previews another tonemap for the scene view, and pi
     CHECK_FALSE(imgui.options.overridesTonemap);
     CHECK_FALSE(imgui.options.overridesAntiAliasing);
 }
+
+TEST_CASE("the Debug section's Depth pre-pass box starts ticked, and each click turns it over", "[editor][ui][renderer]") {
+    RendererPanelImGui imgui;
+    REQUIRE(imgui.options.drawDepthPrePass);
+
+    for (const bool expected: {false, true}) {
+        imgui.frame();
+        ImGuiWindow* window = ImGui::FindWindowByName(imgui.panel.getName().c_str());
+        REQUIRE(window != nullptr);
+        ImGui::ActivateItemByID(window->GetID("Depth pre-pass"));
+        imgui.frames(2);
+        CHECK(imgui.options.drawDepthPrePass == expected);
+    }
+}

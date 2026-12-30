@@ -11,7 +11,8 @@
 namespace TechEngine {
     enum class MaterialAlphaMode : std::uint8_t;
 
-    // The enumerator order is the draw order: build() sorts by it, so blended stays last.
+    // The enumerator order is the draw order: build() sorts by it, so blended stays last. The depth pre-pass draws the first
+    // OPAQUE_BUCKET_COUNT, so the opaque ones stay first.
     enum class DrawBucket : std::uint8_t {
         Opaque,
         OpaqueMirrored,
@@ -28,6 +29,8 @@ namespace TechEngine {
     };
 
     inline constexpr std::size_t DRAW_BUCKET_COUNT = 12;
+
+    inline constexpr std::size_t OPAQUE_BUCKET_COUNT = 4;
 
     struct DrawItem {
         std::uint32_t block = 0;

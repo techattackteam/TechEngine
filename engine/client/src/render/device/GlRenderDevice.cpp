@@ -409,7 +409,7 @@ namespace TechEngine {
             glVertexArrayAttribBinding(vertexArray, attribute.location, attribute.binding);
         }
 
-        out = m_objects.addPipeline(GpuPipeline{vertexArray, description.program, strides, description.topology, description.cull, description.frontFace, description.depth, description.blend, description.fill, description.alphaToCoverage});
+        out = m_objects.addPipeline(GpuPipeline{vertexArray, description.program, strides, description.topology, description.cull, description.frontFace, description.depth, description.blend, description.fill, description.alphaToCoverage, description.writesColor});
 
         return {};
     }
@@ -477,6 +477,7 @@ namespace TechEngine {
         glScissor(0, 0, extent.width, extent.height);
 
         if (description.colorLoad == LoadAction::Clear) {
+            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
             glClearBufferfv(GL_COLOR, 0, description.clearColor.data());
         }
         if (description.depthLoad == LoadAction::Clear && (renderTarget == nullptr || renderTarget->depth.valid())) {
@@ -603,6 +604,9 @@ namespace TechEngine {
         } else {
             glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
         }
+
+        GLboolean drawColor = gpuPipeline->writesColor ? GL_TRUE : GL_FALSE;
+        glColorMask(drawColor, drawColor, drawColor, drawColor);
 
         glUseProgram(gpuProgram->id);
         glBindVertexArray(gpuPipeline->vertexArray);

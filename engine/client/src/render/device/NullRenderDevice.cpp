@@ -175,7 +175,7 @@ namespace TechEngine {
         if (descriptionError) {
             return descriptionError;
         }
-        out = m_objects.addPipeline(GpuPipeline{0, description.program, strides, description.topology, description.cull, description.frontFace, description.depth, description.blend, description.fill, description.alphaToCoverage});
+        out = m_objects.addPipeline(GpuPipeline{0, description.program, strides, description.topology, description.cull, description.frontFace, description.depth, description.blend, description.fill, description.alphaToCoverage, description.writesColor});
         return {};
     }
 

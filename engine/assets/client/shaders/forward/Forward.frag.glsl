@@ -160,6 +160,12 @@ bool getShownData(SurfaceInputs surface, out vec3 data) {
         data = vec3(surface.occlusion);
         return true;
     }
+    if (viewMode == VIEW_MODE_DEPTH) {
+        // The distance along the view, black at the camera and white at the far plane. Its logarithm keeps the near metres apart.
+        float viewDepth = 1.0 / gl_FragCoord.w;
+        data = vec3(log2(1.0 + viewDepth) / log2(1.0 + farPlane));
+        return true;
+    }
     return false;
 }
 

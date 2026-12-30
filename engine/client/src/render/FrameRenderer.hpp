@@ -37,8 +37,12 @@ namespace TechEngine {
         ProgramHandle forward;
         ProgramHandle cutout;
         ProgramHandle blended;
+        ProgramHandle depthOnly;
         std::array<PipelineHandle, DRAW_BUCKET_COUNT> pipelines{};
         std::array<PipelineHandle, DRAW_BUCKET_COUNT> wireframePipelines{};
+        std::array<PipelineHandle, OPAQUE_BUCKET_COUNT> depthPipelines{};
+        // For a forward pass that loads the pre-pass's depth.
+        std::array<PipelineHandle, DRAW_BUCKET_COUNT> afterDepthPipelines{};
     };
 
     struct ViewDraw {
@@ -53,6 +57,7 @@ namespace TechEngine {
         ViewMode viewMode = ViewMode::Lit;
         bool overridesTonemap = false;
         Tonemap tonemap = Tonemap::PbrNeutral;
+        bool drawDepthPrePass = true;
     };
 
     class FrameRenderer {
@@ -146,7 +151,7 @@ namespace TechEngine {
 
         void abandonPrograms(const char* step, const std::error_code& error, ForwardPrograms& built);
 
-        const std::array<PipelineHandle, DRAW_BUCKET_COUNT>& getPipelines(ViewMode mode) const;
+        const std::array<PipelineHandle, DRAW_BUCKET_COUNT>& getPipelines(ViewMode mode, bool drewDepth) const;
 
         // True when it drew, so the forward pass keeps the image's colour instead of clearing it.
         bool drawSky(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view);
@@ -156,10 +161,15 @@ namespace TechEngine {
 
         void drawForward(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view, bool keepsColor);
 
+        // True when it drew, so the forward pass keeps the depth instead of clearing it. Needs the view's uniforms written.
+        bool drawDepthPrePass(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view);
+
         std::error_code writeViewUniforms(const FrameView& frame, const GpuCopies& copies, const PacketCamera& camera, const ViewDraw& view);
 
         // Only inside a forward pass whose view uniforms are bound.
-        void drawScene(const FrameView& frame, const GpuCopies& copies, ViewMode mode);
+        void drawScene(const FrameView& frame, const GpuCopies& copies, const std::array<PipelineHandle, DRAW_BUCKET_COUNT>& pipelines);
+
+        void drawBatches(const FrameView& frame, const GpuCopies& copies, const std::span<const PipelineHandle> pipelines, const bool bindsAttributes) const;
 
         void drawShapes(const FrameView& frame, std::span<const Entity> selection);
 
@@ -172,7 +182,9 @@ namespace TechEngine {
 
         void renderDfgTable();
 
-        static PipelineDescription describePipeline(DrawBucket bucket, ProgramHandle forward, ProgramHandle cutout, ProgramHandle blended, FillMode fill);
+        static PipelineDescription describePipeline(DrawBucket bucket, ProgramHandle forward, ProgramHandle cutout, ProgramHandle blended, FillMode fill, bool afterDepthPrePass);
+
+        static PipelineDescription describeDepthPipeline(DrawBucket bucket, ProgramHandle depthOnly);
 
         static PipelineDescription describeShapePipeline();
 

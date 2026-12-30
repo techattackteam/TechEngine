@@ -8,6 +8,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -182,4 +183,15 @@ TEST_CASE("a world with one or three negative scales is mirrored, and a rotation
     CHECK(DrawList::isMirrored(glm::scale(identity, Vec3{-1.0f, 1.0f, 1.0f})));
     CHECK(DrawList::isMirrored(glm::scale(identity, Vec3{-2.0f, -0.5f, -3.0f})));
     CHECK(DrawList::isMirrored(glm::rotate(glm::scale(identity, Vec3{1.0f, 1.0f, -1.0f}), glm::radians(30.0f), Vec3{1.0f, 0.0f, 0.0f})));
+}
+
+TEST_CASE("only opaque materials take a bucket under OPAQUE_BUCKET_COUNT, which is what the depth pre-pass draws", "[client][render][draw]") {
+    for (const bool doubleSided: {false, true}) {
+        for (const bool mirrored: {false, true}) {
+            CAPTURE(doubleSided, mirrored);
+            CHECK(static_cast<std::size_t>(DrawList::selectBucket(MaterialAlphaMode::Opaque, doubleSided, mirrored)) < TechEngine::OPAQUE_BUCKET_COUNT);
+            CHECK(static_cast<std::size_t>(DrawList::selectBucket(MaterialAlphaMode::Cutout, doubleSided, mirrored)) >= TechEngine::OPAQUE_BUCKET_COUNT);
+            CHECK(static_cast<std::size_t>(DrawList::selectBucket(MaterialAlphaMode::Blended, doubleSided, mirrored)) >= TechEngine::OPAQUE_BUCKET_COUNT);
+        }
+    }
 }

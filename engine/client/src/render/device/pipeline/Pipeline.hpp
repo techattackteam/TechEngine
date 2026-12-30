@@ -35,6 +35,7 @@ namespace TechEngine {
         BlendMode blend = BlendMode::Opaque;
         FillMode fill = FillMode::Solid;
         bool alphaToCoverage = false;
+        bool writesColor = true;
     };
 
     struct GpuPipeline {
@@ -48,5 +49,6 @@ namespace TechEngine {
         BlendMode blend = BlendMode::Opaque;
         FillMode fill = FillMode::Solid;
         bool alphaToCoverage = false;
+        bool writesColor = true;
     };
 }

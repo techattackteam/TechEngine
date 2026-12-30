@@ -943,3 +943,30 @@ TEST_CASE("readBuffer on the null device fills zeros in the range it was given, 
     CHECK(afterStale == 3);
     CHECK(isAll(untouched, std::byte{0xFF}));
 }
+
+TEST_CASE("A pass that clears after a pipeline that writes no colour opens and closes with no check on the null device", "[client][render][window]") {
+    NullDeviceFixture fixture;
+    NullDeviceScene scene;
+    scene.create(fixture.device);
+    REQUIRE(scene.error == std::error_code{});
+    TechEngine::PipelineDescription colorlessDescription = scene.pipelineDescription();
+    colorlessDescription.depth = TechEngine::DepthState{true, true, TechEngine::CompareOp::Less};
+    colorlessDescription.writesColor = false;
+    TechEngine::PipelineHandle colorless;
+    REQUIRE(fixture.device.createPipeline(colorlessDescription, colorless) == std::error_code{});
+
+    const TechEngineTests::AssertHandlerGuard asserts;
+    for (const TechEngine::PipelineHandle pipeline: {colorless, scene.pipeline, colorless}) {
+        TechEngine::RenderPassDescription pass = scene.pass();
+        pass.colorLoad = TechEngine::LoadAction::Clear;
+        pass.depthLoad = TechEngine::LoadAction::Clear;
+        fixture.device.beginRenderPass(pass);
+        fixture.device.bindPipeline(pipeline);
+        fixture.device.bindVertexBuffer(0, scene.vertices, 0);
+        fixture.device.bindIndexBuffer(scene.indices);
+        fixture.device.drawIndexed(3, 0, 0);
+        fixture.device.endRenderPass();
+    }
+
+    CHECK(TechEngineTests::g_fired.empty());
+}
