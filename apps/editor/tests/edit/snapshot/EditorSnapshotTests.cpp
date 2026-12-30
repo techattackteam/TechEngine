@@ -49,6 +49,14 @@ static EditorSnapshot twoRoots() {
     return snapshot;
 }
 
+static constexpr Entity LAST_ROOT{5, 0};
+
+static EditorSnapshot threeRoots() {
+    EditorSnapshot snapshot = twoRoots();
+    snapshot.hierarchy.push_back(row(LAST_ROOT, 0, 0));
+    return snapshot;
+}
+
 static constexpr Entity PARENT{10, 0};
 static constexpr Entity FIRST{11, 0};
 static constexpr Entity SECOND{12, 0};
@@ -234,13 +242,42 @@ TEST_CASE("a drop into the dragged entity's own subtree is refused", "[editor][e
     CHECK(position == 99);
 }
 
-TEST_CASE("only a child can be dropped at the root, because roots have no order", "[editor][edit]") {
-    const EditorSnapshot snapshot = twoRoots();
+TEST_CASE("a drop at the root counts the position among the other roots", "[editor][edit]") {
+    const EditorSnapshot snapshot = threeRoots();
     std::size_t position = 99;
 
-    CHECK(snapshot.resolveDrop(CHILD, Entity{}, 0, position));
-    CHECK_FALSE(snapshot.resolveDrop(OTHER_ROOT, Entity{}, 0, position));
-    CHECK_FALSE(snapshot.resolveDrop(ROOT, Entity{}, 1, position));
+    SECTION("a root moving down lands one gap earlier") {
+        REQUIRE(snapshot.resolveDrop(ROOT, Entity{}, 2, position));
+        CHECK(position == 1);
+        REQUIRE(snapshot.resolveDrop(ROOT, Entity{}, 3, position));
+        CHECK(position == 2);
+    }
+
+    SECTION("a root moving up keeps the gap") {
+        REQUIRE(snapshot.resolveDrop(LAST_ROOT, Entity{}, 0, position));
+        CHECK(position == 0);
+        REQUIRE(snapshot.resolveDrop(LAST_ROOT, Entity{}, 1, position));
+        CHECK(position == 1);
+    }
+
+    SECTION("a child keeps the gap, wherever its own root is") {
+        REQUIRE(snapshot.resolveDrop(CHILD, Entity{}, 0, position));
+        CHECK(position == 0);
+        REQUIRE(snapshot.resolveDrop(GRANDCHILD, Entity{}, 3, position));
+        CHECK(position == 3);
+    }
+
+    SECTION("the gaps just above and below the dragged root change nothing") {
+        CHECK_FALSE(snapshot.resolveDrop(OTHER_ROOT, Entity{}, 1, position));
+        CHECK_FALSE(snapshot.resolveDrop(OTHER_ROOT, Entity{}, 2, position));
+        CHECK_FALSE(snapshot.resolveDrop(LAST_ROOT, Entity{}, 3, position));
+    }
+}
+
+TEST_CASE("the root count leaves out every deeper row", "[editor][edit]") {
+    CHECK(threeRoots().getRootCount() == 3);
+    CHECK(threeSiblings().getRootCount() == 1);
+    CHECK(EditorSnapshot{}.getRootCount() == 0);
 }
 
 TEST_CASE("a drop of an entity the snapshot does not list is refused", "[editor][edit]") {
@@ -341,23 +378,36 @@ TEST_CASE("a drop of several with one the snapshot does not list is refused", "[
     CHECK(position == 99);
 }
 
-TEST_CASE("a drop of several at the root is allowed while one of them is a child", "[editor][edit]") {
-    const EditorSnapshot snapshot = twoRoots();
+TEST_CASE("a drop of several at the root counts the position among the roots that are not dragged", "[editor][edit]") {
+    const EditorSnapshot snapshot = threeRoots();
     std::size_t position = 99;
 
-    SECTION("two children") {
-        REQUIRE(snapshot.resolveDrop(std::vector<Entity>{GRANDCHILD, SECOND_CHILD}, Entity{}, 0, position));
+    SECTION("two roots to the end") {
+        REQUIRE(snapshot.resolveDrop(std::vector<Entity>{ROOT, OTHER_ROOT}, Entity{}, 3, position));
+        CHECK(position == 1);
+    }
+
+    SECTION("the first and the last root around the one between them") {
+        REQUIRE(snapshot.resolveDrop(std::vector<Entity>{ROOT, LAST_ROOT}, Entity{}, 1, position));
         CHECK(position == 0);
+        REQUIRE(snapshot.resolveDrop(std::vector<Entity>{ROOT, LAST_ROOT}, Entity{}, 2, position));
+        CHECK(position == 1);
+    }
+
+    SECTION("two children between two roots") {
+        REQUIRE(snapshot.resolveDrop(std::vector<Entity>{GRANDCHILD, SECOND_CHILD}, Entity{}, 1, position));
+        CHECK(position == 1);
     }
 
     SECTION("a child beside a root") {
-        REQUIRE(snapshot.resolveDrop(std::vector<Entity>{SECOND_CHILD, OTHER_ROOT}, Entity{}, 0, position));
-        CHECK(position == 0);
+        REQUIRE(snapshot.resolveDrop(std::vector<Entity>{SECOND_CHILD, OTHER_ROOT}, Entity{}, 2, position));
+        CHECK(position == 1);
     }
 
-    SECTION("only roots") {
+    SECTION("roots that stay where they are") {
         CHECK_FALSE(snapshot.resolveDrop(std::vector<Entity>{ROOT, OTHER_ROOT}, Entity{}, 0, position));
-        CHECK(position == 99);
+        CHECK_FALSE(snapshot.resolveDrop(std::vector<Entity>{ROOT, OTHER_ROOT}, Entity{}, 2, position));
+        CHECK_FALSE(snapshot.resolveDrop(std::vector<Entity>{OTHER_ROOT, LAST_ROOT}, Entity{}, 3, position));
     }
 }
 

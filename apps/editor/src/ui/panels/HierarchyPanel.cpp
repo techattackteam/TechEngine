@@ -388,7 +388,7 @@ namespace TechEngine {
             std::vector<Entity> dragged;
             std::size_t position = 0;
             const bool dragging = peekEntityDrag(dragged);
-            const bool allowed = dragging && resolveDraggedDrop(snapshot, dragged, Entity{}, 0, position);
+            const bool allowed = dragging && resolveDraggedDrop(snapshot, dragged, Entity{}, snapshot.getRootCount(), position);
             if (allowed) {
                 drawRootInsertionLine();
                 acceptDrop(std::move(dragged), Entity{}, position, false);

@@ -108,8 +108,7 @@ namespace TechEngine {
     };
 
     struct EditorSnapshot {
-        // Depth-first: a row's subtree is the run of rows after it with a greater depth. Roots come
-        // in storage order, which changes when an entity is destroyed or moves to another archetype.
+        // Depth-first: a row's subtree is the run of rows after it with a greater depth.
         std::vector<HierarchyRow> hierarchy;
         std::vector<Entity> selection;
         Entity active;
@@ -177,12 +176,14 @@ namespace TechEngine {
 
         std::size_t getSiblingIndexOfRow(std::size_t row) const;
 
+        std::size_t getRootCount() const;
+
         // gap counts parent's children as drawn, dragged included; Scene counts a position among
         // the other children, so a move down inside the same parent lands one gap earlier.
+        // With an invalid parent, both count the roots.
         bool resolveDrop(Entity dragged, Entity parent, std::size_t gap, std::size_t& position) const;
 
-        // dragged is in hierarchy order. position counts among parent's children that are not dragged. A drop at the
-        // root is allowed while any dragged entity is a child, and its position is 0.
+        // dragged is in hierarchy order. position counts among parent's children that are not dragged.
         bool resolveDrop(std::span<const Entity> dragged, Entity parent, std::size_t gap, std::size_t& position) const;
 
         // Hierarchy order; an entity with a selected ancestor, or one this snapshot does not list, is left out.

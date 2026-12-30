@@ -482,32 +482,107 @@ TEST_CASE("a move of several skips a child the scene refuses, moves the rest and
     CHECK(findRecord<ReparentRecord>(edit.session.getRecords(), last) != nullptr);
 }
 
-TEST_CASE("a move of several to the root skips the entities that are already roots", "[editor][edit][commands]") {
+TEST_CASE("a move of one entity to the root counts the position among the other roots", "[editor][edit][commands]") {
+    EditTestScene edit;
+    const Entity first = edit.createNamed("First");
+    const Entity child = edit.createNamed("Child", first);
+    const Entity second = edit.createNamed("Second");
+    const Entity third = edit.createNamed("Third");
+    const std::uint64_t before = edit.snapshot().editRevision;
+
+    SECTION("a root moving down") {
+        ReparentEntityCommand{edit.session, edit.getRegistry(), {first}, Entity{}, 1}.apply(edit.scene);
+
+        CHECK(edit.scene.getRoots() == std::vector<Entity>{second, first, third});
+        CHECK(edit.scene.getParent(child) == first);
+    }
+
+    SECTION("a root moving to the end") {
+        ReparentEntityCommand{edit.session, edit.getRegistry(), {first}, Entity{}, 2}.apply(edit.scene);
+
+        CHECK(edit.scene.getRoots() == std::vector<Entity>{second, third, first});
+    }
+
+    SECTION("a root moving to the top") {
+        ReparentEntityCommand{edit.session, edit.getRegistry(), {third}, Entity{}, 0}.apply(edit.scene);
+
+        CHECK(edit.scene.getRoots() == std::vector<Entity>{third, first, second});
+    }
+
+    SECTION("a child landing between two roots") {
+        ReparentEntityCommand{edit.session, edit.getRegistry(), {child}, Entity{}, 1}.apply(edit.scene);
+
+        CHECK(edit.scene.getRoots() == std::vector<Entity>{first, child, second, third});
+    }
+
+    SECTION("a child landing last") {
+        ReparentEntityCommand{edit.session, edit.getRegistry(), {child}, Entity{}, 3}.apply(edit.scene);
+
+        CHECK(edit.scene.getRoots() == std::vector<Entity>{first, second, third, child});
+    }
+
+    CHECK(edit.session.getRecords().size() == 1);
+    CHECK(edit.session.getTransactions().size() == 1);
+    CHECK(edit.snapshot().editRevision == before + 1);
+}
+
+TEST_CASE("a move of several to the root puts roots and children together, in their order", "[editor][edit][commands]") {
+    EditTestScene edit;
+    const Entity first = edit.createNamed("First");
+    const Entity parent = edit.createNamed("Parent");
+    const Entity child = edit.createNamed("Child", parent);
+    const Entity last = edit.createNamed("Last");
+
+    SECTION("a root and a child to the end") {
+        ReparentEntityCommand{edit.session, edit.getRegistry(), {first, child}, Entity{}, 2}.apply(edit.scene);
+
+        CHECK(edit.scene.getRoots() == std::vector<Entity>{parent, last, first, child});
+        CHECK(edit.session.getRecords().size() == 2);
+    }
+
+    SECTION("a child and a root to the top") {
+        ReparentEntityCommand{edit.session, edit.getRegistry(), {child, last}, Entity{}, 0}.apply(edit.scene);
+
+        CHECK(edit.scene.getRoots() == std::vector<Entity>{child, last, first, parent});
+        CHECK(edit.session.getRecords().size() == 2);
+    }
+
+    CHECK(edit.scene.getChildren(parent).empty());
+    CHECK(edit.session.getTransactions().size() == 1);
+}
+
+TEST_CASE("an entity that a move leaves in place has no record", "[editor][edit][commands][records]") {
     EditTestScene edit;
     const Entity root = edit.createNamed("Root");
     const Entity parent = edit.createNamed("Parent");
     const Entity child = edit.createNamed("Child", parent);
-    const EditorSnapshot before = edit.snapshot();
+    const Entity sibling = edit.createNamed("Sibling", parent);
+    const std::uint64_t before = edit.snapshot().editRevision;
 
-    SECTION("a root beside a child moves only the child") {
-        ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {root, child}, Entity{}, 0};
-        reparent.apply(edit.scene);
+    SECTION("a root beside a child that becomes the next root") {
+        ReparentEntityCommand{edit.session, edit.getRegistry(), {root, child}, Entity{}, 0}.apply(edit.scene);
 
-        CHECK_FALSE(edit.scene.getParent(child).valid());
-        CHECK(edit.scene.getChildren(parent).empty());
-        CHECK(edit.snapshot().editRevision > before.editRevision);
+        CHECK(edit.scene.getRoots() == std::vector<Entity>{root, child, parent});
+        CHECK(edit.session.getRecords().size() == 1);
+        CHECK(findRecord<ReparentRecord>(edit.session.getRecords(), child) != nullptr);
+        CHECK(edit.snapshot().editRevision == before + 1);
     }
 
-    SECTION("only roots change nothing") {
-        ReparentEntityCommand reparent{edit.session, edit.getRegistry(), {root, parent}, Entity{}, 0};
-        reparent.apply(edit.scene);
+    SECTION("only roots, all in place") {
+        ReparentEntityCommand{edit.session, edit.getRegistry(), {root, parent}, Entity{}, 0}.apply(edit.scene);
 
-        CHECK(edit.scene.getParent(child) == parent);
-        CHECK(edit.snapshot().editRevision == before.editRevision);
+        CHECK(edit.scene.getRoots() == std::vector<Entity>{root, parent});
+        CHECK(edit.session.getRecords().empty());
+        CHECK(edit.snapshot().editRevision == before);
     }
 
-    CHECK_FALSE(edit.scene.getParent(root).valid());
-    CHECK_FALSE(edit.scene.getParent(parent).valid());
+    SECTION("only children, all in place") {
+        ReparentEntityCommand{edit.session, edit.getRegistry(), {child, sibling}, parent, 0}.apply(edit.scene);
+
+        CHECK(edit.scene.getChildren(parent) == std::vector<Entity>{child, sibling});
+        CHECK(edit.session.getRecords().empty());
+        CHECK(edit.snapshot().editRevision == before);
+    }
 }
 
 TEST_CASE("a move into any moved subtree is refused and moves none of them", "[editor][edit][commands]") {
@@ -1050,6 +1125,14 @@ TEST_CASE("reparent records the parent, the position and the local transform it 
         REQUIRE(edit.scene.getChildren(holder)[0] == moved);
     }
 
+    SECTION("among the roots") {
+        recorded = looseRoot;
+        oldParent = Entity{};
+        oldPosition = 2;
+        ReparentEntityCommand{edit.session, edit.getRegistry(), {looseRoot}, Entity{}, 0}.apply(edit.scene);
+        REQUIRE(edit.scene.getRoots()[0] == looseRoot);
+    }
+
     SECTION("from the root") {
         recorded = looseRoot;
         oldParent = Entity{};
@@ -1092,6 +1175,14 @@ TEST_CASE("walking a move's records newest first puts every entity back", "[edit
 
     SECTION("several to the root") {
         ReparentEntityCommand{edit.session, edit.getRegistry(), {a, b}, Entity{}, 0}.apply(edit.scene);
+    }
+
+    SECTION("several roots to the end") {
+        ReparentEntityCommand{edit.session, edit.getRegistry(), {parent, root}, Entity{}, 2}.apply(edit.scene);
+    }
+
+    SECTION("a root and children between two roots") {
+        ReparentEntityCommand{edit.session, edit.getRegistry(), {a, c, root}, Entity{}, 1}.apply(edit.scene);
     }
 
     REQUIRE(outline(edit) != before);

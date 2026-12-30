@@ -27,6 +27,14 @@ using TechEngineTests::PanelAppProbe;
 static constexpr Entity FIRST{0, 0};
 static constexpr Entity SECOND{1, 0};
 
+static void drawFrame(HierarchyPanel& panel, const EditorSnapshot& snapshot) {
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+    ImGui::SetNextWindowSize(ImVec2(640.0f, 480.0f));
+    panel.draw(snapshot);
+    ImGui::Render();
+}
+
 struct HeadlessHierarchy {
     ImGuiTestContext context;
     PanelAppProbe app;
@@ -49,11 +57,7 @@ struct HeadlessHierarchy {
     }
 
     void frame() {
-        ImGui::NewFrame();
-        ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
-        ImGui::SetNextWindowSize(ImVec2(640.0f, 480.0f));
-        panel.draw(snapshot);
-        ImGui::Render();
+        drawFrame(panel, snapshot);
     }
 
     void ctrlClickFirstRow() {
@@ -128,4 +132,95 @@ TEST_CASE("a refused asset selection does not take a sequence", "[editor][ui][hi
 
     CHECK(countRefusals(logs) == 1);
     CHECK(panel.getSentSequence() == 0);
+}
+
+struct RootDrag {
+    ImGuiTestContext context;
+    PanelAppProbe app;
+    HierarchyPanel panel{app.commands};
+    EditorSnapshot snapshot;
+    std::vector<Entity> roots;
+
+    RootDrag() {
+        app.acceptCommands();
+        for (int i = 0; i < 3; i++) {
+            app.commands.create(Entity{});
+        }
+        snapshot = app.applyCommands();
+        roots = collectRoots();
+        REQUIRE(roots.size() == 3);
+        frame();
+        frame();
+    }
+
+    std::vector<Entity> collectRoots() const {
+        std::vector<Entity> result;
+        for (const HierarchyRow& row: snapshot.hierarchy) {
+            result.push_back(row.entity);
+        }
+        return result;
+    }
+
+    void frame() {
+        drawFrame(panel, snapshot);
+    }
+
+    // rows counts row heights down from the top of the first row, so 1.1 is just inside the second row's top edge.
+    static ImVec2 at(const float rows) {
+        const ImGuiWindow* window = ImGui::FindWindowByName("Hierarchy");
+        REQUIRE(window != nullptr);
+        const ImVec2 start = window->DC.CursorStartPos;
+        return {start.x + 40.0f, start.y + rows * ImGui::GetTextLineHeightWithSpacing()};
+    }
+
+    void drag(const float from, const float to) {
+        ImGuiIO& io = ImGui::GetIO();
+        const ImVec2 source = at(from);
+        const ImVec2 target = at(to);
+        io.AddMousePosEvent(source.x, source.y);
+        frame();
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        frame();
+        io.AddMousePosEvent(source.x + 20.0f, source.y);
+        frame();
+        io.AddMousePosEvent(target.x, target.y);
+        frame();
+        frame();
+        REQUIRE(ImGui::GetDragDropPayload() != nullptr);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        frame();
+        frame();
+        snapshot = app.applyCommands();
+    }
+};
+
+TEST_CASE("a root dragged onto a row's edge or the empty space lands there among the roots", "[editor][ui][hierarchy]") {
+    RootDrag hierarchy;
+    const std::vector<Entity> roots = hierarchy.roots;
+
+    SECTION("the last root to the second row's top edge") {
+        hierarchy.drag(2.5f, 1.1f);
+
+        CHECK(hierarchy.collectRoots() == std::vector<Entity>{roots[0], roots[2], roots[1]});
+    }
+
+    SECTION("the first root to the second row's bottom edge") {
+        hierarchy.drag(0.5f, 1.9f);
+
+        CHECK(hierarchy.collectRoots() == std::vector<Entity>{roots[1], roots[0], roots[2]});
+    }
+
+    SECTION("the first root to the empty space") {
+        hierarchy.drag(0.5f, 6.0f);
+
+        CHECK(hierarchy.collectRoots() == std::vector<Entity>{roots[1], roots[2], roots[0]});
+    }
+
+    SECTION("the last root to the empty space, which changes nothing") {
+        const std::uint64_t before = hierarchy.snapshot.editRevision;
+        hierarchy.drag(2.5f, 6.0f);
+
+        CHECK(hierarchy.collectRoots() == roots);
+        CHECK(hierarchy.snapshot.editRevision == before);
+    }
 }
