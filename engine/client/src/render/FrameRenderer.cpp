@@ -347,6 +347,7 @@ namespace TechEngine {
         m_stats.views++;
         drawBatches(frame, copies, pipelines, true);
     }
+
     void FrameRenderer::drawBatches(const FrameView& frame, const GpuCopies& copies, const std::span<const PipelineHandle> pipelines, const bool bindsAttributes) const {
         m_device->bindStorageBuffer(INSTANCE_WORLD_STORAGE_BINDING, m_instanceWorlds.buffer, 0, std::span{frame.instanceWorlds}.size_bytes());
         m_device->bindStorageBuffer(DRAW_INSTANCE_STORAGE_BINDING, m_drawInstances.buffer, 0, std::span{m_drawList.getInstances()}.size_bytes());

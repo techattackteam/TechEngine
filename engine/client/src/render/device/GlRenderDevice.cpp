@@ -605,7 +605,7 @@ namespace TechEngine {
             glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
         }
 
-        GLboolean drawColor = gpuPipeline->writesColor ? GL_TRUE : GL_FALSE;
+        const GLboolean drawColor = gpuPipeline->writesColor ? GL_TRUE : GL_FALSE;
         glColorMask(drawColor, drawColor, drawColor, drawColor);
 
         glUseProgram(gpuProgram->id);

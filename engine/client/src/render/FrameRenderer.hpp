@@ -169,7 +169,7 @@ namespace TechEngine {
         // Only inside a forward pass whose view uniforms are bound.
         void drawScene(const FrameView& frame, const GpuCopies& copies, const std::array<PipelineHandle, DRAW_BUCKET_COUNT>& pipelines);
 
-        void drawBatches(const FrameView& frame, const GpuCopies& copies, const std::span<const PipelineHandle> pipelines, const bool bindsAttributes) const;
+        void drawBatches(const FrameView& frame, const GpuCopies& copies, std::span<const PipelineHandle> pipelines, bool bindsAttributes) const;
 
         void drawShapes(const FrameView& frame, std::span<const Entity> selection);
 
