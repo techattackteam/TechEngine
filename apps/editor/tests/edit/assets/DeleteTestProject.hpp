@@ -251,6 +251,7 @@ namespace TechEngineTests {
             mesh.positions = {TechEngine::Vec3(-0.5f, -0.5f, 0.0f), TechEngine::Vec3(0.5f, -0.5f, 0.0f), TechEngine::Vec3(0.0f, 0.5f, 0.0f)};
             mesh.indices = {0, 1, 2};
             mesh.slots = {TechEngine::MeshSlot{"Slot 0", 0, 3, defaultMaterial}};
+            mesh.updateSlotBounds();
             std::vector<std::byte> bytes;
             mesh.write(bytes);
             writeBytes(m_scratch, relative, bytes);

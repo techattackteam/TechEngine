@@ -515,6 +515,7 @@ TEST_CASE("placing a merged mesh adds one entity whose slot list matches the mes
     mesh.positions = {Vec3(0.0f), Vec3(1.0f, 0.0f, 0.0f), Vec3(0.0f, 1.0f, 0.0f), Vec3(0.0f, 0.0f, 1.0f)};
     mesh.indices = {0, 1, 2, 0, 3, 1};
     mesh.slots = {TechEngine::MeshSlot{"Paint", 0, 3, EDIT_MATERIAL_ID}, TechEngine::MeshSlot{"Glass", 3, 3, ResourceId{}}};
+    mesh.updateSlotBounds();
     std::vector<std::byte> bytes;
     mesh.write(bytes);
     fixture.edit.source.addAsset(MERGED_MESH_ID, std::move(bytes));

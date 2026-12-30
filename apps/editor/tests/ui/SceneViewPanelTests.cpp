@@ -1,5 +1,6 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/core/components/Transform.hpp>
+#include <TechEngine/core/mesh/Bounds.hpp>
 #include <TechEngine/core/renderer/AntiAliasing.hpp>
 #include <TechEngine/core/scene/ComponentTypeId.hpp>
 #include <TechEngine/core/scene/Entity.hpp>
@@ -338,6 +339,53 @@ TEST_CASE("F flies to the selected entity while another panel has focus and no m
     const ViewRequest after = imgui.describe();
     CHECK(glm::dot(forwardOf(after), glm::normalize(target - positionOf(after))) == Approx(1.0f).margin(0.0001f));
     CHECK_FALSE(imgui.panel.isCameraMoving());
+}
+
+TEST_CASE("F frames the subtree's bounds, not the entity's position or scale", "[editor][ui][bounds]") {
+    HeadlessImGui imgui;
+    selectEntityAt(imgui.snapshot, Vec3(8.0f, 0.0f, -12.0f));
+    imgui.snapshot.world.scale = Vec3(50.0f);
+    imgui.snapshot.subtreeBounds = TechEngine::Bounds{Vec3(98.0f, 19.0f, -32.0f), Vec3(102.0f, 21.0f, -28.0f)};
+    const Vec3 center(100.0f, 20.0f, -30.0f);
+    const float radius = 3.0f;
+
+    imgui.press(ImGuiKey_F);
+    imgui.settle();
+
+    const ViewRequest after = imgui.describe();
+    CHECK(glm::length(center - positionOf(after)) == Approx(radius * TechEngine::FlyCamera::FOCUS_DISTANCE_PER_RADIUS).epsilon(0.0001));
+    CHECK(glm::dot(forwardOf(after), glm::normalize(center - positionOf(after))) == Approx(1.0f).margin(0.0001f));
+}
+
+TEST_CASE("F stops at the minimum distance from an entity with no mesh in its subtree, whatever its scale", "[editor][ui][bounds]") {
+    HeadlessImGui imgui;
+    const Vec3 target(8.0f, 0.0f, -12.0f);
+    selectEntityAt(imgui.snapshot, target);
+    imgui.snapshot.world.scale = Vec3(50.0f);
+
+    imgui.press(ImGuiKey_F);
+    imgui.settle();
+
+    CHECK(glm::length(target - positionOf(imgui.describe())) == Approx(TechEngine::FlyCamera::MIN_FOCUS_DISTANCE).epsilon(0.0001));
+}
+
+TEST_CASE("a zoom step follows the distance to the subtree's bounds, not to a pivot far from them", "[editor][ui][bounds]") {
+    HeadlessImGui imgui;
+    selectEntityAt(imgui.snapshot, Vec3(0.0f, 0.0f, -1000.0f));
+    const Vec3 center = imgui.camera.getPosition() + imgui.camera.getForward() * 10.0f;
+    imgui.snapshot.subtreeBounds = TechEngine::Bounds{center - Vec3(1.0f), center + Vec3(1.0f)};
+    const ViewRequest before = imgui.describe();
+
+    imgui.frame([](ImGuiIO& io) {
+        io.AddMousePosEvent(IN_VIEW.x, IN_VIEW.y);
+    });
+    imgui.frame([](ImGuiIO& io) {
+        io.AddMouseWheelEvent(0.0f, 1.0f);
+    });
+    imgui.settle();
+
+    const float travel = glm::dot(positionOf(imgui.describe()) - positionOf(before), forwardOf(before));
+    CHECK(travel == Approx(10.0f * TechEngine::FlyCamera::ZOOM_STEP_PER_METRE).epsilon(0.001));
 }
 
 TEST_CASE("F does nothing with no selection", "[editor][ui]") {

@@ -3,6 +3,7 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/base/stringid/StringId.hpp>
 #include <TechEngine/core/cinematics/CameraPathEvaluator.hpp>
+#include <TechEngine/core/mesh/Bounds.hpp>
 #include <TechEngine/core/renderer/AntiAliasing.hpp>
 #include <TechEngine/core/renderer/Tonemap.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
@@ -124,6 +125,8 @@ namespace TechEngine {
         std::array<bool, 3> rotationAxesMixed{};
         // The active entity's world values, filled only while components lists Transform.
         TransformRow world;
+        // The world box of every loaded mesh in the active entity's subtree, its own included. Empty when there is none.
+        Bounds subtreeBounds;
         std::vector<ComponentChoice> addable;
         // Every entity with a CameraPath, in hierarchy order.
         std::vector<CameraPathRow> cameraPaths;

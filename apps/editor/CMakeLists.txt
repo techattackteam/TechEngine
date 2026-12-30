@@ -211,6 +211,7 @@ techengine_app(editor
           tests/edit/scene/SceneEditTests.cpp
           tests/edit/session/EditSessionTests.cpp
           tests/edit/session/RememberedScenesTests.cpp
+          tests/edit/session/SubtreeBoundsTests.cpp
           tests/edit/snapshot/EditorSnapshotSlotTests.cpp
           tests/edit/snapshot/EditorSnapshotTests.cpp
           tests/edit/tasks/BackgroundTasksTests.cpp

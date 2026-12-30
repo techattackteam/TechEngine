@@ -7,6 +7,7 @@
 #include <TechEngine/core/jobs/JobSystem.hpp>
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
+#include <TechEngine/core/resources/AssetRef.hpp>
 #include <TechEngine/core/resources/ResourceCache.hpp>
 #include <TechEngine/core/resources/ResourceHandle.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
@@ -116,6 +117,15 @@ namespace TechEngineTests {
             return entity;
         }
 
+        TechEngine::Entity createHoldingMesh(const std::string_view name, const TechEngine::ResourceId mesh) {
+            const TechEngine::Entity entity = createWithMeshRenderer(name);
+            TechEngine::ResourceSlotId slot;
+            REQUIRE(cache.addDependency(sceneHandle, mesh, slot) == std::error_code{});
+            REQUIRE(cache.runLoadingPhase() == std::error_code{});
+            scene.getComponent<TechEngine::MeshRenderer>(entity).mesh = TechEngine::AssetRef<TechEngine::Mesh>{mesh, TechEngine::ResourceHandle<TechEngine::Mesh>{slot.index, slot.generation}};
+            return entity;
+        }
+
         // Leaves the scene with no cache entry, as a failed startup load does.
         void releaseSceneEntry() {
             cache.release(sceneHandle);
@@ -131,6 +141,7 @@ namespace TechEngineTests {
         TechEngine::EditorSnapshot snapshot() const {
             TechEngine::EditorSnapshot out;
             session.buildSnapshot(scene, m_registry, out);
+            session.collectSubtreeBounds(scene, cache, out);
             return out;
         }
 
@@ -151,6 +162,7 @@ namespace TechEngineTests {
             mesh.positions = {TechEngine::Vec3(-0.5f, -0.5f, 0.0f), TechEngine::Vec3(0.5f, -0.5f, 0.0f), TechEngine::Vec3(0.0f, 0.5f, 0.0f)};
             mesh.indices = {0, 1, 2};
             mesh.slots = {TechEngine::MeshSlot{"Slot 0", 0, 3, defaultMaterial}};
+            mesh.updateSlotBounds();
             std::vector<std::byte> bytes;
             mesh.write(bytes);
             return bytes;

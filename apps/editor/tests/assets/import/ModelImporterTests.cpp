@@ -2,6 +2,7 @@
 #include <TechEngine/core/assets/ImportBlock.hpp>
 #include <TechEngine/core/components/Transform.hpp>
 #include <TechEngine/core/material/Material.hpp>
+#include <TechEngine/core/mesh/Bounds.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
 #include <TechEngine/core/model/Model.hpp>
 #include <TechEngine/core/resources/ResourceId.hpp>
@@ -872,6 +873,16 @@ TEST_CASE("a glTF fixture without tangents gets unit MikkTSpace tangents with w 
         for (const std::uint32_t index: mesh.indices) {
             CHECK(index < mesh.positions.size());
         }
+    }
+
+    SECTION("the slot's box is the re-indexed mesh's own") {
+        TechEngine::Bounds expected;
+        for (const Vec3& position: mesh.positions) {
+            expected.extend(position);
+        }
+        REQUIRE_FALSE(expected.isEmpty());
+        CHECK(mesh.slots[0].bounds == expected);
+        CHECK(mesh.getBounds() == expected);
     }
 
     SECTION("the bitangent the tangents build follows V in the stored UVs") {

@@ -39,6 +39,7 @@
 #include <edit/fields/FieldValue.hpp>
 #include <edit/project/OpenSceneCommand.hpp>
 #include <edit/project/SaveSceneCommand.hpp>
+#include <edit/scene/PlaceModelCommand.hpp>
 #include <edit/session/RememberedScenes.hpp>
 #include <edit/snapshot/EditorSnapshot.hpp>
 #include <project/Project.hpp>
@@ -202,6 +203,19 @@ namespace {
             TechEngine::AssetEditor assetEditor{getSession(), m_resources, getAssetIndex(), m_files};
             TechEngine::SaveSceneCommand command{getSession(), m_files, assetEditor, *this, TechEngine::AfterSave::KeepOpen};
             command.apply(AppTestAccess::scene(*this));
+        }
+
+        // What the simulation thread does with a queued placement and the select that follows it.
+        void placeAndSelect(const std::string& path) {
+            TechEngine::Scene& live = AppTestAccess::scene(*this);
+            const std::vector<TechEngine::Entity> before = live.getRoots();
+            TechEngine::PlaceModelCommand{getSession(), m_files, m_resources, m_sceneHandle, getAssetIndex(), path, TechEngine::Entity{}}.apply(live);
+            for (const TechEngine::Entity root: live.getRoots()) {
+                if (std::ranges::find(before, root) == before.end()) {
+                    getSession().setSelection({root}, root, 1);
+                }
+            }
+            publishEdits(live);
         }
 
         void selectAsset(const TechEngine::ResourceId id) {
@@ -1292,6 +1306,7 @@ TEST_CASE("a new startup scene leaves an indexed Triangle.temesh on disk and ref
     mesh.positions = {TechEngine::Vec3(0.0f), TechEngine::Vec3(1.0f, 0.0f, 0.0f), TechEngine::Vec3(0.0f, 1.0f, 0.0f)};
     mesh.indices = {0, 1, 2};
     mesh.slots = {TechEngine::MeshSlot{"Slot 0", 0, 3, TechEngine::ResourceId{}}};
+    mesh.updateSlotBounds();
     std::vector<std::byte> original;
     mesh.write(original);
     TechEngineTests::writeBytes(scratch, TRIANGLE_MESH_FILE, original);
@@ -1306,6 +1321,30 @@ TEST_CASE("a new startup scene leaves an indexed Triangle.temesh on disk and ref
     CHECK(savedStartupScene(scratch).valid());
     CHECK(projectRecordCount(editor.getAssetIndex()) == 2);
     CHECK(fileCount(scratch.root() / "assets" / "client") == 1);
+    editor.shutdown();
+}
+
+TEST_CASE("the snapshot main takes carries the bounds of a placed and selected mesh", "[editor][window][bounds][os]") {
+    ScratchDirectory scratch{"editorPublishesBounds"};
+    writeProjectLayout(scratch);
+    TechEngine::Mesh mesh;
+    mesh.id = TechEngine::ResourceId{0x0abcdef012345678};
+    mesh.positions = {TechEngine::Vec3(10.0f, 0.0f, 0.0f), TechEngine::Vec3(12.0f, 0.0f, 0.0f), TechEngine::Vec3(10.0f, 4.0f, 0.0f)};
+    mesh.indices = {0, 1, 2};
+    mesh.slots = {TechEngine::MeshSlot{"Slot 0", 0, 3, TechEngine::ResourceId{}}};
+    mesh.updateSlotBounds();
+    std::vector<std::byte> bytes;
+    mesh.write(bytes);
+    TechEngineTests::writeBytes(scratch, TRIANGLE_MESH_FILE, bytes);
+    EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+    editor.bootstrap();
+
+    editor.placeAndSelect(std::string(TRIANGLE_MESH_PATH));
+
+    TechEngine::EditorSnapshot snapshot;
+    REQUIRE(editor.takeSnapshot(snapshot));
+    REQUIRE(snapshot.active.valid());
+    CHECK(snapshot.subtreeBounds == mesh.getBounds());
     editor.shutdown();
 }
 

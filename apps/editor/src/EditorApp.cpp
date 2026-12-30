@@ -272,6 +272,7 @@ namespace TechEngine {
         m_assetEditor.updateHolds();
         EditorSnapshot snapshot;
         m_session.buildSnapshot(scene, m_registry, snapshot);
+        m_session.collectSubtreeBounds(scene, m_resources, snapshot);
         if (snapshot.selectedAssets.size() == 1) {
             m_assetEditor.collectRow(snapshot.selectedAssets.front(), scene, snapshot.inspectedAsset);
         }

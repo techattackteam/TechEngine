@@ -17,7 +17,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -284,9 +283,13 @@ namespace TechEngine {
         if (!hasSelectedTransform(snapshot)) {
             return false;
         }
-        position = snapshot.world.position;
-        const Vec3& scale = snapshot.world.scale;
-        radius = std::max({std::abs(scale.x), std::abs(scale.y), std::abs(scale.z)});
+        if (snapshot.subtreeBounds.isEmpty()) {
+            position = snapshot.world.position;
+            radius = 0.0f;
+            return true;
+        }
+        position = snapshot.subtreeBounds.getCenter();
+        radius = snapshot.subtreeBounds.getRadius();
         return true;
     }
 }
