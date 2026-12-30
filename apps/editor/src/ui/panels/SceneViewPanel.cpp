@@ -102,6 +102,7 @@ namespace TechEngine {
         request.tonemap = m_options->tonemap;
         request.overridesAntiAliasing = m_options->overridesAntiAliasing;
         request.antiAliasing = m_options->antiAliasing;
+        request.drawDepthPrePass = m_options->drawDepthPrePass;
         request.selection = snapshot.selection;
     }
 

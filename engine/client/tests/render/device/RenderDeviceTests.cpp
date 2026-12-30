@@ -1691,6 +1691,85 @@ TEST_CASE("Every pipeline bind turns alpha-to-coverage on or off, so it never le
     CHECK(error == GL_NO_ERROR);
 }
 
+TEST_CASE("A pipeline that writes no colour writes only depth, and neither the next pass's clear nor the next pipeline keeps its colour mask", "[client][render][window][gpu]") {
+    std::error_code setupError;
+    std::error_code pipelineError;
+    std::size_t blackAfterColorless = 0;
+    std::size_t blueAfterClear = 0;
+    std::size_t whiteBehindDepth = 0;
+    std::size_t whiteAtDepth = 0;
+    unsigned int error = GL_NO_ERROR;
+    runOnContext("Device colour write test", [&] {
+        TechEngine::GlRenderDevice device;
+        DeviceTriangleScene scene;
+        scene.create(device, WHITE_FRAGMENT_SOURCE);
+        setupError = scene.error;
+
+        TechEngine::PipelineDescription colorlessDescription = scene.pipeline();
+        colorlessDescription.depth = TechEngine::DepthState{true, true, TechEngine::CompareOp::Less};
+        colorlessDescription.writesColor = false;
+        TechEngine::PipelineDescription lessDescription = scene.pipeline();
+        lessDescription.depth = TechEngine::DepthState{true, false, TechEngine::CompareOp::Less};
+        TechEngine::PipelineDescription lessOrEqualDescription = scene.pipeline();
+        lessOrEqualDescription.depth = TechEngine::DepthState{true, false, TechEngine::CompareOp::LessOrEqual};
+
+        TechEngine::PipelineHandle colorless;
+        TechEngine::PipelineHandle less;
+        TechEngine::PipelineHandle lessOrEqual;
+        const std::error_code colorlessError = device.createPipeline(colorlessDescription, colorless);
+        const std::error_code lessError = device.createPipeline(lessDescription, less);
+        const std::error_code lessOrEqualError = device.createPipeline(lessOrEqualDescription, lessOrEqual);
+        pipelineError = colorlessError ? colorlessError : lessError ? lessError : lessOrEqualError;
+
+        const auto drawTriangle = [&](const TechEngine::PipelineHandle pipeline) {
+            device.bindPipeline(pipeline);
+            device.bindVertexBuffer(0, scene.vertices, 0);
+            device.bindIndexBuffer(scene.indices);
+            device.drawIndexed(3, 0, 0);
+        };
+        if (!setupError && !pipelineError) {
+            TechEngine::RenderPassDescription pass;
+            pass.target = scene.target;
+            pass.extent = TechEngine::RenderExtent{TARGET_SIZE, TARGET_SIZE};
+            pass.clearColor = {0.0F, 0.0F, 0.0F, 1.0F};
+            device.beginRenderPass(pass);
+            drawTriangle(colorless);
+            device.endRenderPass();
+            blackAfterColorless = countPixels(scene.read(device), BLACK);
+
+            pass.clearColor = {0.0F, 0.0F, 1.0F, 1.0F};
+            pass.depthLoad = TechEngine::LoadAction::Load;
+            device.beginRenderPass(pass);
+            device.endRenderPass();
+            blueAfterClear = countPixels(scene.read(device), BLUE);
+
+            pass.colorLoad = TechEngine::LoadAction::Load;
+            device.beginRenderPass(pass);
+            drawTriangle(less);
+            device.endRenderPass();
+            whiteBehindDepth = countPixels(scene.read(device), WHITE);
+
+            device.beginRenderPass(pass);
+            drawTriangle(colorless);
+            drawTriangle(lessOrEqual);
+            device.endRenderPass();
+            whiteAtDepth = countPixels(scene.read(device), WHITE);
+        }
+        device.shutdown();
+        error = glGetError();
+    });
+
+    REQUIRE(setupError == std::error_code{});
+    REQUIRE(pipelineError == std::error_code{});
+    const std::size_t total = static_cast<std::size_t>(TARGET_SIZE) * TARGET_SIZE;
+    CHECK(blackAfterColorless == total);
+    CHECK(blueAfterClear == total);
+    CHECK(whiteBehindDepth == 0);
+    CHECK(whiteAtDepth > 0);
+    CHECK(whiteAtDepth < total);
+    CHECK(error == GL_NO_ERROR);
+}
+
 // GL names no way to list its objects. Drivers hand names out from 1, so the few a case makes are found in this range.
 // Pass glIsSampler, glIsTexture or glIsBuffer.
 static std::size_t countObjects(const PFNGLISTEXTUREPROC isObject) {

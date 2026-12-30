@@ -9,6 +9,7 @@ const uint VIEW_MODE_NORMALS = 3u;
 const uint VIEW_MODE_ROUGHNESS = 4u;
 const uint VIEW_MODE_METALLIC = 5u;
 const uint VIEW_MODE_OCCLUSION = 6u;
+const uint VIEW_MODE_DEPTH = 7u;
 
 const uint SHADING_MODEL_LIT = 0u;
 const uint SHADING_MODEL_UNLIT = 1u;

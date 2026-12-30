@@ -18,6 +18,7 @@
 #include <TechEngine/core/shader/Shader.hpp>
 #include <TechEngine/core/texture/Texture.hpp>
 #include <TechEngine/platform/window/Window.hpp>
+#include <TechEngine/testing/AssertCapture.hpp>
 #include <TechEngine/testing/WindowTerminateGuard.hpp>
 
 #include <render/FrameRenderer.hpp>
@@ -29,6 +30,7 @@
 #include <render/device/NullRenderDevice.hpp>
 #include <render/device/RenderExtent.hpp>
 #include <render/device/RenderHandle.hpp>
+#include <render/device/buffer/Buffer.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -1901,6 +1903,35 @@ TEST_CASE("the Roughness, Metallic and Occlusion views show the material's facto
     CHECK(showsData(occlusion, {1.0f, 1.0f, 1.0f}));
 }
 
+TEST_CASE("the Depth view shows the distance along the view on a log scale from the camera to the far plane, the same across a wall that faces the camera and whatever the material", "[client][render][window][gpu][viewmodes]") {
+    // The cube's walls are 3 m from the camera at a scale of 1, and fillFrame's far plane is at 10 m.
+    constexpr std::array<float, 3> SCALES{1.0f / 3.0f, 1.0f, 3.0f};
+    std::array<Image, SCALES.size()> images{};
+    Image otherMaterial{};
+    const Mesh cube = makeInwardCube(ResourceId{});
+    const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
+    const Material black = makeMaterial(FACTORS_ID, Vec4{0.0f, 0.0f, 0.0f, 1.0f});
+    const std::vector<ResourceUploadRecord> materials{
+        uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
+        uploadOf(FACTORS_SLOT, TechEngine::MATERIAL_TYPE_TAG, FACTORS_ID, &black, 3),
+    };
+    runMaterialViews("Depth view mode test", {}, materials, cube, [&](const auto& drawIn) {
+        for (std::size_t i = 0; i < SCALES.size(); i++) {
+            drawIn(GREEN_SLOT, glm::scale(Mat4(1.0f), Vec3{SCALES[i], SCALES[i], SCALES[i]}), TechEngine::ViewMode::Depth, images[i]);
+        }
+        drawIn(FACTORS_SLOT, Mat4(1.0f), TechEngine::ViewMode::Depth, otherMaterial);
+    });
+
+    for (std::size_t i = 0; i < SCALES.size(); i++) {
+        CAPTURE(SCALES[i]);
+        const float expected = std::log2(1.0f + 3.0f * SCALES[i]) / std::log2(1.0f + 10.0f);
+        CHECK(showsData(images[i], {expected, expected, expected}));
+        CHECK(isNear(pixelAt(images[i], 0, 0)[0], pixelAt(images[i], IMAGE_SIZE / 2, IMAGE_SIZE / 2)[0]));
+    }
+    const bool ignoresMaterial = otherMaterial == images[1];
+    CHECK(ignoresMaterial);
+}
+
 TEST_CASE("the packed map's green and blue scale roughness and metallic by their factors, and its red sets occlusion through the strength, so a strength of 0 leaves it white", "[client][render][window][gpu][viewmodes]") {
     constexpr std::uint8_t OCCLUSION_BYTE = 63;
     constexpr std::uint8_t ROUGHNESS_BYTE = 191;
@@ -2812,4 +2843,273 @@ TEST_CASE("a normal map that tilts the sky's reflection below the surface's hori
     CHECK(reflected[1] > reflected[0] * 0.95f);
     CHECK(reflected[2] < reflected[1] * 0.8f);
     CHECK(reflected[3] < reflected[2] * 0.9f);
+}
+
+static constexpr ResourceSlotId ROOM_MESH_SLOT{80, 0};
+static constexpr ResourceId ROOM_MESH_ID{0x6501};
+
+// In upload order, so the room and the far boxes have the lowest records and draw before the boxes in front of them.
+static constexpr std::array<ResourceSlotId, 6> OVERLAP_SLOTS{ResourceSlotId{81, 0}, ResourceSlotId{82, 0}, ResourceSlotId{83, 0}, ResourceSlotId{84, 0}, ResourceSlotId{85, 0}, ResourceSlotId{86, 0}};
+static constexpr std::array<ResourceId, 6> OVERLAP_IDS{ResourceId{0x6511}, ResourceId{0x6512}, ResourceId{0x6513}, ResourceId{0x6514}, ResourceId{0x6515}, ResourceId{0x6516}};
+
+// A white room with half of each wall missing, a blue box far away in each quarter of the image, and a box partly in front of
+// each: mirrored green, double-sided yellow, cut-out cyan and blended magenta. No two surfaces touch, because at an equal
+// depth the surface drawn last wins after a pre-pass, and the one drawn first wins without it.
+struct OverlapScene {
+    Mesh box = makeInwardCube(ResourceId{});
+    Mesh room = makeInwardTriangles();
+    Texture gradient = solidTexture(GRADIENT_MAP_ID, TextureFormat::Bc7Unorm, alphaGradientBc7Block());
+    Texture sky = solidSkyTexture(SKY_IMAGE_ID, 128, 64, 256);
+    std::array<Material, 6> materials{
+        makeMaterial(OVERLAP_IDS[0], Vec4{1.0f, 1.0f, 1.0f, 1.0f}),
+        makeMaterial(OVERLAP_IDS[1], Vec4{0.0f, 0.0f, 1.0f, 1.0f}),
+        makeMaterial(OVERLAP_IDS[2], Vec4{0.0f, 1.0f, 0.0f, 1.0f}),
+        makeMaterial(OVERLAP_IDS[3], Vec4{1.0f, 1.0f, 0.0f, 1.0f}),
+        makeMaterial(OVERLAP_IDS[4], Vec4{0.0f, 1.0f, 1.0f, 1.0f}, MaterialAlphaMode::Cutout),
+        makeMaterial(OVERLAP_IDS[5], Vec4{1.0f, 0.0f, 1.0f, 0.5f}, MaterialAlphaMode::Blended),
+    };
+    FramePacket packet;
+    FrameView view;
+
+    OverlapScene() {
+        room.id = ROOM_MESH_ID;
+        for (std::size_t face = 0; face < box.positions.size() / 4; face++) {
+            box.uv0.insert(box.uv0.end(), {TechEngine::Vec2{0.0f, 0.0f}, TechEngine::Vec2{1.0f, 0.0f}, TechEngine::Vec2{1.0f, 1.0f}, TechEngine::Vec2{0.0f, 1.0f}});
+        }
+        materials[3].doubleSided = true;
+        materials[4].baseColorTexture.id = GRADIENT_MAP_ID;
+    }
+
+    OverlapScene(const OverlapScene&) = delete;
+
+    OverlapScene& operator=(const OverlapScene&) = delete;
+
+    void upload(TechEngine::GpuCopies& copies) const {
+        std::vector<ResourceUploadRecord> records{
+            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &box, 1),
+            uploadOf(ROOM_MESH_SLOT, TechEngine::MESH_TYPE_TAG, ROOM_MESH_ID, &room, 2),
+            uploadOf(GRADIENT_MAP_SLOT, TechEngine::TEXTURE_TYPE_TAG, GRADIENT_MAP_ID, &gradient, 3),
+            uploadOf(SKY_IMAGE_SLOT, TechEngine::TEXTURE_TYPE_TAG, SKY_IMAGE_ID, &sky, 4),
+        };
+        for (std::size_t i = 0; i < materials.size(); i++) {
+            std::vector<ResourceSlotId> dependencies;
+            if (i == 4) {
+                dependencies.push_back(GRADIENT_MAP_SLOT);
+            }
+            records.push_back(uploadOf(OVERLAP_SLOTS[i], TechEngine::MATERIAL_TYPE_TAG, OVERLAP_IDS[i], &materials[i], 5 + i, dependencies));
+        }
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(records, FIRST_FRAME, finished);
+    }
+
+    void fill() {
+        fillFrame(packet, view, Mat4(1.0f), {}, true);
+        packet.instances.clear();
+        view.instanceWorlds.clear();
+        for (const ResourceSlotId slot: OVERLAP_SLOTS) {
+            packet.materials.push_back(materialHandle(slot));
+        }
+        add(ROOM_MESH_SLOT, 0, Mat4(1.0f));
+        constexpr std::array<std::array<float, 2>, 4> QUARTERS{std::array<float, 2>{-1.0f, 1.0f}, std::array<float, 2>{1.0f, 1.0f}, std::array<float, 2>{-1.0f, -1.0f}, std::array<float, 2>{1.0f, -1.0f}};
+        for (std::uint32_t i = 0; i < QUARTERS.size(); i++) {
+            const float x = QUARTERS[i][0];
+            const float y = QUARTERS[i][1];
+            const bool isMirrored = i == 0;
+            add(MESH_SLOT, 1, boxWorld(Vec3{0.53f * x, 0.53f * y, -2.3f}, 0.1f));
+            add(MESH_SLOT, 2 + i, boxWorld(Vec3{0.54f * x, 0.54f * y, -1.2f}, isMirrored ? -0.1f : 0.1f));
+        }
+        addSun(packet, view, glm::rotate(Mat4(1.0f), glm::radians(30.0f), Vec3{0.0f, 1.0f, 0.0f}), 2.0f);
+        addSkyLight(packet, SKY_IMAGE_SLOT, SKY_IMAGE_ID, 0.5f);
+        packet.skyLight.drawAsBackground = true;
+    }
+
+private:
+    void add(const ResourceSlotId mesh, const std::uint32_t material, const Mat4& world) {
+        packet.instances.push_back(TechEngine::PacketInstance{
+            .world = world,
+            .mesh = ResourceHandle<Mesh>{mesh.index, mesh.generation},
+            .firstMaterial = material,
+            .materialCount = 1,
+        });
+        view.instanceWorlds.push_back(world);
+    }
+
+    static Mat4 boxWorld(const Vec3& position, const float scaleX) {
+        const Mat4 rotated = glm::rotate(glm::translate(Mat4(1.0f), position), 0.5f, glm::normalize(Vec3{1.0f, 1.0f, 0.0f}));
+        return glm::scale(rotated, Vec3{scaleX, 0.1f, 0.1f});
+    }
+};
+
+TEST_CASE("the image is the same with and without the depth pre-pass, over the sky and the clear colour, for opaque, mirrored, double-sided, cut-out and blended draws, and in Wireframe", "[client][render][window][gpu][depth-pre-pass]") {
+    TechEngine::AntiAliasing antiAliasing = TechEngine::AntiAliasing::Off;
+    SECTION("Off") {
+        antiAliasing = TechEngine::AntiAliasing::Off;
+    }
+    SECTION("MSAA 4x") {
+        antiAliasing = TechEngine::AntiAliasing::Msaa4x;
+    }
+
+    constexpr std::array<TechEngine::ViewMode, 5> MODES{TechEngine::ViewMode::Lit, TechEngine::ViewMode::Unlit, TechEngine::ViewMode::Normals, TechEngine::ViewMode::Depth, TechEngine::ViewMode::Wireframe};
+    std::array<Image, MODES.size()> with{};
+    std::array<Image, MODES.size()> without{};
+    OverlapScene scene;
+    const auto body = [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+        scene.upload(copies);
+        scene.fill();
+        renderer.prepare(scene.view, copies);
+        const auto drawView = [&](const TechEngine::ViewMode mode, const bool drawDepthPrePass, Image& out) {
+            renderer.draw(scene.view, copies, TechEngine::ViewDraw{.target = &target, .extent = TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, .camera = &scene.view.camera, .viewMode = mode, .drawDepthPrePass = drawDepthPrePass});
+            device.readTexture(color, 0, 0, out);
+        };
+        for (std::size_t i = 0; i < MODES.size(); i++) {
+            drawView(MODES[i], false, without[i]);
+            drawView(MODES[i], true, with[i]);
+        }
+    };
+    runForward("Depth pre-pass image test", body, true, antiAliasing);
+
+    for (std::size_t i = 0; i < MODES.size(); i++) {
+        CAPTURE(static_cast<int>(MODES[i]));
+        const bool same = with[i] == without[i];
+        CHECK(same);
+    }
+    const auto countShown = [&](const bool red, const bool green, const bool blue) {
+        std::size_t count = 0;
+        for (int y = 0; y < IMAGE_SIZE; y++) {
+            for (int x = 0; x < IMAGE_SIZE; x++) {
+                const std::array<unsigned char, 4> pixel = pixelAt(without[1], x, y);
+                if ((pixel[0] > 200) == red && (pixel[1] > 200) == green && (pixel[2] > 200) == blue) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    };
+    CHECK(countShown(true, true, true) > 0);
+    CHECK(countShown(false, false, true) > 0);
+    CHECK(countShown(false, true, false) > 0);
+    CHECK(countShown(true, true, false) > 0);
+    CHECK(countShown(false, true, true) > 0);
+    // The clear colour, and the blended magenta over the white room.
+    CHECK(countShown(true, false, false) > 0);
+    CHECK(countShown(true, false, true) > 0);
+}
+
+// Counts the fragments that pass the depth test, which early_fragment_tests runs before the shader.
+static constexpr std::string_view COUNTING_FRAGMENT_SOURCE = "layout(early_fragment_tests) in;\n"
+                                                             "layout(std430, binding = 7) buffer LitFragments {\n    uint litFragments;\n};\n"
+                                                             "out vec4 outColor;\n"
+                                                             "void main() {\n    atomicAdd(litFragments, 1u);\n    outColor = vec4(0.0, 0.0, 1.0, 1.0);\n}\n";
+static constexpr std::uint32_t LIT_FRAGMENT_BINDING = 7;
+
+TEST_CASE("with the depth pre-pass the forward pass lights each pixel once, for the nearest opaque surface, and without it a surface drawn before a nearer one is lit too", "[client][render][window][gpu][depth-pre-pass]") {
+    std::uint32_t litWithout = 0;
+    std::uint32_t litWith = 0;
+    std::error_code bufferError;
+    const Mesh cube = makeInwardCube(ResourceId{});
+    // The lower record sorts first, so the far cube draws before the near one.
+    const Material farMaterial = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
+    const Material nearMaterial = makeMaterial(UNLIT_GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
+    RendererShaders shaders;
+    const bool shadersRead = readRendererShaders(shaders);
+    REQUIRE(shadersRead);
+    Shader counting = shaders.forward;
+    for (TechEngine::ShaderStageSource& stage: counting.stages) {
+        if (stage.stage == TechEngine::ShaderStage::Fragment) {
+            stage.source = std::string(COUNTING_FRAGMENT_SOURCE);
+        }
+    }
+    runForward("Depth pre-pass count test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget& target) {
+        uploadMeshAndMaterial(copies, cube, farMaterial);
+        const std::vector<ResourceUploadRecord> records{
+            uploadOf(UNLIT_GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, UNLIT_GREEN_ID, &nearMaterial, 3),
+            shaderUpload(FORWARD_SHADER_SLOT, counting, 4),
+        };
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(records, FIRST_FRAME, finished);
+
+        FramePacket packet;
+        FrameView view;
+        fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT), materialHandle(UNLIT_GREEN_SLOT)}, true);
+        packet.instances[0].materialCount = 1;
+        TechEngine::PacketInstance nearCube = packet.instances[0];
+        nearCube.firstMaterial = 1;
+        packet.instances.push_back(nearCube);
+        view.instanceWorlds.push_back(glm::scale(Mat4(1.0f), Vec3{0.3f, 0.3f, 0.3f}));
+        renderer.prepare(view, copies);
+
+        const std::uint32_t zero = 0;
+        TechEngine::BufferHandle counter;
+        bufferError = device.createBuffer({sizeof(zero), TechEngine::BufferUsage::Dynamic, std::as_bytes(std::span{&zero, 1})}, counter);
+        if (bufferError) {
+            return;
+        }
+        const auto countLit = [&](const bool drawDepthPrePass, std::uint32_t& out) {
+            device.updateBuffer(counter, 0, std::as_bytes(std::span{&zero, 1}));
+            device.bindStorageBuffer(LIT_FRAGMENT_BINDING, counter, 0, sizeof(zero));
+            renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, .camera = &view.camera, .drawDepthPrePass = drawDepthPrePass});
+            glMemoryBarrier(GL_ALL_BARRIER_BITS);
+            device.readBuffer(counter, 0, std::as_writable_bytes(std::span{&out, 1}));
+        };
+        countLit(false, litWithout);
+        countLit(true, litWith);
+        device.destroyBuffer(counter);
+    });
+
+    REQUIRE(bufferError == std::error_code{});
+    constexpr std::uint32_t TOTAL = static_cast<std::uint32_t>(IMAGE_SIZE) * IMAGE_SIZE;
+    CHECK(litWithout == 2 * TOTAL);
+    CHECK(litWith == TOTAL);
+}
+
+TEST_CASE("a frame of every kind of draw fires no check on the null device with the depth pre-pass on or off, in Lit and Wireframe, counts each view once and leaks nothing", "[client][render][depth-pre-pass]") {
+    RendererShaders shaders;
+    const bool shadersRead = readRendererShaders(shaders);
+    REQUIRE(shadersRead);
+    OverlapScene scene;
+    TechEngine::NullRenderDevice device;
+    TechEngine::GpuCopies copies;
+    TechEngine::ViewTargets targets;
+    TechEngine::FrameRenderer renderer;
+    REQUIRE(copies.initialize(device) == std::error_code{});
+    targets.initialize(device);
+    REQUIRE(targets.update(std::vector<TechEngine::ViewRequest>{requestOf(VIEW_TOKEN, IMAGE_SIZE, IMAGE_SIZE)}, TechEngine::AntiAliasing::Msaa4x) == std::error_code{});
+    const TechEngine::ViewTarget* target = targets.findTarget(VIEW_TOKEN);
+    REQUIRE(target != nullptr);
+
+    std::vector<TechEngine::FinishedUpload> finished;
+    copies.apply(
+        std::vector<ResourceUploadRecord>{
+            settingsUpload(shaders, FIRST_SHADER_TOKEN),
+            shaderUpload(FORWARD_SHADER_SLOT, shaders.forward, FIRST_SHADER_TOKEN + 1),
+            shaderUpload(FINAL_SHADER_SLOT, shaders.finalPass, FIRST_SHADER_TOKEN + 2),
+        },
+        FIRST_FRAME,
+        finished);
+    scene.upload(copies);
+    scene.fill();
+    const std::size_t liveBefore = device.getLiveObjectCount();
+    std::size_t fired = 0;
+    std::uint32_t views = 0;
+    {
+        const TechEngineTests::AssertHandlerGuard asserts;
+        renderer.initialize(device);
+        renderer.prepare(scene.view, copies);
+        for (const TechEngine::ViewMode mode: {TechEngine::ViewMode::Lit, TechEngine::ViewMode::Wireframe}) {
+            for (const bool drawDepthPrePass: {true, false}) {
+                renderer.draw(scene.view, copies, TechEngine::ViewDraw{.target = target, .extent = target->extent, .camera = &scene.view.camera, .viewMode = mode, .drawDepthPrePass = drawDepthPrePass});
+            }
+        }
+        views = renderer.getStats().views;
+        renderer.shutdown();
+        fired = TechEngineTests::g_fired.size();
+    }
+    const std::size_t liveAfter = device.getLiveObjectCount();
+    targets.shutdown();
+    copies.shutdown();
+    device.shutdown();
+
+    CHECK(fired == 0);
+    CHECK(views == 4);
+    CHECK(liveAfter == liveBefore);
 }

@@ -12,5 +12,6 @@ namespace TechEngine {
         Tonemap tonemap = Tonemap::PbrNeutral;
         bool overridesAntiAliasing = false;
         AntiAliasing antiAliasing = AntiAliasing::Msaa4x;
+        bool drawDepthPrePass = true;
     };
 }

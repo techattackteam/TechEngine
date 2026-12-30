@@ -132,7 +132,8 @@ TEST_CASE("the scene view's record follows the editor's scene view mode as it ch
     const TechEngine::GameViewPanel gameView;
     CHECK(imgui.describe().viewMode == TechEngine::ViewMode::Lit);
 
-    for (const TechEngine::ViewMode mode: {TechEngine::ViewMode::Unlit, TechEngine::ViewMode::Wireframe, TechEngine::ViewMode::Normals, TechEngine::ViewMode::Roughness, TechEngine::ViewMode::Metallic, TechEngine::ViewMode::Occlusion, TechEngine::ViewMode::Lit}) {
+    for (const TechEngine::ViewMode mode:
+         {TechEngine::ViewMode::Unlit, TechEngine::ViewMode::Wireframe, TechEngine::ViewMode::Normals, TechEngine::ViewMode::Roughness, TechEngine::ViewMode::Metallic, TechEngine::ViewMode::Occlusion, TechEngine::ViewMode::Depth, TechEngine::ViewMode::Lit}) {
         imgui.options.viewMode = mode;
         imgui.frame();
         CHECK(imgui.describe().viewMode == mode);
@@ -179,6 +180,19 @@ TEST_CASE("the scene view's record carries the editor's anti-aliasing preview as
     imgui.options.overridesAntiAliasing = false;
     imgui.frame();
     CHECK_FALSE(imgui.describe().overridesAntiAliasing);
+}
+
+TEST_CASE("the scene view's record follows the editor's depth pre-pass switch, which starts on, and the game view's always asks for it", "[editor][ui]") {
+    HeadlessImGui imgui;
+    const TechEngine::GameViewPanel gameView;
+    CHECK(imgui.describe().drawDepthPrePass);
+
+    for (const bool drawDepthPrePass: {false, true, false}) {
+        imgui.options.drawDepthPrePass = drawDepthPrePass;
+        imgui.frame();
+        CHECK(imgui.describe().drawDepthPrePass == drawDepthPrePass);
+        CHECK(gameView.describe(imgui.snapshot, true).drawDepthPrePass);
+    }
 }
 
 TEST_CASE("the scene view's record takes the main camera's exposure from the snapshot, and 0 when the scene has no main camera", "[editor][ui]") {
