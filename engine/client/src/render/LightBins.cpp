@@ -4,6 +4,7 @@
 #include <render/LightBins.hpp>
 #include <render/LightList.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -16,8 +17,8 @@ namespace TechEngine {
         m_scale = static_cast<float>(BIN_COUNT) / glm::log2(clipPlanes.farPlane / clipPlanes.nearPlane);
         m_offset = -glm::log2(clipPlanes.nearPlane) * m_scale;
 
-        Mat4 view = glm::inverse(camera.world);
-        std::uint32_t wordCount = getWordCount(lights.size());
+        const Mat4 view = glm::inverse(camera.world);
+        const std::uint32_t wordCount = getWordCount(lights.size());
         for (std::size_t i = 0; i < lights.size(); i++) {
             const GpuLight& light = lights[i];
             const float depth = -(view * Vec4(light.boundsCenter, 1.0f)).z;

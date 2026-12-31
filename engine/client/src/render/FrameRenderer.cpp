@@ -86,9 +86,9 @@ namespace TechEngine {
     static constexpr std::uint32_t LIGHT_BIN_STORAGE_BINDING = 5;
 
     // Pixels a side. Also in engine/assets/client/shaders/lighting/LightMasks.glsl.
-    [[maybe_unused]] static constexpr int LIGHT_TILE_SIZE = 32;
+    static constexpr int LIGHT_TILE_SIZE = 32;
     // Tiles a side in one compute group. Also in engine/assets/client/shaders/lighting/LightTiles.comp.glsl.
-    [[maybe_unused]] static constexpr int LIGHT_TILE_GROUP_SIZE = 8;
+    static constexpr int LIGHT_TILE_GROUP_SIZE = 8;
 
     static constexpr std::uint32_t POSITION_BINDING = 0;
     static constexpr std::uint32_t ATTRIBUTE_BINDING = 1;
@@ -276,6 +276,7 @@ namespace TechEngine {
         pass.debugName = "Light tiles";
         pass.gpuZone = &lightTilesZone;
         m_device->beginComputePass(pass);
+        // The pixels of the view drawn before may still be reading the tiles.
         m_device->memoryBarrier();
         m_device->bindUniformBuffer(FRAME_UNIFORM_BINDING, m_frameUniforms.buffer, 0, sizeof(ForwardFrameUniforms));
         m_device->bindStorageBuffer(LIGHT_STORAGE_BINDING, m_lightStream.buffer, 0, std::span{m_lights.getLights()}.size_bytes());

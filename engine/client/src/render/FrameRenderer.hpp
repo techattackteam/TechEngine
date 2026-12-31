@@ -170,6 +170,7 @@ namespace TechEngine {
 
         void fillLightTiles(const ViewDraw& view);
 
+        // True when it drew, so the forward pass keeps the image's colour instead of clearing it.
         bool drawSky(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view);
 
         // Null when the packet has no active sky light, or its image has no texture yet.
