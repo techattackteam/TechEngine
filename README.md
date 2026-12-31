@@ -30,6 +30,19 @@ git clone git@github.com:techattackteam/TechEngine-vault.git docs
 
 Nothing in the build needs `docs/`, and nothing warns you when it is missing.
 
+## Clone the large scenes (optional)
+
+Bistro and Intel's new Sponza live in a project of their own, in a private repository, because of their size
+and their licences. With access to it and Git LFS installed, clone it beside this checkout. It downloads about 4.9 GB:
+
+```bash
+git clone git@github.com:techattackteam/TechEngine-scenes.git ../TechEngine-scenes
+```
+
+Open it by passing its folder to the editor as the first argument. With no argument, the editor opens `projects/dev`.
+
+The build and the tests do not need it.
+
 ## Build and test
 
 Every build goes through `CMakePresets.json`, so a local build runs the same presets as CI.
