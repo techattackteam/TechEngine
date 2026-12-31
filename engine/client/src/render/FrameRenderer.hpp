@@ -9,6 +9,7 @@
 
 #include <render/DrawList.hpp>
 #include <render/FrameStreamBuffer.hpp>
+#include <render/LightBins.hpp>
 #include <render/LightList.hpp>
 #include <render/PassProgram.hpp>
 #include <render/SkyLighting.hpp>
@@ -73,6 +74,13 @@ namespace TechEngine {
         FrameStreamBuffer m_commands{{}, 0, "Draw commands"};
         FrameStreamBuffer m_lightStream{{}, 0, "Lights"};
 
+        // These hold the masks of the view being drawn, and the next view overwrites them.
+        PassProgram m_lightTilesPass;
+        LightBins m_lightBins;
+        FrameStreamBuffer m_lightBinStream{{}, 0, "Light bins"};
+        FrameStreamBuffer m_lightTiles{{}, 0, "Light tiles"};
+        bool m_isLightMaskReady = false;
+
         PassProgram m_shapePass;
         // The shape shader again, for the see-through triangles.
         PassProgram m_shapeFillPass;
@@ -135,6 +143,9 @@ namespace TechEngine {
 
         TextureHandle getSkyIrradiance() const;
 
+        // The last drawn view's masks, tile by tile from the bottom left. Null until a view with local lights is drawn.
+        BufferHandle getLightTiles() const;
+
         void shutdown();
 
         static float getExposure(float ev100);
@@ -153,13 +164,18 @@ namespace TechEngine {
 
         const std::array<PipelineHandle, DRAW_BUCKET_COUNT>& getPipelines(ViewMode mode, bool drewDepth) const;
 
-        // True when it drew, so the forward pass keeps the image's colour instead of clearing it.
+        bool prepareView(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view);
+
+        bool writeLightMasks(const ViewDraw& view);
+
+        void fillLightTiles(const ViewDraw& view);
+
         bool drawSky(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view);
 
         // Null when the packet has no active sky light, or its image has no texture yet.
         const GpuCopy* findSkyImage(const FrameView& frame, const GpuCopies& copies) const;
 
-        void drawForward(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view, bool keepsColor);
+        void drawForward(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view, bool keepsColor, bool drawsView);
 
         // True when it drew, so the forward pass keeps the depth instead of clearing it. Needs the view's uniforms written.
         bool drawDepthPrePass(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view);
@@ -195,5 +211,9 @@ namespace TechEngine {
         static Mat4 getViewProjection(const PacketCamera& camera, const RenderExtent& extent);
 
         static bool hasSun(const FrameView& frame);
+
+        bool showsShapes(const FrameView& frame, const ViewDraw& view) const;
+
+        bool showsGrid(const ViewDraw& view) const;
     };
 }

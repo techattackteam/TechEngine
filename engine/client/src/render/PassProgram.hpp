@@ -22,6 +22,9 @@ namespace TechEngine {
         // passes keep theirs.
         void build(IRenderDevice& device, std::string_view vertexSource, std::string_view fragmentSource, PipelineDescription description, const char* pass);
 
+        // A compute pass has no pipeline, so only the program is set. A failure logs and keeps the previous program.
+        void buildCompute(IRenderDevice& device, std::string_view computeSource, const char* pass);
+
         void destroy(IRenderDevice& device);
 
         static PipelineDescription describeFullscreen();

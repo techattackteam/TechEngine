@@ -1,8 +1,17 @@
 #include "ForwardCommon.glsl"
 #include "shaders/image/ColorSpace.glsl"
 #include "shaders/surface/StandardSurface.glsl"
+#include "shaders/lighting/LightMasks.glsl"
 #include "shaders/lighting/Lobes.glsl"
 #include "shaders/lighting/Sh.glsl"
+
+layout(std430, binding = 4) readonly buffer LightTiles {
+    uint lightTiles[];
+};
+
+layout(std430, binding = 5) readonly buffer LightBins {
+    uint lightBins[];
+};
 
 in vec2 uv0;
 in vec3 worldPosition;
@@ -120,6 +129,18 @@ vec3 lightSky(ShadingInputs shading, vec3 toView, vec3 dfg) {
     return (specular + diffuse) * skyIntensity * shading.occlusion;
 }
 
+// The lights that can reach this pixel, among the 32 from word * 32 on.
+uint getLightMask(uint word) {
+    uvec2 tile = uvec2(gl_FragCoord.xy) / LIGHT_TILE_SIZE;
+    uint tileIndex = tile.y * getLightTileCount().x + tile.x;
+
+    float viewDepth = max(1.0 / gl_FragCoord.w, 1e-6);
+    float bin = clamp(log2(viewDepth) * lightBinScale + lightBinOffset, 0.0, float(LIGHT_BIN_COUNT - 1u));
+
+    uint wordCount = getLightWordCount();
+    return lightTiles[tileIndex * wordCount + word] & lightBins[uint(bin) * wordCount + word];
+}
+
 vec3 lightSurface(ShadingInputs shading) {
     vec3 toView = normalize(cameraPosition - worldPosition);
     float NoV = clamp(dot(shading.normal, toView), 0.0, 1.0);
@@ -133,9 +154,14 @@ vec3 lightSurface(ShadingInputs shading) {
         float sunVisibility = 1.0;
         color += sunVisibility * lightSun(shading, toView, dfg);
     }
-    for (uint i = 0u; i < lightCount; i++) {
-        float lightVisibility = 1.0;
-        color += lightVisibility * lightLocal(shading, toView, dfg, lights[i]);
+    for (uint word = 0u; word < getLightWordCount(); word++) {
+        uint mask = getLightMask(word);
+        while (mask != 0u) {
+            uint light = word * 32u + uint(findLSB(mask));
+            mask &= mask - 1u;
+            float lightVisibility = 1.0;
+            color += lightVisibility * lightLocal(shading, toView, dfg, lights[light]);
+        }
     }
     if (skyCube != uvec2(0)) {
         color += lightSky(shading, toView, dfg);

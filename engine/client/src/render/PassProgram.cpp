@@ -31,6 +31,21 @@ namespace TechEngine {
         pipeline = built.pipeline;
     }
 
+    void PassProgram::buildCompute(IRenderDevice& device, const std::string_view computeSource, const char* pass) {
+        const std::string compute = std::string(SHADER_PREAMBLE) + std::string(computeSource);
+        ProgramDescription description;
+        description.computeSource = compute;
+        ProgramHandle built;
+        const std::error_code programError = device.createProgram(description, built);
+        if (programError) {
+            const char* outcome = program.valid() ? "keeps its previous program" : "does not run until a shader upload rebuilds it";
+            TE_LOGGER_ERROR("Failed to create the {0} pass's program, so it {1}: {2}", pass, outcome, programError.message());
+            return;
+        }
+        destroy(device);
+        program = built;
+    }
+
     void PassProgram::destroy(IRenderDevice& device) {
         if (pipeline.valid()) {
             device.destroyPipeline(pipeline);

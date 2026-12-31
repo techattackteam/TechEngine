@@ -19,9 +19,18 @@ namespace TechEngine {
         // 3. block --- 16 bytes ---
         Vec3 direction = Vec3(0.0f, 0.0f, -1.0f);
         float coneOffset = 1.0f;
+        // 4. block --- 16 bytes ---
+        Vec3 boundsCenter = Vec3(0.0f);
+        float boundsRadius = 0.0f;
     };
 
-    static_assert(sizeof(GpuLight) == 48, "a light is three vec4s in the shader's std430 buffer");
+    static_assert(sizeof(GpuLight) == 64, "a light is four vec4s in the shader's std430 buffer");
+
+    // In world space. The light is 0 everywhere outside it.
+    struct LightBounds {
+        Vec3 center = Vec3(0.0f);
+        float radius = 0.0f;
+    };
 
     class LightList {
     private:
@@ -42,5 +51,8 @@ namespace TechEngine {
         static float getConeScale(const SpotCone& cone);
 
         static float getConeOffset(const SpotCone& cone, float coneScale);
+
+        // The tightest sphere around the cone and its rounded end. The direction must be a unit vector.
+        static LightBounds getSpotBounds(const Vec3& position, const Vec3& direction, float range, const SpotCone& cone);
     };
 }

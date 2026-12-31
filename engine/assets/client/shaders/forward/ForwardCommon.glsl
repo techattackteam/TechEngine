@@ -36,9 +36,12 @@ struct GpuLight {
     float coneScale;
     vec3 direction;
     float coneOffset;
+    // A sphere in world space, and the light is 0 everywhere outside it.
+    vec3 boundsCenter;
+    float boundsRadius;
 };
 
-layout(std140, binding = 0) uniform FrameUniforms {
+layout (std140, binding = 0) uniform FrameUniforms {
     mat4 viewProjection;
     vec3 cameraPosition;
     float farPlane;
@@ -50,7 +53,7 @@ layout(std140, binding = 0) uniform FrameUniforms {
     uint hasSun;
     vec3 sunIlluminance;
     float sunAngularRadius;
-    // Lights is not bound when this is 0, so it must not be read.
+    // Lights, LightTiles and LightBins are not bound when this is 0, so none of them may be read.
     uint lightCount;
     // 1 when the view's image has more than one sample.
     uint multisampled;
@@ -59,20 +62,25 @@ layout(std140, binding = 0) uniform FrameUniforms {
     uvec2 skyIrradiance;
     float skyIntensity;
     float skyLastMip;
+    // In pixels.
+    uvec2 viewExtent;
+    // A view depth is in bin log2(depth) * lightBinScale + lightBinOffset.
+    float lightBinScale;
+    float lightBinOffset;
 };
 
-layout(std430, binding = 0) readonly buffer Materials {
+layout (std430, binding = 0) readonly buffer Materials {
     GpuMaterial materials[];
 };
 
-layout(std430, binding = 1) readonly buffer InstanceWorlds {
+layout (std430, binding = 1) readonly buffer InstanceWorlds {
     mat4 instanceWorlds[];
 };
 
-layout(std430, binding = 2) readonly buffer DrawInstances {
+layout (std430, binding = 2) readonly buffer DrawInstances {
     uvec2 drawInstances[];
 };
 
-layout(std430, binding = 3) readonly buffer Lights {
+layout (std430, binding = 3) readonly buffer Lights {
     GpuLight lights[];
 };

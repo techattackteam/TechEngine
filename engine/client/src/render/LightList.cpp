@@ -29,6 +29,8 @@ namespace TechEngine {
             gpuLight.position = Vec3(world[3]);
             gpuLight.inverseRangeSquared = 1.0f / (light.range * light.range);
             gpuLight.intensity = getPointIntensity(light.luminousPower) * light.color;
+            gpuLight.boundsCenter = gpuLight.position;
+            gpuLight.boundsRadius = light.range;
             m_lights.push_back(gpuLight);
         }
         for (std::size_t i = 0; i < packet->spotLights.size(); i++) {
@@ -47,6 +49,9 @@ namespace TechEngine {
             gpuLight.intensity = getSpotIntensity(light.luminousPower, cone) * light.color;
             gpuLight.coneScale = getConeScale(cone);
             gpuLight.coneOffset = getConeOffset(cone, gpuLight.coneScale);
+            const LightBounds bounds = getSpotBounds(gpuLight.position, gpuLight.direction, light.range, cone);
+            gpuLight.boundsCenter = bounds.center;
+            gpuLight.boundsRadius = bounds.radius;
             m_lights.push_back(gpuLight);
         }
     }
@@ -69,5 +74,19 @@ namespace TechEngine {
 
     float LightList::getConeOffset(const SpotCone& cone, const float coneScale) {
         return -glm::cos(glm::radians(cone.outerAngle)) * coneScale;
+    }
+
+    LightBounds LightList::getSpotBounds(const Vec3& position, const Vec3& direction, const float range, const SpotCone& cone) {
+        const float outerAngle = glm::radians(cone.outerAngle);
+        float centerDistance = 0.0f;
+        float radius = 0.0f;
+        if (cone.outerAngle < 45.0f) {
+            radius = range / (2.0f * glm::cos(outerAngle));
+            centerDistance = radius;
+        } else {
+            radius = range * glm::sin(outerAngle);
+            centerDistance = range * glm::cos(outerAngle);
+        }
+        return LightBounds{position + direction * centerDistance, radius};
     }
 }

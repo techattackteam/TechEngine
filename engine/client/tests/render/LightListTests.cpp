@@ -21,6 +21,7 @@ using TechEngine::Entity;
 using TechEngine::FramePacket;
 using TechEngine::FrameView;
 using TechEngine::GpuLight;
+using TechEngine::LightBounds;
 using TechEngine::LightList;
 using TechEngine::Mat4;
 using TechEngine::SpotCone;
@@ -292,4 +293,85 @@ TEST_CASE("a spot light's world blended column by column halfway through a quart
     CHECK(lengthOf(direction) == Catch::Approx(1.0f));
     CHECK(direction.x == Catch::Approx(-diagonal));
     CHECK(direction.z == Catch::Approx(-diagonal));
+}
+
+TEST_CASE("a spot light's bounds pass through its point and its rim under 45 degrees, and sit on its rim's center from 45 up", "[client][lights][bounds]") {
+    constexpr float RANGE = 10.0f;
+    const Vec3 position{1.0f, 2.0f, 3.0f};
+    const Vec3 direction{0.0f, 0.0f, -1.0f};
+    struct Case {
+        float outer;
+        double radius;
+        double distance;
+    };
+    const std::vector<Case> cases{
+        {0.5f, RANGE / (2.0 * cosineOfDegrees(0.5)), RANGE / (2.0 * cosineOfDegrees(0.5))},
+        {30.0f, RANGE / (2.0 * cosineOfDegrees(30.0)), RANGE / (2.0 * cosineOfDegrees(30.0))},
+        {44.9f, RANGE / (2.0 * cosineOfDegrees(44.9)), RANGE / (2.0 * cosineOfDegrees(44.9))},
+        {45.0f, RANGE * std::sqrt(0.5), RANGE * std::sqrt(0.5)},
+        {45.1f, RANGE * std::sin(45.1 * PI / 180.0), RANGE * cosineOfDegrees(45.1)},
+        {60.0f, RANGE * std::sin(60.0 * PI / 180.0), RANGE * 0.5},
+        {90.0f, RANGE, 0.0},
+    };
+    for (const Case& expected: cases) {
+        INFO("outer " << expected.outer);
+        const LightBounds bounds = LightList::getSpotBounds(position, direction, RANGE, SpotCone{0.0f, expected.outer});
+        CHECK(bounds.radius == Catch::Approx(expected.radius).epsilon(1e-4));
+        CHECK(bounds.center.x == Catch::Approx(position.x));
+        CHECK(bounds.center.y == Catch::Approx(position.y));
+        CHECK(position.z - bounds.center.z == Catch::Approx(expected.distance).margin(1e-3));
+    }
+}
+
+TEST_CASE("a spot light's bounds hold every point it reaches, whichever way it points, and are no larger than they must be", "[client][lights][bounds]") {
+    constexpr float RANGE = 7.0f;
+    const Vec3 position{-2.0f, 5.0f, 1.0f};
+    for (const Vec3& axis: {Vec3{0.0f, -1.0f, 0.0f}, Vec3{0.0f, 0.0f, 1.0f}, Vec3{1.0f, 2.0f, -3.0f}, Vec3{-1.0f, 0.1f, 0.0f}}) {
+        const Vec3 direction = glm::normalize(axis);
+        const Vec3 helper = std::abs(direction.y) < 0.9f ? Vec3{0.0f, 1.0f, 0.0f} : Vec3{1.0f, 0.0f, 0.0f};
+        const Vec3 right = glm::normalize(glm::cross(direction, helper));
+        const Vec3 up = glm::cross(right, direction);
+        for (const float outer: {0.5f, 10.0f, 30.0f, 44.0f, 45.0f, 46.0f, 60.0f, 80.0f, 90.0f}) {
+            INFO("direction " << direction.x << ", " << direction.y << ", " << direction.z << ", outer " << outer);
+            const LightBounds bounds = LightList::getSpotBounds(position, direction, RANGE, SpotCone{0.0f, outer});
+            float farthest = lengthOf(position - bounds.center);
+            for (int ring = 0; ring <= 16; ring++) {
+                const float angle = glm::radians(outer * static_cast<float>(ring) / 16.0f);
+                for (int turn = 0; turn < 16; turn++) {
+                    const float around = 2.0f * std::numbers::pi_v<float> * static_cast<float>(turn) / 16.0f;
+                    const Vec3 ray = std::cos(angle) * direction + std::sin(angle) * (std::cos(around) * right + std::sin(around) * up);
+                    farthest = std::max(farthest, lengthOf(position + RANGE * ray - bounds.center));
+                }
+            }
+            CHECK(farthest <= bounds.radius * 1.0001f);
+            CHECK(farthest >= bounds.radius * 0.9999f);
+        }
+    }
+}
+
+TEST_CASE("each light in the list carries its bounds: a point light's range around it, and a spot light's from the angle it is held to", "[client][lights][bounds]") {
+    FramePacket packet;
+    FrameView view;
+    view.packet = &packet;
+    addPointLight(packet, view, glm::translate(Mat4(1.0f), Vec3{1.0f, 2.0f, 3.0f}), 800.0f, 6.0f);
+    const Mat4 turned = glm::rotate(glm::translate(Mat4(1.0f), Vec3{4.0f, 0.0f, 0.0f}), glm::radians(90.0f), Vec3{0.0f, 1.0f, 0.0f});
+    addSpotLight(packet, view, glm::scale(turned, Vec3{3.0f, 3.0f, 3.0f}), 0.0f, 30.0f);
+    addSpotLight(packet, view, turned, 0.0f, 120.0f);
+
+    LightList list;
+    list.build(view);
+    REQUIRE(list.getLights().size() == 3);
+    const GpuLight& point = list.getLights()[0];
+    CHECK(point.boundsRadius == 6.0f);
+    CHECK(point.boundsCenter == Vec3{1.0f, 2.0f, 3.0f});
+
+    const float range = packet.spotLights[0].light.range;
+    const GpuLight& narrow = list.getLights()[1];
+    const double narrowRadius = range / (2.0 * cosineOfDegrees(30.0));
+    CHECK(narrow.boundsRadius == Catch::Approx(narrowRadius));
+    CHECK(narrow.boundsCenter.x == Catch::Approx(4.0 - narrowRadius));
+
+    const GpuLight& widest = list.getLights()[2];
+    CHECK(widest.boundsRadius == Catch::Approx(range));
+    CHECK(widest.boundsCenter.x == Catch::Approx(4.0).margin(1e-3));
 }

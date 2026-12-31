@@ -6,6 +6,7 @@ techengine_module(client
         src/render/FramePacketPool.cpp
         src/render/GeometryBuffers.cpp
         src/render/GpuCopies.cpp
+        src/render/LightBins.cpp
         src/render/LightList.cpp
         src/render/MaterialBuffer.cpp
         src/render/PacketHistory.cpp
@@ -37,6 +38,7 @@ techengine_module(client
         src/render/FramePacketPool.hpp
         src/render/FrameView.hpp
         src/render/GpuCopies.hpp
+        src/render/LightBins.hpp
         src/render/LightList.hpp
         src/render/MaterialBuffer.hpp
         src/render/PacketMailbox.hpp
@@ -81,6 +83,7 @@ if (TE_BUILD_TESTS)
             tests/render/FramePacketPoolTests.cpp
             tests/render/GeometryBuffersTests.cpp
             tests/render/GpuCopiesTests.cpp
+            tests/render/LightBinsTests.cpp
             tests/render/LightListTests.cpp
             tests/render/MaterialBufferTests.cpp
             tests/render/PacketMailboxTests.cpp
