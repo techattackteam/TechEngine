@@ -57,8 +57,8 @@ namespace TechEngine {
 
         // A visit that is not visible here registers T as not serializable, silently. Define it
         // in T's own header, or as a hidden friend, so every registering TU sees the same answer.
-        template<ComponentValue T>
-        ComponentTypeId registerComponent(const std::string_view tag) {
+        template<ComponentType T>
+        ComponentTypeId registerComponent() {
             void (*visitFields)(FieldVisitor&, void*) = nullptr;
             void (*editFields)(FieldVisitor&, void*) = nullptr;
             if constexpr (Visitable<T, FieldVisitor>) {
@@ -68,30 +68,30 @@ namespace TechEngine {
 
             ComponentTypeId id;
             if constexpr (Visitable<T, Writer> && Visitable<T, Reader> && Visitable<T, ReferenceVisitor>) {
-                id = registerType(tag, internal::g_componentTypeSlot<T>, &createComponentStorage<T>, &writeComponentPayload<T>, &readComponentPayload<T>, &visitComponentReferences<T>, visitFields, editFields);
+                id = registerType(T::tag, &createComponentStorage<T>, &writeComponentPayload<T>, &readComponentPayload<T>, &visitComponentReferences<T>, visitFields, editFields);
             } else if constexpr (Visitable<T, Writer> && Visitable<T, Reader>) {
-                id = registerType(tag, internal::g_componentTypeSlot<T>, &createComponentStorage<T>, &writeComponentPayload<T>, &readComponentPayload<T>, nullptr, visitFields, editFields);
+                id = registerType(T::tag, &createComponentStorage<T>, &writeComponentPayload<T>, &readComponentPayload<T>, nullptr, visitFields, editFields);
             } else {
-                id = registerType(tag, internal::g_componentTypeSlot<T>, &createComponentStorage<T>, nullptr, nullptr, nullptr, visitFields, editFields);
+                id = registerType(T::tag, &createComponentStorage<T>, nullptr, nullptr, nullptr, visitFields, editFields);
             }
             internal::g_componentTypeSlot<T> = id;
             return id;
         }
 
         // For a component that a scene allows Flag on one entity only. Flag must be a field of T's visit.
-        template<ComponentValue T, bool T::* Flag>
-        ComponentTypeId registerComponent(const std::string_view tag) {
+        template<ComponentType T, bool T::* Flag>
+        ComponentTypeId registerComponent() {
             static_assert(Visitable<T, FieldVisitor>, "A flagged component needs a visit that reaches its flag");
-            const ComponentTypeId id = registerComponent<T>(tag);
+            const ComponentTypeId id = registerComponent<T>();
             T instance{};
             const std::uint32_t flagField = findBoolField(&visitComponentFields<T>, &instance, &(instance.*Flag));
             setFlag(id, &setComponentFlagOnly<T, Flag>, &countComponentFlagged<T, Flag>, flagField);
             return id;
         }
 
-        template<ComponentValue T>
-        ComponentTypeId registerComponent(const std::string_view tag, void (*orderUnderParent)(Scene& scene, Entity parent)) {
-            const ComponentTypeId id = registerComponent<T>(tag);
+        template<ComponentType T>
+        ComponentTypeId registerComponent(void (*orderUnderParent)(Scene& scene, Entity parent)) {
+            const ComponentTypeId id = registerComponent<T>();
             setOrderUnderParent(id, orderUnderParent);
             return id;
         }
@@ -118,7 +118,6 @@ namespace TechEngine {
     private:
         ComponentTypeId registerType(
             std::string_view tag,
-            ComponentTypeId existingTypeId,
             std::unique_ptr<IComponentStorage> (*createStorage)(),
             void (*writePayload)(Writer&, const void*),
             void (*readPayload)(Reader&, void*),

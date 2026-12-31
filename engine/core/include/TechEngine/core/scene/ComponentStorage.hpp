@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -12,6 +13,11 @@
 namespace TechEngine {
     template<typename T>
     concept ComponentValue = std::default_initializable<T> && std::copyable<T> && std::is_nothrow_move_constructible_v<T> && std::is_nothrow_move_assignable_v<T>;
+
+    template<typename T>
+    concept ComponentType = ComponentValue<T> && requires {
+        { T::tag } -> std::convertible_to<std::string_view>;
+    };
 
     class IComponentStorage {
     public:

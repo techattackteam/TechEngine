@@ -25,6 +25,8 @@
 #include <vector>
 
 struct InputDeliveryValue {
+    static constexpr std::string_view tag = "Test.InputDeliveryValue";
+
     int value = 0;
 };
 
@@ -231,7 +233,7 @@ public:
 
     InputDeliveryFixture() : scene(registry) {
         TechEngineTests::registerBuiltInSceneComponents(registry);
-        registry.registerComponent<InputDeliveryValue>("Test.InputDeliveryValue");
+        registry.registerComponent<InputDeliveryValue>();
     }
 
     void capture(TechEngine::InputEvent event) {

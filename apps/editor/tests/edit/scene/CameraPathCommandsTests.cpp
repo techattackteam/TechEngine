@@ -86,8 +86,8 @@ static constexpr std::uint32_t KEY_LOOK_AT_TARGET_FIELD = 6;
 
 static ComponentRegistry& registerCameraPathEditComponents(ComponentRegistry& registry) {
     TechEngineTests::registerEditComponents(registry);
-    registry.registerComponent<CameraPath, &CameraPath::active>(CameraPath::tag);
-    registry.registerComponent<CameraPathKey>(CameraPathKey::tag, &CameraPath::orderKeys);
+    registry.registerComponent<CameraPath, &CameraPath::active>();
+    registry.registerComponent<CameraPathKey>(&CameraPath::orderKeys);
     return registry;
 }
 

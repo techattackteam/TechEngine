@@ -125,7 +125,7 @@ protected:
     }
 
     void configureSimulation() override {
-        m_registry.registerComponent<CommandsProbeComponent>(CommandsProbeComponent::tag);
+        m_registry.registerComponent<CommandsProbeComponent>();
     }
 
     bool simulationTicks() const override {

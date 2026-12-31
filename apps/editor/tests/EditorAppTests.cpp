@@ -327,12 +327,12 @@ namespace {
     }
 
     void registerNewSceneComponents(TechEngine::ComponentRegistry& registry) {
-        registry.registerComponent<TechEngine::Hierarchy>(TechEngine::Hierarchy::tag);
-        registry.registerComponent<TechEngine::Transform>(TechEngine::Transform::tag);
-        registry.registerComponent<TechEngine::Name>(TechEngine::Name::tag);
-        registry.registerComponent<TechEngine::MeshRenderer>(TechEngine::MeshRenderer::tag);
-        registry.registerComponent<TechEngine::Camera, &TechEngine::Camera::main>(TechEngine::Camera::tag);
-        registry.registerComponent<TechEngine::DirectionalLight, &TechEngine::DirectionalLight::sun>(TechEngine::DirectionalLight::tag);
+        registry.registerComponent<TechEngine::Hierarchy>();
+        registry.registerComponent<TechEngine::Transform>();
+        registry.registerComponent<TechEngine::Name>();
+        registry.registerComponent<TechEngine::MeshRenderer>();
+        registry.registerComponent<TechEngine::Camera, &TechEngine::Camera::main>();
+        registry.registerComponent<TechEngine::DirectionalLight, &TechEngine::DirectionalLight::sun>();
     }
 
     bool hasRootNamed(const TechEngine::Scene& scene, const std::string_view name) {
@@ -1235,9 +1235,9 @@ TEST_CASE("the startup load opens an adopted Startup.tescene with its entities, 
     constexpr TechEngine::ResourceId sceneId{0x0fedcba987654323};
     {
         TechEngine::ComponentRegistry registry;
-        registry.registerComponent<TechEngine::Hierarchy>(TechEngine::Hierarchy::tag);
-        registry.registerComponent<TechEngine::Transform>(TechEngine::Transform::tag);
-        registry.registerComponent<TechEngine::Name>(TechEngine::Name::tag);
+        registry.registerComponent<TechEngine::Hierarchy>();
+        registry.registerComponent<TechEngine::Transform>();
+        registry.registerComponent<TechEngine::Name>();
         TechEngine::Scene scene(registry);
         const TechEngine::Entity root = scene.createEntity();
         scene.getComponent<TechEngine::Name>(root).value = "Adopted";

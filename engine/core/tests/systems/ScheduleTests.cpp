@@ -21,10 +21,14 @@
 #include <vector>
 
 struct SchedulePosition {
+    static constexpr std::string_view tag = "Test.SchedulePosition";
+
     float x;
 };
 
 struct ScheduleVelocity {
+    static constexpr std::string_view tag = "Test.ScheduleVelocity";
+
     float x;
 };
 
@@ -225,8 +229,8 @@ static void addPlaceholderSystems(TechEngine::Schedule& schedule, std::index_seq
 
 TEST_CASE("schedule registration retains the selected instance and lowers declared access", "[core][systems]") {
     TechEngine::ComponentRegistry registry;
-    const TechEngine::ComponentTypeId position = registry.registerComponent<SchedulePosition>("Test.SchedulePosition");
-    const TechEngine::ComponentTypeId velocity = registry.registerComponent<ScheduleVelocity>("Test.ScheduleVelocity");
+    const TechEngine::ComponentTypeId position = registry.registerComponent<SchedulePosition>();
+    const TechEngine::ComponentTypeId velocity = registry.registerComponent<ScheduleVelocity>();
     TechEngine::Schedule schedule(registry);
 
     schedule.add<MovementSystem>(TechEngine::DeclareAccess<TechEngine::Write<SchedulePosition>, TechEngine::Read<ScheduleVelocity>>{});
@@ -256,8 +260,8 @@ TEST_CASE("a selected system describes its own entry once at registration", "[co
     DescribingSystem::constructions = 0;
     DescribingSystem::startups = 0;
     TechEngine::ComponentRegistry registry;
-    const TechEngine::ComponentTypeId position = registry.registerComponent<SchedulePosition>("Test.SchedulePosition");
-    const TechEngine::ComponentTypeId velocity = registry.registerComponent<ScheduleVelocity>("Test.ScheduleVelocity");
+    const TechEngine::ComponentTypeId position = registry.registerComponent<SchedulePosition>();
+    const TechEngine::ComponentTypeId velocity = registry.registerComponent<ScheduleVelocity>();
     TechEngine::Schedule schedule(registry);
 
     schedule.add<DescribingSystem>();
@@ -395,7 +399,7 @@ TEST_CASE("a duplicate system is rejected without changing the schedule", "[core
 TEST_CASE("unregistered access is rejected without publishing a partial entry", "[core][systems]") {
     const TechEngineTests::FatalAssertGuard guard;
     TechEngine::ComponentRegistry registry;
-    registry.registerComponent<SchedulePosition>("Test.SchedulePosition");
+    registry.registerComponent<SchedulePosition>();
     TechEngine::Schedule schedule(registry);
 
     REQUIRE_THROWS_AS(schedule.add<MovementSystem>(TechEngine::DeclareAccess<TechEngine::Write<ScheduleUnregistered>, TechEngine::Read<>>{}), TechEngineTests::AssertFired);

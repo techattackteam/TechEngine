@@ -10,12 +10,17 @@
 #include <memory>
 #include <span>
 #include <stdexcept>
+#include <string_view>
 
 struct StoragePosition {
+    static constexpr std::string_view tag = "Tests.StoragePosition";
+
     int value = 0;
 };
 
 struct StorageVelocity {
+    static constexpr std::string_view tag = "Tests.StorageVelocity";
+
     int value = 0;
 };
 
@@ -49,6 +54,8 @@ struct StorageWithoutCopy {
 };
 
 struct StorageWithThrowingDefault {
+    static constexpr std::string_view tag = "Tests.StorageWithThrowingDefault";
+
     inline static bool throwOnDefault = false;
 
     StorageWithThrowingDefault() {
@@ -69,6 +76,8 @@ struct StorageWithThrowingDefault {
 };
 
 struct StorageWithThrowingCopy {
+    static constexpr std::string_view tag = "Tests.StorageWithThrowingCopy";
+
     inline static bool throwOnCopy = false;
 
     StorageWithThrowingCopy() = default;
@@ -98,6 +107,8 @@ struct StorageWithThrowingCopy {
 };
 
 struct StorageLifetime {
+    static constexpr std::string_view tag = "Tests.StorageLifetime";
+
     inline static int liveCount = 0;
 
     StorageLifetime() {
@@ -167,7 +178,7 @@ static std::size_t maybeThrowSignatureHash(std::span<const TechEngine::Component
 
 TEST_CASE("component registration supplies typed vector storage", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
-    const TechEngine::ComponentTypeId positionId = registry.registerComponent<StoragePosition>("Tests.StoragePosition");
+    const TechEngine::ComponentTypeId positionId = registry.registerComponent<StoragePosition>();
     const TechEngine::ComponentTypeRecord* record = registry.find(positionId);
 
     REQUIRE(record != nullptr);
@@ -183,8 +194,8 @@ TEST_CASE("component registration supplies typed vector storage", "[core][scene]
 TEST_CASE("component transitions preserve shared columns", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<StoragePosition>("Tests.StoragePosition");
-    registry.registerComponent<StorageVelocity>("Tests.StorageVelocity");
+    registry.registerComponent<StoragePosition>();
+    registry.registerComponent<StorageVelocity>();
     TechEngine::ArchetypeStorage storage(registry);
     const TechEngine::Entity entity = storage.createEntity();
 
@@ -206,7 +217,7 @@ TEST_CASE("component transitions preserve shared columns", "[core][scene]") {
 TEST_CASE("type-erased component transitions use registered dense ids and raw values", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    const TechEngine::ComponentTypeId positionId = registry.registerComponent<StoragePosition>("Tests.StoragePosition");
+    const TechEngine::ComponentTypeId positionId = registry.registerComponent<StoragePosition>();
     TechEngine::ArchetypeStorage storage(registry);
     const TechEngine::Entity entity = storage.createEntity();
     const TechEngine::ComponentDenseId position = registry.getDenseId(positionId);
@@ -222,8 +233,8 @@ TEST_CASE("type-erased component transitions use registered dense ids and raw va
 TEST_CASE("change stamping reaches every matching archetype column", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    const TechEngine::ComponentTypeId positionId = registry.registerComponent<StoragePosition>("Tests.StoragePosition");
-    const TechEngine::ComponentTypeId velocityId = registry.registerComponent<StorageVelocity>("Tests.StorageVelocity");
+    const TechEngine::ComponentTypeId positionId = registry.registerComponent<StoragePosition>();
+    const TechEngine::ComponentTypeId velocityId = registry.registerComponent<StorageVelocity>();
     TechEngine::ArchetypeStorage storage(registry);
     const TechEngine::Entity first = storage.createEntity();
     const TechEngine::Entity second = storage.createEntity();
@@ -244,7 +255,7 @@ TEST_CASE("change stamping reaches every matching archetype column", "[core][sce
 TEST_CASE("removing first middle and last rows preserves locations and values", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<StoragePosition>("Tests.StoragePosition");
+    registry.registerComponent<StoragePosition>();
     TechEngine::ArchetypeStorage storage(registry);
     const TechEngine::Entity first = storage.createEntity();
     const TechEngine::Entity middle = storage.createEntity();
@@ -292,8 +303,8 @@ TEST_CASE("removing first middle and last rows preserves locations and values", 
 TEST_CASE("a component transition repairs the source archetype location", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<StoragePosition>("Tests.StoragePosition");
-    registry.registerComponent<StorageVelocity>("Tests.StorageVelocity");
+    registry.registerComponent<StoragePosition>();
+    registry.registerComponent<StorageVelocity>();
     TechEngine::ArchetypeStorage storage(registry);
     const TechEngine::Entity first = storage.createEntity();
     const TechEngine::Entity middle = storage.createEntity();
@@ -316,8 +327,8 @@ TEST_CASE("a component transition repairs the source archetype location", "[core
 TEST_CASE("full signatures distinguish archetypes with colliding hashes", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<StoragePosition>("Tests.StoragePosition");
-    registry.registerComponent<StorageVelocity>("Tests.StorageVelocity");
+    registry.registerComponent<StoragePosition>();
+    registry.registerComponent<StorageVelocity>();
     TechEngine::ArchetypeStorage storage(registry, &collideSignatures);
     const TechEngine::Entity positionEntity = storage.createEntity();
     const TechEngine::Entity velocityEntity = storage.createEntity();
@@ -351,8 +362,8 @@ TEST_CASE("failed entity creation leaves no occupied slot", "[core][scene]") {
 TEST_CASE("row counts remain aligned through repeated transitions", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<StoragePosition>("Tests.StoragePosition");
-    registry.registerComponent<StorageVelocity>("Tests.StorageVelocity");
+    registry.registerComponent<StoragePosition>();
+    registry.registerComponent<StorageVelocity>();
     TechEngine::ArchetypeStorage storage(registry);
     const TechEngine::Entity entity = storage.createEntity();
 
@@ -371,7 +382,7 @@ TEST_CASE("row counts remain aligned through repeated transitions", "[core][scen
 TEST_CASE("clearing storage invalidates handles and transition caches", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<StoragePosition>("Tests.StoragePosition");
+    registry.registerComponent<StoragePosition>();
     TechEngine::ArchetypeStorage storage(registry);
     const TechEngine::Entity stale = storage.createEntity();
     REQUIRE(storage.addComponent(stale, StoragePosition{6}));
@@ -389,8 +400,8 @@ TEST_CASE("clearing storage invalidates handles and transition caches", "[core][
 TEST_CASE("throwing default construction rolls back an archetype append", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<StoragePosition>("Tests.StoragePosition");
-    registry.registerComponent<StorageWithThrowingDefault>("Tests.StorageWithThrowingDefault");
+    registry.registerComponent<StoragePosition>();
+    registry.registerComponent<StorageWithThrowingDefault>();
     TechEngine::ArchetypeStorage storage(registry);
     const TechEngine::Entity entity = storage.createEntity();
     REQUIRE(storage.addComponent(entity, StoragePosition{12}));
@@ -412,8 +423,8 @@ TEST_CASE("throwing default construction rolls back an archetype append", "[core
 TEST_CASE("throwing shared-column copy rolls back a component transition", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<StorageWithThrowingCopy>("Tests.StorageWithThrowingCopy");
-    registry.registerComponent<StorageVelocity>("Tests.StorageVelocity");
+    registry.registerComponent<StorageWithThrowingCopy>();
+    registry.registerComponent<StorageVelocity>();
     TechEngine::ArchetypeStorage storage(registry);
     const TechEngine::Entity entity = storage.createEntity();
     REQUIRE(storage.addComponent(entity, StorageWithThrowingCopy(5)));
@@ -437,8 +448,8 @@ TEST_CASE("non-trivial component lifetimes balance across transitions", "[core][
     {
         TechEngine::ComponentRegistry registry;
         TechEngineTests::registerBuiltInSceneComponents(registry);
-        registry.registerComponent<StorageLifetime>("Tests.StorageLifetime");
-        registry.registerComponent<StoragePosition>("Tests.StoragePosition");
+        registry.registerComponent<StorageLifetime>();
+        registry.registerComponent<StoragePosition>();
         TechEngine::ArchetypeStorage storage(registry);
         const TechEngine::Entity entity = storage.createEntity();
         const StorageLifetime value(19);

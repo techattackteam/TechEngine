@@ -43,8 +43,8 @@ static constexpr ResourceId CAMERA_PATH_SCENE_ID{0x5EC0FFEE0000CA71};
 
 static ComponentRegistry& registerCameraPathComponents(ComponentRegistry& registry) {
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<CameraPath, &CameraPath::active>(CameraPath::tag);
-    registry.registerComponent<CameraPathKey>(CameraPathKey::tag, &CameraPath::orderKeys);
+    registry.registerComponent<CameraPath, &CameraPath::active>();
+    registry.registerComponent<CameraPathKey>(&CameraPath::orderKeys);
     return registry;
 }
 
@@ -304,7 +304,7 @@ TEST_CASE("every field of a path and a key explains itself, and the key's ranges
 
 static ComponentRegistry& registerCameraPathAndCameraComponents(ComponentRegistry& registry) {
     registerCameraPathComponents(registry);
-    registry.registerComponent<Camera, &Camera::main>(Camera::tag);
+    registry.registerComponent<Camera, &Camera::main>();
     return registry;
 }
 

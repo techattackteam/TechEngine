@@ -60,20 +60,20 @@ using TechEngine::TransformValues;
 using TechEngine::Vec3;
 
 static ComponentRegistry& registerSceneComponents(ComponentRegistry& registry) {
-    registry.registerComponent<TechEngine::Hierarchy>(TechEngine::Hierarchy::tag);
-    registry.registerComponent<Transform>(Transform::tag);
-    registry.registerComponent<TechEngine::Name>(TechEngine::Name::tag);
+    registry.registerComponent<TechEngine::Hierarchy>();
+    registry.registerComponent<Transform>();
+    registry.registerComponent<TechEngine::Name>();
     return registry;
 }
 
 static ComponentRegistry& registerFrameComponents(ComponentRegistry& registry) {
     registerSceneComponents(registry);
-    registry.registerComponent<MeshRenderer>(MeshRenderer::tag);
-    registry.registerComponent<Camera>(Camera::tag);
-    registry.registerComponent<DirectionalLight>(DirectionalLight::tag);
-    registry.registerComponent<PointLight>(PointLight::tag);
-    registry.registerComponent<SpotLight>(SpotLight::tag);
-    registry.registerComponent<SkyLight>(SkyLight::tag);
+    registry.registerComponent<MeshRenderer>();
+    registry.registerComponent<Camera>();
+    registry.registerComponent<DirectionalLight>();
+    registry.registerComponent<PointLight>();
+    registry.registerComponent<SpotLight>();
+    registry.registerComponent<SkyLight>();
     return registry;
 }
 
@@ -597,8 +597,8 @@ TEST_CASE("extracting again drops the cameras and lights the scene no longer hol
 
 static ComponentRegistry& registerCameraPathFrameComponents(ComponentRegistry& registry) {
     registerFrameComponents(registry);
-    registry.registerComponent<CameraPath, &CameraPath::active>(CameraPath::tag);
-    registry.registerComponent<CameraPathKey>(CameraPathKey::tag);
+    registry.registerComponent<CameraPath, &CameraPath::active>();
+    registry.registerComponent<CameraPathKey>();
     return registry;
 }
 

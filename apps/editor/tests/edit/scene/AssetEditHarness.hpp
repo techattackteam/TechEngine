@@ -50,7 +50,7 @@ namespace TechEngineTests {
 
     inline TechEngine::ComponentRegistry& registerAssetEditComponents(TechEngine::ComponentRegistry& registry) {
         registerEditComponents(registry);
-        registry.registerComponent<TechEngine::MeshRenderer>(TechEngine::MeshRenderer::tag);
+        registry.registerComponent<TechEngine::MeshRenderer>();
         return registry;
     }
 

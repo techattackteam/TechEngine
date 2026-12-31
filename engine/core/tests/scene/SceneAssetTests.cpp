@@ -54,6 +54,8 @@ using TechEngine::TransformValues;
 using TechEngine::Vec3;
 
 struct SceneAssetHealth {
+    static constexpr std::string_view tag = "Tests.SceneAssetHealth";
+
     std::uint32_t value = 0;
 
     template<typename Archive>
@@ -63,6 +65,8 @@ struct SceneAssetHealth {
 };
 
 struct SceneAssetNarrowHealth {
+    static constexpr std::string_view tag = "Tests.SceneAssetHealth";
+
     std::uint16_t value = 0;
 
     template<typename Archive>
@@ -202,7 +206,7 @@ TEST_CASE("an empty scene round-trips through a scene asset", "[core][scene]") {
 TEST_CASE("every truncation of a scene asset fails soft and leaves the Scene empty", "[core][scene]") {
     ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<SceneAssetHealth>("Tests.SceneAssetHealth");
+    registry.registerComponent<SceneAssetHealth>();
     const std::vector<std::byte> bytes = writeSmallHierarchyWithHealth(registry);
     REQUIRE(!bytes.empty());
 
@@ -243,7 +247,7 @@ TEST_CASE("a scene asset of another kind or version is rejected and leaves the S
 TEST_CASE("a block with an unregistered tag is skipped and the rest of the asset loads", "[core][scene]") {
     ComponentRegistry writeRegistry;
     TechEngineTests::registerBuiltInSceneComponents(writeRegistry);
-    writeRegistry.registerComponent<SceneAssetHealth>("Tests.SceneAssetHealth");
+    writeRegistry.registerComponent<SceneAssetHealth>();
     const std::vector<std::byte> bytes = writeSmallHierarchyWithHealth(writeRegistry);
 
     ComponentRegistry readRegistry;
@@ -265,12 +269,12 @@ TEST_CASE("a block with an unregistered tag is skipped and the rest of the asset
 TEST_CASE("a registered block whose payload does not fill its length is skipped", "[core][scene]") {
     ComponentRegistry writeRegistry;
     TechEngineTests::registerBuiltInSceneComponents(writeRegistry);
-    writeRegistry.registerComponent<SceneAssetHealth>("Tests.SceneAssetHealth");
+    writeRegistry.registerComponent<SceneAssetHealth>();
     const std::vector<std::byte> bytes = writeSmallHierarchyWithHealth(writeRegistry);
 
     ComponentRegistry readRegistry;
     TechEngineTests::registerBuiltInSceneComponents(readRegistry);
-    readRegistry.registerComponent<SceneAssetNarrowHealth>("Tests.SceneAssetHealth");
+    readRegistry.registerComponent<SceneAssetNarrowHealth>();
     Scene loaded(readRegistry);
     SceneAsset asset;
     const std::error_code readError = asset.read(bytes, loaded);
@@ -656,6 +660,8 @@ static constexpr TechEngine::BlobKind LINKED_ASSET_KIND{0x4B4E4C54, 1};
 static constexpr TechEngine::StringId LINKED_ASSET_TYPE_TAG{"Tests.SceneAssetLinkedAsset"};
 
 struct SceneAssetLink {
+    static constexpr std::string_view tag = "Tests.SceneAssetLink";
+
     std::uint32_t value = 0;
     Entity target;
     AssetRef<SceneAssetLinkedAsset> asset;
@@ -668,15 +674,13 @@ struct SceneAssetLink {
     }
 };
 
-static constexpr std::string_view SCENE_ASSET_LINK_TAG = "Tests.SceneAssetLink";
-
 static constexpr ResourceId LINKED_ASSET_ID{0xA55E7000000000A1};
 
 static constexpr ResourceId SECOND_LINKED_ASSET_ID{0xA55E7000000000A2};
 
 static void registerLinkComponents(ComponentRegistry& registry) {
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<SceneAssetLink>(SCENE_ASSET_LINK_TAG);
+    registry.registerComponent<SceneAssetLink>();
 }
 
 // Recycled slots give every loaded entity an index that is not its row and a generation above
@@ -863,7 +867,7 @@ static std::vector<std::byte> writeOneLinkRow(const std::uint32_t entityCount, c
         writer.write(SCENE_ASSET_NO_PARENT);
         if (row == 0) {
             writer.write(static_cast<std::uint32_t>(1));
-            writer.write(TechEngine::StringId{SCENE_ASSET_LINK_TAG});
+            writer.write(TechEngine::StringId{SceneAssetLink::tag});
             writer.write(static_cast<std::uint32_t>(payload.size()));
             writer.writeBytes(payload);
         } else {
@@ -1286,7 +1290,7 @@ static std::vector<std::string> getRootNames(const Scene& scene) {
 TEST_CASE("a save and a read keep the order of the roots", "[core][scene]") {
     ComponentRegistry writeRegistry;
     TechEngineTests::registerBuiltInSceneComponents(writeRegistry);
-    writeRegistry.registerComponent<SceneAssetHealth>("Tests.SceneAssetHealth");
+    writeRegistry.registerComponent<SceneAssetHealth>();
     Scene source(writeRegistry);
     const Entity first = source.createEntity();
     const Entity second = source.createEntity();
@@ -1310,7 +1314,7 @@ TEST_CASE("a save and a read keep the order of the roots", "[core][scene]") {
     SceneAsset{SCENE_ASSET_ID}.write(source, bytes);
     ComponentRegistry readRegistry;
     TechEngineTests::registerBuiltInSceneComponents(readRegistry);
-    readRegistry.registerComponent<SceneAssetHealth>("Tests.SceneAssetHealth");
+    readRegistry.registerComponent<SceneAssetHealth>();
     Scene loaded(readRegistry);
     SceneAsset asset;
     const std::error_code readError = asset.read(bytes, loaded);

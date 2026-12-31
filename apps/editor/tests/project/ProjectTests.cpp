@@ -106,10 +106,10 @@ namespace {
     constexpr std::string_view RUNTIME_STAND_IN = "a stand-in for the runtime executable";
 
     void registerExportComponents(ComponentRegistry& registry) {
-        registry.registerComponent<TechEngine::Hierarchy>(TechEngine::Hierarchy::tag);
-        registry.registerComponent<TechEngine::Transform>(TechEngine::Transform::tag);
-        registry.registerComponent<TechEngine::Name>(TechEngine::Name::tag);
-        registry.registerComponent<TechEngine::MeshRenderer>(TechEngine::MeshRenderer::tag);
+        registry.registerComponent<TechEngine::Hierarchy>();
+        registry.registerComponent<TechEngine::Transform>();
+        registry.registerComponent<TechEngine::Name>();
+        registry.registerComponent<TechEngine::MeshRenderer>();
     }
 
     void registerExportLoaders(TechEngine::ResourceCache& cache) {

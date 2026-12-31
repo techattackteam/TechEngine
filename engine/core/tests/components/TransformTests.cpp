@@ -13,6 +13,7 @@
 
 #include <cmath>
 #include <numbers>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -23,6 +24,8 @@ static_assert(!TechEngineTests::RemovableSceneComponent<TechEngine::Transform>);
 static_assert(!TechEngineTests::RemovableFromPendingSceneComponent<TechEngine::Transform>);
 
 struct TransformMarker {
+    static constexpr std::string_view tag = "Tests.TransformMarker";
+
     int value = 0;
 };
 
@@ -100,7 +103,7 @@ TEST_CASE("Scene getComponent gives typed mutable and const access", "[core][sce
     const TechEngineTests::FatalAssertGuard guard;
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<TransformMarker>("Tests.TransformMarker");
+    registry.registerComponent<TransformMarker>();
     TechEngine::Scene scene(registry);
     const TechEngine::Entity entity = scene.createEntity();
     TechEngine::Transform& transform = scene.getComponent<TechEngine::Transform>(entity);
@@ -217,7 +220,7 @@ TEST_CASE("transform binding survives component storage growth", "[core][scene][
 TEST_CASE("transform values survive archetype transitions", "[core][scene][transform]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<TransformMarker>("Tests.TransformMarker");
+    registry.registerComponent<TransformMarker>();
     TechEngine::ArchetypeStorage storage(registry);
     const TechEngine::Entity entity = storage.createEntity();
     const TechEngine::TransformValues local = values(TechEngine::Vec3(3.0f, 4.0f, 5.0f), rotationAroundZ(30.0f), TechEngine::Vec3(2.0f));
