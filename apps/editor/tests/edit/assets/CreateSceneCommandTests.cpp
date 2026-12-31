@@ -42,12 +42,12 @@ static constexpr std::string_view SERVER_FOLDER = "project://assets/server";
 static const TechEngine::Vec3 CAMERA_FORWARD = TechEngine::Vec3(0.0f, 0.0f, -1.0f);
 
 static void registerSceneComponents(TechEngine::ComponentRegistry& registry) {
-    registry.registerComponent<TechEngine::Hierarchy>(TechEngine::Hierarchy::tag);
-    registry.registerComponent<TechEngine::Transform>(TechEngine::Transform::tag);
-    registry.registerComponent<TechEngine::Name>(TechEngine::Name::tag);
-    registry.registerComponent<TechEngine::MeshRenderer>(TechEngine::MeshRenderer::tag);
-    registry.registerComponent<TechEngine::Camera, &TechEngine::Camera::main>(TechEngine::Camera::tag);
-    registry.registerComponent<TechEngine::DirectionalLight, &TechEngine::DirectionalLight::sun>(TechEngine::DirectionalLight::tag);
+    registry.registerComponent<TechEngine::Hierarchy>();
+    registry.registerComponent<TechEngine::Transform>();
+    registry.registerComponent<TechEngine::Name>();
+    registry.registerComponent<TechEngine::MeshRenderer>();
+    registry.registerComponent<TechEngine::Camera, &TechEngine::Camera::main>();
+    registry.registerComponent<TechEngine::DirectionalLight, &TechEngine::DirectionalLight::sun>();
 }
 
 class SceneScratch {

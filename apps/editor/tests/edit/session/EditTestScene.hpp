@@ -99,10 +99,10 @@ namespace TechEngineTests {
     inline constexpr std::uint32_t TRANSFORM_FIELD_COUNT = 10;
 
     inline TechEngine::ComponentRegistry& registerEditComponents(TechEngine::ComponentRegistry& registry) {
-        registry.registerComponent<TechEngine::Hierarchy>(TechEngine::Hierarchy::tag);
-        registry.registerComponent<TechEngine::Transform>(TechEngine::Transform::tag);
-        registry.registerComponent<TechEngine::Name>(TechEngine::Name::tag);
-        registry.registerComponent<InspectedSample>(InspectedSample::tag);
+        registry.registerComponent<TechEngine::Hierarchy>();
+        registry.registerComponent<TechEngine::Transform>();
+        registry.registerComponent<TechEngine::Name>();
+        registry.registerComponent<InspectedSample>();
         return registry;
     }
 

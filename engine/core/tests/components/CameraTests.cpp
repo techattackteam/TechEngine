@@ -38,7 +38,7 @@ static constexpr const char* NO_CAMERA_WARNING = "No entity has a Camera with ma
 
 static ComponentRegistry& registerCameraComponents(ComponentRegistry& registry) {
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<Camera, &Camera::main>(Camera::tag);
+    registry.registerComponent<Camera, &Camera::main>();
     return registry;
 }
 

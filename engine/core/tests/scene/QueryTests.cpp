@@ -13,20 +13,27 @@
 #include <barrier>
 #include <cstddef>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
 #include <type_traits>
 #include <unordered_set>
 #include <utility>
 
 struct QueryPosition {
+    static constexpr std::string_view tag = "Tests.QueryPosition";
+
     int value = 0;
 };
 
 struct QueryVelocity {
+    static constexpr std::string_view tag = "Tests.QueryVelocity";
+
     int value = 0;
 };
 
 struct QueryHealth {
+    static constexpr std::string_view tag = "Tests.QueryHealth";
+
     int value = 0;
 };
 
@@ -44,8 +51,8 @@ static_assert(ReadableQueryComponent<TechEngine::Hierarchy>);
 TEST_CASE("eachEntity visits every live entity across archetypes", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<QueryPosition>("Tests.QueryPosition");
-    registry.registerComponent<QueryVelocity>("Tests.QueryVelocity");
+    registry.registerComponent<QueryPosition>();
+    registry.registerComponent<QueryVelocity>();
     TechEngine::ArchetypeStorage storage(registry);
     const TechEngine::Entity removed = storage.createEntity();
     const TechEngine::Entity empty = storage.createEntity();
@@ -70,9 +77,9 @@ TEST_CASE("eachEntity visits every live entity across archetypes", "[core][scene
 TEST_CASE("queries iterate every matching archetype with typed access", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<QueryPosition>("Tests.QueryPosition");
-    registry.registerComponent<QueryVelocity>("Tests.QueryVelocity");
-    registry.registerComponent<QueryHealth>("Tests.QueryHealth");
+    registry.registerComponent<QueryPosition>();
+    registry.registerComponent<QueryVelocity>();
+    registry.registerComponent<QueryHealth>();
     TechEngine::ArchetypeStorage storage(registry);
 
     const TechEngine::Entity positionOnly = storage.createEntity();
@@ -114,8 +121,8 @@ TEST_CASE("queries iterate every matching archetype with typed access", "[core][
 TEST_CASE("scene exposes typed queries without exposing archetype storage", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<QueryPosition>("Tests.QueryPosition");
-    registry.registerComponent<QueryVelocity>("Tests.QueryVelocity");
+    registry.registerComponent<QueryPosition>();
+    registry.registerComponent<QueryVelocity>();
     TechEngine::Scene scene(registry);
     const TechEngine::Entity entity = scene.createEntity();
     scene.addComponent<QueryPosition>(entity, QueryPosition{2});
@@ -140,8 +147,8 @@ static_assert(!ConstSceneQuery<TechEngine::Write<QueryPosition>, TechEngine::Rea
 TEST_CASE("a const scene runs a read-only query over every matching archetype", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<QueryPosition>("Tests.QueryPosition");
-    registry.registerComponent<QueryVelocity>("Tests.QueryVelocity");
+    registry.registerComponent<QueryPosition>();
+    registry.registerComponent<QueryVelocity>();
     TechEngine::Scene scene(registry);
     const TechEngine::Entity still = scene.createEntity();
     const TechEngine::Entity moving = scene.createEntity();
@@ -176,8 +183,8 @@ TEST_CASE("a const scene runs a read-only query over every matching archetype", 
 TEST_CASE("a const scene's retained query picks up an archetype created after it was built", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<QueryPosition>("Tests.QueryPosition");
-    registry.registerComponent<QueryVelocity>("Tests.QueryVelocity");
+    registry.registerComponent<QueryPosition>();
+    registry.registerComponent<QueryVelocity>();
     TechEngine::Scene scene(registry);
     scene.addComponent<QueryPosition>(scene.createEntity(), QueryPosition{1});
     auto positions = std::as_const(scene).query<TechEngine::Write<>, TechEngine::Read<QueryPosition>>();
@@ -201,7 +208,7 @@ TEST_CASE("a const scene's query still rejects structural mutation while it iter
     const TechEngineTests::FatalAssertGuard guard;
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<QueryPosition>("Tests.QueryPosition");
+    registry.registerComponent<QueryPosition>();
     TechEngine::Scene scene(registry);
     scene.addComponent<QueryPosition>(scene.createEntity(), QueryPosition{1});
     auto positions = std::as_const(scene).query<TechEngine::Write<>, TechEngine::Read<QueryPosition>>();
@@ -219,7 +226,7 @@ TEST_CASE("a const scene's query still rejects structural mutation while it iter
 TEST_CASE("queries refresh matches when a new archetype appears", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<QueryPosition>("Tests.QueryPosition");
+    registry.registerComponent<QueryPosition>();
     TechEngine::ArchetypeStorage storage(registry);
     auto query = storage.query<TechEngine::Write<>, TechEngine::Read<QueryPosition>>();
     std::size_t count = 0;
@@ -243,7 +250,7 @@ TEST_CASE("queries refresh matches when a new archetype appears", "[core][scene]
 TEST_CASE("queries reacquire spans when an existing archetype grows", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<QueryPosition>("Tests.QueryPosition");
+    registry.registerComponent<QueryPosition>();
     TechEngine::ArchetypeStorage storage(registry);
     const TechEngine::Entity first = storage.createEntity();
     REQUIRE(storage.addComponent(first, QueryPosition{1}));
@@ -268,7 +275,7 @@ TEST_CASE("queries reacquire spans when an existing archetype grows", "[core][sc
 TEST_CASE("clearing storage invalidates retained query matches", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<QueryPosition>("Tests.QueryPosition");
+    registry.registerComponent<QueryPosition>();
     TechEngine::ArchetypeStorage storage(registry);
     const TechEngine::Entity stale = storage.createEntity();
     REQUIRE(storage.addComponent(stale, QueryPosition{1}));
@@ -300,8 +307,8 @@ TEST_CASE("structural mutation is rejected during query iteration", "[core][scen
     const TechEngineTests::FatalAssertGuard guard;
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<QueryPosition>("Tests.QueryPosition");
-    registry.registerComponent<QueryVelocity>("Tests.QueryVelocity");
+    registry.registerComponent<QueryPosition>();
+    registry.registerComponent<QueryVelocity>();
     TechEngine::ArchetypeStorage storage(registry);
     const TechEngine::Entity entity = storage.createEntity();
     REQUIRE(storage.addComponent(entity, QueryPosition{1}));
@@ -361,7 +368,7 @@ TEST_CASE("structural mutation is rejected during query iteration", "[core][scen
 TEST_CASE("query iteration state unwinds when a callback throws", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<QueryPosition>("Tests.QueryPosition");
+    registry.registerComponent<QueryPosition>();
     TechEngine::ArchetypeStorage storage(registry);
     const TechEngine::Entity entity = storage.createEntity();
     REQUIRE(storage.addComponent(entity, QueryPosition{1}));
@@ -379,8 +386,8 @@ TEST_CASE("query iteration state unwinds when a callback throws", "[core][scene]
 TEST_CASE("disjoint queries can iterate concurrently", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<QueryPosition>("Tests.QueryPosition");
-    registry.registerComponent<QueryVelocity>("Tests.QueryVelocity");
+    registry.registerComponent<QueryPosition>();
+    registry.registerComponent<QueryVelocity>();
     TechEngine::ArchetypeStorage storage(registry);
     const TechEngine::Entity positioned = storage.createEntity();
     const TechEngine::Entity moving = storage.createEntity();

@@ -93,9 +93,9 @@ public:
     std::vector<std::vector<TechEngine::InputNotification>> recoveriesPerTick;
 
     explicit LoopInputDelivery(std::size_t inputCapacity = TechEngine::InputBuffer::DEFAULT_CAPACITY) : input(g_loopEngine.clock, inputCapacity), scene(registry), schedule(registry) {
-        registry.registerComponent<TechEngine::Hierarchy>(TechEngine::Hierarchy::tag);
-        registry.registerComponent<TechEngine::Transform>(TechEngine::Transform::tag);
-        registry.registerComponent<TechEngine::Name>(TechEngine::Name::tag);
+        registry.registerComponent<TechEngine::Hierarchy>();
+        registry.registerComponent<TechEngine::Transform>();
+        registry.registerComponent<TechEngine::Name>();
         InputDeliveryProbeSystem::sequences.clear();
         InputDeliveryProbeSystem::holds = 0;
         InputDeliveryProbeSystem::recoveries.clear();

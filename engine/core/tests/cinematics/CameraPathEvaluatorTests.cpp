@@ -37,8 +37,8 @@ static constexpr float POSITION_MARGIN = 1e-3f;
 
 static ComponentRegistry& registerCameraPathComponents(ComponentRegistry& registry) {
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<CameraPath, &CameraPath::active>(CameraPath::tag);
-    registry.registerComponent<CameraPathKey>(CameraPathKey::tag);
+    registry.registerComponent<CameraPath, &CameraPath::active>();
+    registry.registerComponent<CameraPathKey>();
     return registry;
 }
 

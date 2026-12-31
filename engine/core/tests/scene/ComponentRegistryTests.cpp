@@ -17,37 +17,54 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 struct RegistryPosition {
+    static constexpr std::string_view tag = "TechEngine.Position";
+
     float x;
     float y;
     float z;
 };
 
 struct RegistryVelocity {
+    static constexpr std::string_view tag = "TechEngine.Velocity";
+
     float x;
     float y;
     float z;
 };
 
+struct RegistryUntagged {
+    std::uint32_t value;
+};
+
+static_assert(TechEngine::ComponentType<RegistryPosition>);
+static_assert(TechEngine::ComponentValue<RegistryUntagged>);
+static_assert(!TechEngine::ComponentType<RegistryUntagged>);
+
 struct RegistryTagSharer {
+    static constexpr std::string_view tag = "TechEngine.Position";
+
     std::uint32_t value;
 };
 
 struct RegistryThirdType {
+    static constexpr std::string_view tag = "TechEngine.Third";
+
     std::uint32_t value;
 };
 
 struct RegistryAfterFreeze {
-    std::uint32_t value;
-};
+    static constexpr std::string_view tag = "TechEngine.AfterFreeze";
 
-struct RegistryConflictingType {
     std::uint32_t value;
 };
 
 struct RegistryVisited {
+    static constexpr std::string_view tag = "TechEngine.Visited";
+
     std::uint32_t health = 0;
     float speed = 0.0f;
 
@@ -59,6 +76,8 @@ struct RegistryVisited {
 };
 
 struct RegistryLinked {
+    static constexpr std::string_view tag = "TechEngine.Linked";
+
     std::uint32_t health = 0;
     TechEngine::Entity target;
 
@@ -70,6 +89,8 @@ struct RegistryLinked {
 };
 
 struct RegistryAssignCounted {
+    static constexpr std::string_view tag = "TechEngine.AssignCounted";
+
     std::uint32_t health = 0;
     int assignments = 0;
 
@@ -100,6 +121,8 @@ struct RegistryAssignCounted {
 struct RegistryFlaggedAsset {};
 
 struct RegistryFlagged {
+    static constexpr std::string_view tag = "TechEngine.Flagged";
+
     std::uint32_t health = 0;
     TechEngine::Vec3 offset = TechEngine::Vec3(0.0f);
     std::vector<std::uint32_t> samples;
@@ -145,6 +168,8 @@ struct RegistryFlagged {
 };
 
 struct RegistryUnreachedFlag {
+    static constexpr std::string_view tag = "TechEngine.UnreachedFlag";
+
     std::uint32_t health = 0;
     bool hidden = true;
 
@@ -169,7 +194,7 @@ public:
 TEST_CASE("component registration bridges a stable tag to a dense id", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
 
-    const TechEngine::ComponentTypeId id = registry.registerComponent<RegistryPosition>("TechEngine.Position");
+    const TechEngine::ComponentTypeId id = registry.registerComponent<RegistryPosition>();
     const TechEngine::ComponentTypeRecord* record = registry.find(id);
 
     REQUIRE(id == TechEngine::ComponentTypeId{TechEngine::StringId{"TechEngine.Position"}});
@@ -182,8 +207,8 @@ TEST_CASE("component registration bridges a stable tag to a dense id", "[core][s
 TEST_CASE("dense ids are assigned in registration order", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
 
-    const TechEngine::ComponentTypeId position = registry.registerComponent<RegistryPosition>("TechEngine.Position");
-    const TechEngine::ComponentTypeId velocity = registry.registerComponent<RegistryVelocity>("TechEngine.Velocity");
+    const TechEngine::ComponentTypeId position = registry.registerComponent<RegistryPosition>();
+    const TechEngine::ComponentTypeId velocity = registry.registerComponent<RegistryVelocity>();
 
     REQUIRE(registry.find(position)->denseId == TechEngine::ComponentDenseId{0});
     REQUIRE(registry.find(velocity)->denseId == TechEngine::ComponentDenseId{1});
@@ -194,10 +219,10 @@ TEST_CASE("registration order changes dense ids but not stable ids", "[core][sce
     TechEngine::ComponentRegistry first;
     TechEngine::ComponentRegistry second;
 
-    const TechEngine::ComponentTypeId firstPosition = first.registerComponent<RegistryPosition>("TechEngine.Position");
-    first.registerComponent<RegistryVelocity>("TechEngine.Velocity");
-    second.registerComponent<RegistryVelocity>("TechEngine.Velocity");
-    const TechEngine::ComponentTypeId secondPosition = second.registerComponent<RegistryPosition>("TechEngine.Position");
+    const TechEngine::ComponentTypeId firstPosition = first.registerComponent<RegistryPosition>();
+    first.registerComponent<RegistryVelocity>();
+    second.registerComponent<RegistryVelocity>();
+    const TechEngine::ComponentTypeId secondPosition = second.registerComponent<RegistryPosition>();
 
     REQUIRE(firstPosition == secondPosition);
     REQUIRE(first.find(firstPosition)->denseId == TechEngine::ComponentDenseId{0});
@@ -208,35 +233,22 @@ TEST_CASE("a duplicate tag is rejected without consuming a dense id", "[core][sc
     const TechEngineTests::FatalAssertGuard guard;
     TechEngine::ComponentRegistry registry;
 
-    registry.registerComponent<RegistryPosition>("TechEngine.Position");
-    REQUIRE_THROWS_AS(registry.registerComponent<RegistryTagSharer>("TechEngine.Position"), TechEngineTests::AssertFired);
-    const TechEngine::ComponentTypeId velocity = registry.registerComponent<RegistryVelocity>("TechEngine.Velocity");
+    registry.registerComponent<RegistryPosition>();
+    REQUIRE_THROWS_AS(registry.registerComponent<RegistryTagSharer>(), TechEngineTests::AssertFired);
+    const TechEngine::ComponentTypeId velocity = registry.registerComponent<RegistryVelocity>();
 
     REQUIRE(registry.typeCount() == 2);
     REQUIRE(registry.find(velocity)->denseId == TechEngine::ComponentDenseId{1});
     REQUIRE_FALSE(TechEngine::componentTypeId<RegistryTagSharer>().valid());
 }
 
-TEST_CASE("a component type cannot be registered under conflicting tags", "[core][scene]") {
-    const TechEngineTests::FatalAssertGuard guard;
-    TechEngine::ComponentRegistry registry;
-
-    const TechEngine::ComponentTypeId original = registry.registerComponent<RegistryConflictingType>("TechEngine.Original");
-    REQUIRE_THROWS_AS(registry.registerComponent<RegistryConflictingType>("TechEngine.Conflicting"), TechEngineTests::AssertFired);
-
-    REQUIRE(registry.typeCount() == 1);
-    REQUIRE(registry.find(original) != nullptr);
-    REQUIRE(registry.find(TechEngine::ComponentTypeId{TechEngine::StringId{"TechEngine.Conflicting"}}) == nullptr);
-    REQUIRE(TechEngine::componentTypeId<RegistryConflictingType>() == original);
-}
-
 TEST_CASE("registration after the freeze is rejected", "[core][scene]") {
     const TechEngineTests::FatalAssertGuard guard;
     TechEngine::ComponentRegistry registry;
 
-    registry.registerComponent<RegistryPosition>("TechEngine.Position");
+    registry.registerComponent<RegistryPosition>();
     registry.freeze();
-    REQUIRE_THROWS_AS(registry.registerComponent<RegistryAfterFreeze>("TechEngine.AfterFreeze"), TechEngineTests::AssertFired);
+    REQUIRE_THROWS_AS(registry.registerComponent<RegistryAfterFreeze>(), TechEngineTests::AssertFired);
 
     REQUIRE(registry.frozen());
     REQUIRE(registry.typeCount() == 1);
@@ -247,9 +259,9 @@ TEST_CASE("dense id exhaustion reports a check and leaves the registry unchanged
     const TechEngineTests::FatalAssertGuard guard;
     TechEngine::ComponentRegistry registry{2};
 
-    registry.registerComponent<RegistryPosition>("TechEngine.Position");
-    registry.registerComponent<RegistryVelocity>("TechEngine.Velocity");
-    REQUIRE_THROWS_AS(registry.registerComponent<RegistryThirdType>("TechEngine.Third"), TechEngineTests::AssertFired);
+    registry.registerComponent<RegistryPosition>();
+    registry.registerComponent<RegistryVelocity>();
+    REQUIRE_THROWS_AS(registry.registerComponent<RegistryThirdType>(), TechEngineTests::AssertFired);
 
     REQUIRE(registry.typeCount() == 2);
     REQUIRE_FALSE(TechEngine::componentTypeId<RegistryThirdType>().valid());
@@ -263,7 +275,7 @@ TEST_CASE("a component registry rejects a limit above the dense id capacity", "[
 
 TEST_CASE("a component with a visit is registered with payload adapters bound to it", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
-    const TechEngine::ComponentTypeId id = registry.registerComponent<RegistryVisited>("TechEngine.Visited");
+    const TechEngine::ComponentTypeId id = registry.registerComponent<RegistryVisited>();
     const TechEngine::ComponentTypeRecord* record = registry.find(id);
     REQUIRE(record != nullptr);
     REQUIRE(record->writePayload != nullptr);
@@ -292,7 +304,7 @@ TEST_CASE("a component with a visit is registered with payload adapters bound to
 
 TEST_CASE("a component without a visit is registered with no payload adapters", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
-    const TechEngine::ComponentTypeId id = registry.registerComponent<RegistryPosition>("TechEngine.Position");
+    const TechEngine::ComponentTypeId id = registry.registerComponent<RegistryPosition>();
     const TechEngine::ComponentTypeRecord* record = registry.find(id);
 
     REQUIRE(record != nullptr);
@@ -303,7 +315,7 @@ TEST_CASE("a component without a visit is registered with no payload adapters", 
 
 TEST_CASE("a component's reference adapter walks the component it is handed", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
-    const TechEngine::ComponentTypeId id = registry.registerComponent<RegistryLinked>("TechEngine.Linked");
+    const TechEngine::ComponentTypeId id = registry.registerComponent<RegistryLinked>();
     const TechEngine::ComponentTypeRecord* record = registry.find(id);
     REQUIRE(record != nullptr);
     REQUIRE(record->visitReferences != nullptr);
@@ -322,8 +334,8 @@ TEST_CASE("a component's reference adapter walks the component it is handed", "[
 TEST_CASE("a component with a visit is registered with both field walks, and one without has neither", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
     // A registration can reallocate the records, so both are found only after both are registered.
-    const TechEngine::ComponentTypeId visitedId = registry.registerComponent<RegistryVisited>("TechEngine.Visited");
-    const TechEngine::ComponentTypeId plainId = registry.registerComponent<RegistryPosition>("TechEngine.Position");
+    const TechEngine::ComponentTypeId visitedId = registry.registerComponent<RegistryVisited>();
+    const TechEngine::ComponentTypeId plainId = registry.registerComponent<RegistryPosition>();
     const TechEngine::ComponentTypeRecord* visited = registry.find(visitedId);
     const TechEngine::ComponentTypeRecord* plain = registry.find(plainId);
     REQUIRE(visited != nullptr);
@@ -337,7 +349,7 @@ TEST_CASE("a component with a visit is registered with both field walks, and one
 
 TEST_CASE("a component's field walk visits the component it is handed, in place and in visit order", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
-    const TechEngine::ComponentTypeRecord* record = registry.find(registry.registerComponent<RegistryAssignCounted>("TechEngine.AssignCounted"));
+    const TechEngine::ComponentTypeRecord* record = registry.find(registry.registerComponent<RegistryAssignCounted>());
     REQUIRE(record != nullptr);
     REQUIRE(record->visitFields != nullptr);
 
@@ -356,7 +368,7 @@ TEST_CASE("a component's field walk visits the component it is handed, in place 
 
 TEST_CASE("a component's edit walk writes through a copy and assigns it back once", "[core][scene]") {
     TechEngine::ComponentRegistry registry;
-    const TechEngine::ComponentTypeRecord* record = registry.find(registry.registerComponent<RegistryAssignCounted>("TechEngine.AssignCounted"));
+    const TechEngine::ComponentTypeRecord* record = registry.find(registry.registerComponent<RegistryAssignCounted>());
     REQUIRE(record != nullptr);
     REQUIRE(record->editFields != nullptr);
 
@@ -375,7 +387,7 @@ TEST_CASE("a component's edit walk writes through a copy and assigns it back onc
 
 TEST_CASE("a flagged registration records its flag's index in visit order, one per field walked before it", "[core][scene][flag]") {
     TechEngine::ComponentRegistry registry;
-    const TechEngine::ComponentTypeRecord* record = registry.find(registry.registerComponent<RegistryFlagged, &RegistryFlagged::chosen>("TechEngine.Flagged"));
+    const TechEngine::ComponentTypeRecord* record = registry.find(registry.registerComponent<RegistryFlagged, &RegistryFlagged::chosen>());
     REQUIRE(record != nullptr);
 
     RegistryFlagged component;
@@ -395,7 +407,7 @@ TEST_CASE("a flagged registration records its flag's index in visit order, one p
 
 TEST_CASE("a component registered without a flag has no flag functions", "[core][scene][flag]") {
     TechEngine::ComponentRegistry registry;
-    const TechEngine::ComponentTypeRecord* record = registry.find(registry.registerComponent<RegistryVisited>("TechEngine.Visited"));
+    const TechEngine::ComponentTypeRecord* record = registry.find(registry.registerComponent<RegistryVisited>());
     REQUIRE(record != nullptr);
 
     CHECK(record->setFlagOnly == nullptr);
@@ -408,8 +420,8 @@ static void orderNothing(TechEngine::Scene&, TechEngine::Entity) {
 
 TEST_CASE("a registration with an order function keeps it on its record, and one without has none", "[core][scene][order]") {
     TechEngine::ComponentRegistry registry;
-    const TechEngine::ComponentTypeId orderedId = registry.registerComponent<RegistryVisited>("TechEngine.Visited", &orderNothing);
-    const TechEngine::ComponentTypeId plainId = registry.registerComponent<RegistryLinked>("TechEngine.Linked");
+    const TechEngine::ComponentTypeId orderedId = registry.registerComponent<RegistryVisited>(&orderNothing);
+    const TechEngine::ComponentTypeId plainId = registry.registerComponent<RegistryLinked>();
     const TechEngine::ComponentTypeRecord* ordered = registry.find(orderedId);
     const TechEngine::ComponentTypeRecord* plain = registry.find(plainId);
     REQUIRE(ordered != nullptr);
@@ -425,5 +437,5 @@ TEST_CASE("a flag that its component's visit never reaches is refused at registr
     const TechEngineTests::FatalAssertGuard guard;
     TechEngine::ComponentRegistry registry;
 
-    REQUIRE_THROWS_AS((registry.registerComponent<RegistryUnreachedFlag, &RegistryUnreachedFlag::hidden>("TechEngine.UnreachedFlag")), TechEngineTests::AssertFired);
+    REQUIRE_THROWS_AS((registry.registerComponent<RegistryUnreachedFlag, &RegistryUnreachedFlag::hidden>()), TechEngineTests::AssertFired);
 }

@@ -57,7 +57,6 @@ namespace TechEngine {
 
     ComponentTypeId ComponentRegistry::registerType(
         const std::string_view tag,
-        const ComponentTypeId existingTypeId,
         std::unique_ptr<IComponentStorage> (*createStorage)(),
         void (*writePayload)(Writer&, const void*),
         void (*readPayload)(Reader&, void*),
@@ -71,7 +70,6 @@ namespace TechEngine {
         TE_CHECK(stringId.value() != 0, "Component tag hashes to the invalid id: {0}", tag);
 
         const ComponentTypeId typeId{stringId};
-        TE_CHECK(!existingTypeId.valid() || existingTypeId == typeId, "Component type is already registered under a different tag: {0}", tag);
         TE_CHECK(!m_indexById.contains(typeId), "Component tag already registered: {0}", tag);
 
         TE_CHECK(m_componentRecords.size() < m_typeLimit, "Component type limit exceeded: {0} is registered after {1} types", tag, m_typeLimit);

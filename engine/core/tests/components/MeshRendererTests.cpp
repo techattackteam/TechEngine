@@ -164,7 +164,7 @@ TEST_CASE("a rebuild leaves the renderer's mesh alone", "[core][mesh]") {
 
 static void registerRendererComponents(ComponentRegistry& registry) {
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<MeshRenderer>(MeshRenderer::tag);
+    registry.registerComponent<MeshRenderer>();
 }
 
 static std::vector<std::byte> writeRendererScene(const MeshRenderer& renderer) {

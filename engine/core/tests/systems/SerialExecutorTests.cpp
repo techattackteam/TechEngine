@@ -20,6 +20,8 @@
 #include <vector>
 
 struct ExecutorValue {
+    static constexpr std::string_view tag = "Test.ExecutorValue";
+
     int value = 0;
 };
 
@@ -237,7 +239,7 @@ public:
 
     ExecutorFixture() : scene(registry) {
         TechEngineTests::registerBuiltInSceneComponents(registry);
-        registry.registerComponent<ExecutorValue>("Test.ExecutorValue");
+        registry.registerComponent<ExecutorValue>();
     }
 };
 

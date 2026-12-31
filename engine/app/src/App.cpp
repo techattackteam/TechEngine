@@ -122,13 +122,13 @@ namespace TechEngine {
             return;
         }
         if (m_registry.find(componentTypeId<Hierarchy>()) == nullptr) {
-            m_registry.registerComponent<Hierarchy>(Hierarchy::tag);
+            m_registry.registerComponent<Hierarchy>();
         }
         if (m_registry.find(componentTypeId<Transform>()) == nullptr) {
-            m_registry.registerComponent<Transform>(Transform::tag);
+            m_registry.registerComponent<Transform>();
         }
         if (m_registry.find(componentTypeId<Name>()) == nullptr) {
-            m_registry.registerComponent<Name>(Name::tag);
+            m_registry.registerComponent<Name>();
         }
         configureSimulation();
         m_resources.closeLoaders();

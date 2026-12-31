@@ -31,9 +31,9 @@ namespace TechEngineTests {
     concept RemovableFromPendingSceneComponent = requires(TechEngine::Scene& scene, const TechEngine::PendingEntity entity) { scene.removeComponent<Component>(entity); };
 
     static void registerBuiltInSceneComponents(TechEngine::ComponentRegistry& registry) {
-        registry.registerComponent<TechEngine::Hierarchy>(TechEngine::Hierarchy::tag);
-        registry.registerComponent<TechEngine::Transform>(TechEngine::Transform::tag);
-        registry.registerComponent<TechEngine::Name>(TechEngine::Name::tag);
+        registry.registerComponent<TechEngine::Hierarchy>();
+        registry.registerComponent<TechEngine::Transform>();
+        registry.registerComponent<TechEngine::Name>();
     }
 
     inline TechEngine::Entity createChild(TechEngine::Scene& scene, const TechEngine::Entity parent) {

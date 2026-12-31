@@ -13,17 +13,24 @@
 #include <array>
 #include <cstddef>
 #include <span>
+#include <string_view>
 #include <unordered_set>
 
 struct ArchetypePosition {
+    static constexpr std::string_view tag = "Tests.ArchetypePosition";
+
     int value = 0;
 };
 
 struct ArchetypeVelocity {
+    static constexpr std::string_view tag = "Tests.ArchetypeVelocity";
+
     int value = 0;
 };
 
 struct ArchetypeHealth {
+    static constexpr std::string_view tag = "Tests.ArchetypeHealth";
+
     int value = 0;
 };
 
@@ -55,9 +62,9 @@ TEST_CASE("an empty archetype has no signature columns or rows", "[core][scene][
 
 TEST_CASE("an archetype creates one typed column for each signature entry", "[core][scene][archetype]") {
     TechEngine::ComponentRegistry registry;
-    const TechEngine::ComponentTypeId positionId = registry.registerComponent<ArchetypePosition>("Tests.ArchetypePosition");
-    const TechEngine::ComponentTypeId velocityId = registry.registerComponent<ArchetypeVelocity>("Tests.ArchetypeVelocity");
-    const TechEngine::ComponentTypeId healthId = registry.registerComponent<ArchetypeHealth>("Tests.ArchetypeHealth");
+    const TechEngine::ComponentTypeId positionId = registry.registerComponent<ArchetypePosition>();
+    const TechEngine::ComponentTypeId velocityId = registry.registerComponent<ArchetypeVelocity>();
+    const TechEngine::ComponentTypeId healthId = registry.registerComponent<ArchetypeHealth>();
     const TechEngine::ComponentDenseId position = registry.find(positionId)->denseId;
     const TechEngine::ComponentDenseId velocity = registry.find(velocityId)->denseId;
     const TechEngine::ComponentDenseId health = registry.find(healthId)->denseId;
@@ -78,12 +85,12 @@ TEST_CASE("an archetype creates one typed column for each signature entry", "[co
 
 TEST_CASE("component insertion order converges on one canonical archetype", "[core][scene][archetype]") {
     TechEngine::ComponentRegistry registry;
-    const TechEngine::ComponentTypeId hierarchyId = registry.registerComponent<TechEngine::Hierarchy>(TechEngine::Hierarchy::tag);
-    const TechEngine::ComponentTypeId transformId = registry.registerComponent<TechEngine::Transform>(TechEngine::Transform::tag);
-    const TechEngine::ComponentTypeId nameId = registry.registerComponent<TechEngine::Name>(TechEngine::Name::tag);
-    const TechEngine::ComponentTypeId positionId = registry.registerComponent<ArchetypePosition>("Tests.ArchetypePosition");
-    const TechEngine::ComponentTypeId velocityId = registry.registerComponent<ArchetypeVelocity>("Tests.ArchetypeVelocity");
-    const TechEngine::ComponentTypeId healthId = registry.registerComponent<ArchetypeHealth>("Tests.ArchetypeHealth");
+    const TechEngine::ComponentTypeId hierarchyId = registry.registerComponent<TechEngine::Hierarchy>();
+    const TechEngine::ComponentTypeId transformId = registry.registerComponent<TechEngine::Transform>();
+    const TechEngine::ComponentTypeId nameId = registry.registerComponent<TechEngine::Name>();
+    const TechEngine::ComponentTypeId positionId = registry.registerComponent<ArchetypePosition>();
+    const TechEngine::ComponentTypeId velocityId = registry.registerComponent<ArchetypeVelocity>();
+    const TechEngine::ComponentTypeId healthId = registry.registerComponent<ArchetypeHealth>();
     const TechEngine::ComponentDenseId hierarchy = registry.find(hierarchyId)->denseId;
     const TechEngine::ComponentDenseId transform = registry.find(transformId)->denseId;
     const TechEngine::ComponentDenseId name = registry.find(nameId)->denseId;
@@ -136,8 +143,8 @@ TEST_CASE("component insertion order converges on one canonical archetype", "[co
 TEST_CASE("failed component mutations leave the archetype row unchanged", "[core][scene][archetype]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<ArchetypePosition>("Tests.ArchetypePosition");
-    registry.registerComponent<ArchetypeVelocity>("Tests.ArchetypeVelocity");
+    registry.registerComponent<ArchetypePosition>();
+    registry.registerComponent<ArchetypeVelocity>();
     TechEngine::ArchetypeStorage storage(registry);
     const TechEngine::Entity entity = storage.createEntity();
     REQUIRE(storage.addComponent(entity, ArchetypePosition{17}));
@@ -159,8 +166,8 @@ TEST_CASE("failed component mutations leave the archetype row unchanged", "[core
 TEST_CASE("transition cycles reuse the same archetype instances", "[core][scene][archetype]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<ArchetypePosition>("Tests.ArchetypePosition");
-    registry.registerComponent<ArchetypeVelocity>("Tests.ArchetypeVelocity");
+    registry.registerComponent<ArchetypePosition>();
+    registry.registerComponent<ArchetypeVelocity>();
     TechEngine::ArchetypeStorage storage(registry);
     const TechEngine::Entity entity = storage.createEntity();
     const TechEngine::Archetype* emptyArchetype = storage.location(entity)->archetype;
@@ -191,7 +198,7 @@ TEST_CASE("transition cycles reuse the same archetype instances", "[core][scene]
 TEST_CASE("archetype entity and component rows stay parallel", "[core][scene][archetype]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    const TechEngine::ComponentTypeId positionId = registry.registerComponent<ArchetypePosition>("Tests.ArchetypePosition");
+    const TechEngine::ComponentTypeId positionId = registry.registerComponent<ArchetypePosition>();
     const TechEngine::ComponentDenseId position = registry.find(positionId)->denseId;
     TechEngine::ArchetypeStorage storage(registry);
     const TechEngine::Entity first = storage.createEntity();
@@ -218,8 +225,8 @@ TEST_CASE("archetype entity and component rows stay parallel", "[core][scene][ar
 TEST_CASE("archetype swap removal moves the tail entity and every column together", "[core][scene][archetype]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    const TechEngine::ComponentTypeId positionId = registry.registerComponent<ArchetypePosition>("Tests.ArchetypePosition");
-    const TechEngine::ComponentTypeId velocityId = registry.registerComponent<ArchetypeVelocity>("Tests.ArchetypeVelocity");
+    const TechEngine::ComponentTypeId positionId = registry.registerComponent<ArchetypePosition>();
+    const TechEngine::ComponentTypeId velocityId = registry.registerComponent<ArchetypeVelocity>();
     const TechEngine::ComponentDenseId position = registry.find(positionId)->denseId;
     const TechEngine::ComponentDenseId velocity = registry.find(velocityId)->denseId;
     TechEngine::ArchetypeStorage storage(registry);
@@ -247,8 +254,8 @@ TEST_CASE("archetype swap removal moves the tail entity and every column togethe
 TEST_CASE("removing an archetype's only row empties every column", "[core][scene][archetype]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    const TechEngine::ComponentTypeId positionId = registry.registerComponent<ArchetypePosition>("Tests.ArchetypePosition");
-    const TechEngine::ComponentTypeId velocityId = registry.registerComponent<ArchetypeVelocity>("Tests.ArchetypeVelocity");
+    const TechEngine::ComponentTypeId positionId = registry.registerComponent<ArchetypePosition>();
+    const TechEngine::ComponentTypeId velocityId = registry.registerComponent<ArchetypeVelocity>();
     const TechEngine::ComponentDenseId position = registry.find(positionId)->denseId;
     const TechEngine::ComponentDenseId velocity = registry.find(velocityId)->denseId;
     TechEngine::ArchetypeStorage storage(registry);
@@ -269,9 +276,9 @@ TEST_CASE("removing an archetype's only row empties every column", "[core][scene
 TEST_CASE("mixed migrations and removals preserve every reachable archetype invariant", "[core][scene][archetype]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    const TechEngine::ComponentTypeId positionId = registry.registerComponent<ArchetypePosition>("Tests.ArchetypePosition");
-    const TechEngine::ComponentTypeId velocityId = registry.registerComponent<ArchetypeVelocity>("Tests.ArchetypeVelocity");
-    const TechEngine::ComponentTypeId healthId = registry.registerComponent<ArchetypeHealth>("Tests.ArchetypeHealth");
+    const TechEngine::ComponentTypeId positionId = registry.registerComponent<ArchetypePosition>();
+    const TechEngine::ComponentTypeId velocityId = registry.registerComponent<ArchetypeVelocity>();
+    const TechEngine::ComponentTypeId healthId = registry.registerComponent<ArchetypeHealth>();
     const TechEngine::ComponentDenseId position = registry.find(positionId)->denseId;
     const TechEngine::ComponentDenseId velocity = registry.find(velocityId)->denseId;
     const TechEngine::ComponentDenseId health = registry.find(healthId)->denseId;
