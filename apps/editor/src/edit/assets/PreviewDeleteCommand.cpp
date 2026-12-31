@@ -2,6 +2,7 @@
 #include <TechEngine/core/material/Material.hpp>
 #include <TechEngine/core/mesh/Mesh.hpp>
 #include <TechEngine/core/model/Model.hpp>
+#include <TechEngine/core/renderer/RendererSettings.hpp>
 #include <TechEngine/core/resources/ResourceCache.hpp>
 #include <TechEngine/core/scene/ComponentRegistry.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
@@ -56,10 +57,26 @@ namespace TechEngine {
         std::vector<std::string> others;
         std::vector<ResourceId> references;
         if (!deletedIds.empty()) {
+            const auto namesDeleted = [&deletedIds, &references] {
+                return std::ranges::any_of(references, [&deletedIds](const ResourceId reference) {
+                    return std::ranges::binary_search(deletedIds, reference);
+                });
+            };
+
+            // The open scene's unsaved edits are not in its file, and the delete empties them too.
             SceneFile sceneFile;
             const bool hasSceneFile = m_session->getSceneFile(sceneFile);
+            if (hasSceneFile && !DeleteAssetsCommand::isAtOrUnderAny(sceneFile.path, m_paths)) {
+                const SceneAsset liveAsset{};
+                liveAsset.collectReferences(scene, references);
+                if (namesDeleted()) {
+                    scenes.push_back(sceneFile.path);
+                }
+            }
+
             for (const AssetRecord& record: m_index->getRecords()) {
-                if (DeleteAssetsCommand::isAtOrUnderAny(record.path, m_paths)) {
+                const bool isListed = std::ranges::find(scenes, record.path) != scenes.end();
+                if (isListed || DeleteAssetsCommand::isAtOrUnderAny(record.path, m_paths)) {
                     continue;
                 }
                 const std::error_code readError = readReferences(record, references);
@@ -67,17 +84,7 @@ namespace TechEngine {
                     TE_LOGGER_WARN("The delete warning cannot read {0}, so it may miss a file that uses the selection: {1}", record.path, readError.message());
                     continue;
                 }
-                // The open scene's unsaved edits are not in its file, and the delete empties them too.
-                if (hasSceneFile && record.path == sceneFile.path) {
-                    std::vector<ResourceId> liveReferences;
-                    const SceneAsset liveAsset{};
-                    liveAsset.collectReferences(scene, liveReferences);
-                    references.insert(references.end(), liveReferences.begin(), liveReferences.end());
-                }
-                const bool names = std::ranges::any_of(references, [&deletedIds](const ResourceId reference) {
-                    return std::ranges::binary_search(deletedIds, reference);
-                });
-                if (!names) {
+                if (!namesDeleted()) {
                     continue;
                 }
                 if (record.typeTag == SCENE_TYPE_TAG) {
@@ -97,7 +104,7 @@ namespace TechEngine {
 
     std::error_code PreviewDeleteCommand::readReferences(const AssetRecord& record, std::vector<ResourceId>& out) const {
         out.clear();
-        const bool holdsReferences = record.typeTag == SCENE_TYPE_TAG || record.typeTag == MODEL_TYPE_TAG || record.typeTag == MESH_TYPE_TAG || record.typeTag == MATERIAL_TYPE_TAG;
+        const bool holdsReferences = record.typeTag == SCENE_TYPE_TAG || record.typeTag == MODEL_TYPE_TAG || record.typeTag == MESH_TYPE_TAG || record.typeTag == MATERIAL_TYPE_TAG || record.typeTag == RENDERER_SETTINGS_TYPE_TAG;
         if (!holdsReferences) {
             return {};
         }

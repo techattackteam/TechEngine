@@ -15,6 +15,7 @@
 #include <TechEngine/core/scene/Entity.hpp>
 #include <TechEngine/core/scene/Scene.hpp>
 #include <TechEngine/core/scene/SceneAsset.hpp>
+#include <TechEngine/core/shader/Shader.hpp>
 #include <TechEngine/core/texture/Texture.hpp>
 #include <TechEngine/platform/files/FileAccess.hpp>
 #include <TechEngine/platform/files/MountTable.hpp>
@@ -54,6 +55,7 @@ namespace TechEngineTests {
     inline constexpr TechEngine::ResourceId DELETE_ENGINE_MESH_ID{0xDE1E000000000050};
     inline constexpr TechEngine::ResourceId DELETE_SETTINGS_ID{0xDE1E000000000060};
     inline constexpr TechEngine::ResourceId DELETE_STARTUP_SCENE_ID{0xDE1E000000000070};
+    inline constexpr TechEngine::ResourceId DELETE_SHADER_ID{0xDE1E000000000080};
 
     inline constexpr std::string_view DELETE_ASSETS_ROOT = "project://assets";
     inline constexpr std::string_view DELETE_ENGINE_ASSETS_ROOT = "engine://assets";
@@ -73,6 +75,7 @@ namespace TechEngineTests {
     inline constexpr std::string_view DELETE_ENGINE_MESH = "assets/client/Engine.temesh";
     inline constexpr std::string_view DELETE_SETTINGS_FOLDER = "assets/client/Settings";
     inline constexpr std::string_view DELETE_SETTINGS = "assets/client/Settings/Renderer.terenderer";
+    inline constexpr std::string_view DELETE_SHADER = "assets/client/Final.teshader";
     inline constexpr std::string_view DELETE_LEVELS_FOLDER = "assets/common/Levels";
     inline constexpr std::string_view DELETE_STARTUP_SCENE = "assets/common/Levels/Startup.tescene";
     inline constexpr std::string_view DELETE_SETTINGS_MANIFEST = "name = \"Delete\"\n\n[settings]\nrenderer = \"0xde1e000000000060\"\n";
@@ -132,6 +135,7 @@ namespace TechEngineTests {
             cache.registerLoader<TechEngine::Mesh>(TechEngine::MESH_KIND, TechEngine::MESH_TYPE_TAG, &TechEngine::Mesh::loadPayload);
             cache.registerLoader<TechEngine::Texture>(TechEngine::TEXTURE_KIND, TechEngine::TEXTURE_TYPE_TAG, &TechEngine::Texture::loadPayload);
             cache.registerLoader<TechEngine::Material>(TechEngine::MATERIAL_KIND, TechEngine::MATERIAL_TYPE_TAG, &TechEngine::Material::loadPayload);
+            cache.registerLoader<TechEngine::RendererSettings>(TechEngine::RENDERER_SETTINGS_KIND, TechEngine::RENDERER_SETTINGS_TYPE_TAG, &TechEngine::RendererSettings::loadPayload);
             cache.closeLoaders();
 
             painted = addRenderer(scene, DELETE_MESH_ID, DELETE_PAINT_ID);
@@ -199,9 +203,10 @@ namespace TechEngineTests {
             m_createReleased.store(true);
         }
 
-        void writeRendererSettings() {
+        void writeRendererSettings(const TechEngine::ResourceId finalShader = {}) {
             TechEngine::RendererSettings settings;
             settings.id = DELETE_SETTINGS_ID;
+            settings.finalShader.id = finalShader;
             std::vector<std::byte> bytes;
             settings.write(bytes);
             writeBytes(m_scratch, DELETE_SETTINGS, bytes);
@@ -212,6 +217,25 @@ namespace TechEngineTests {
             writeRendererSettings();
             m_scratch.writeFile("project.toml", DELETE_SETTINGS_MANIFEST);
             REQUIRE(manifest.load(files, "project://project.toml") == std::error_code{});
+        }
+
+        void writeShader() {
+            writeBytes(m_scratch, DELETE_SHADER, assetBytes(TechEngine::SHADER_KIND, DELETE_SHADER_ID, "shader"));
+            REQUIRE(index.build(files, DELETE_ASSETS_ROOT, DELETE_ENGINE_ASSETS_ROOT) == std::error_code{});
+        }
+
+        // The header stays whole, so the index still lists the file.
+        void breakOpenScene() {
+            writeBytes(m_scratch, DELETE_OPEN_SCENE, assetBytes(TechEngine::SCENE_KIND, DELETE_OPEN_SCENE_ID, "broken"));
+            REQUIRE(index.build(files, DELETE_ASSETS_ROOT, DELETE_ENGINE_ASSETS_ROOT) == std::error_code{});
+        }
+
+        void removeOpenScene() {
+            REQUIRE(files.remove(projectPath(DELETE_OPEN_SCENE), false) == std::error_code{});
+        }
+
+        void rebuildIndex() {
+            REQUIRE(index.rebuild(files) == std::error_code{});
         }
 
         void writeStartupScene() {

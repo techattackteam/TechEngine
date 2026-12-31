@@ -117,6 +117,54 @@ TEST_CASE("the preview lists the open scene when only its unsaved edits name the
     CHECK(preview.users.front() == projectPath(TechEngineTests::DELETE_OPEN_SCENE));
 }
 
+TEST_CASE("the preview lists the renderer settings that name a deleted shader", "[editor][edit][delete][preview][settings][os]") {
+    DeleteTestProject project{"previewSettingsUser"};
+    project.writeShader();
+
+    SECTION("settings that name it") {
+        project.writeRendererSettings(TechEngineTests::DELETE_SHADER_ID);
+
+        CHECK(previewPaths(project, {TechEngineTests::DELETE_SHADER}).users == projectPaths({TechEngineTests::DELETE_SETTINGS}));
+        CHECK(previewPaths(project, {TechEngineTests::DELETE_SHADER, TechEngineTests::DELETE_SETTINGS}).users.empty());
+    }
+
+    SECTION("settings that name no shader") {
+        project.writeRendererSettings();
+
+        CHECK(previewPaths(project, {TechEngineTests::DELETE_SHADER}).users.empty());
+    }
+}
+
+TEST_CASE("the preview lists the open scene from its live references when its file cannot be read", "[editor][edit][delete][preview][os]") {
+    DeleteTestProject project{"previewUnreadableOpenScene"};
+
+    SECTION("a file with broken contents") {
+        project.breakOpenScene();
+        REQUIRE(project.isIndexed(TechEngineTests::DELETE_OPEN_SCENE_ID));
+    }
+
+    SECTION("a file that is gone, before the index knows") {
+        project.removeOpenScene();
+        REQUIRE(project.isIndexed(TechEngineTests::DELETE_OPEN_SCENE_ID));
+    }
+
+    SECTION("a file that is gone from the index too") {
+        project.removeOpenScene();
+        project.rebuildIndex();
+        REQUIRE_FALSE(project.isIndexed(TechEngineTests::DELETE_OPEN_SCENE_ID));
+    }
+
+    CHECK(previewPaths(project, {TechEngineTests::DELETE_KEPT_MESH}).users == projectPaths({TechEngineTests::DELETE_OPEN_SCENE}));
+    CHECK(previewPaths(project, {TechEngineTests::DELETE_CRATE_MESH}).users == projectPaths({TechEngineTests::DELETE_CRATE_MODEL}));
+}
+
+TEST_CASE("the preview lists the open scene when only its saved file names the selection", "[editor][edit][delete][preview][os]") {
+    DeleteTestProject project{"previewSavedUser"};
+    REQUIRE(project.scene.destroyEntity(project.kept));
+
+    CHECK(previewPaths(project, {TechEngineTests::DELETE_KEPT_MESH}).users == projectPaths({TechEngineTests::DELETE_OPEN_SCENE}));
+}
+
 TEST_CASE("the preview of a folder counts its files and leaves out a user the delete removes too", "[editor][edit][delete][preview][os]") {
     DeleteTestProject project{"previewFolder"};
 
