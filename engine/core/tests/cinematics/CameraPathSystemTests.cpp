@@ -48,9 +48,9 @@ static const Vec3 CAMERA_START{5.0f, 5.0f, 5.0f};
 
 static ComponentRegistry& registerCameraPathSystemComponents(ComponentRegistry& registry) {
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<Camera, &Camera::main>(Camera::tag);
-    registry.registerComponent<CameraPath, &CameraPath::active>(CameraPath::tag);
-    registry.registerComponent<CameraPathKey>(CameraPathKey::tag);
+    registry.registerComponent<Camera, &Camera::main>();
+    registry.registerComponent<CameraPath, &CameraPath::active>();
+    registry.registerComponent<CameraPathKey>();
     return registry;
 }
 

@@ -281,8 +281,8 @@ static constexpr std::uint32_t SPOT_OUTER_FIELD = 4;
 
 static TechEngine::ComponentRegistry& registerRangedComponents(TechEngine::ComponentRegistry& registry) {
     TechEngineTests::registerEditComponents(registry);
-    registry.registerComponent<Camera, &Camera::main>(Camera::tag);
-    registry.registerComponent<SpotLight>(SpotLight::tag);
+    registry.registerComponent<Camera, &Camera::main>();
+    registry.registerComponent<SpotLight>();
     return registry;
 }
 

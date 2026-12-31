@@ -13,6 +13,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 #include <vector>
 
 static_assert(!TechEngineTests::WritableSceneComponent<TechEngine::Hierarchy>);
@@ -20,12 +21,14 @@ static_assert(!TechEngineTests::AddableSceneComponent<TechEngine::Hierarchy>);
 static_assert(!TechEngineTests::RemovableSceneComponent<TechEngine::Hierarchy>);
 
 struct HierarchyTestMarker {
+    static constexpr std::string_view tag = "Tests.HierarchyTestMarker";
+
     std::uint32_t value = 0;
 };
 
 static void registerHierarchyTestComponents(TechEngine::ComponentRegistry& registry) {
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<HierarchyTestMarker>("Tests.HierarchyTestMarker");
+    registry.registerComponent<HierarchyTestMarker>();
 }
 
 TEST_CASE("hierarchy is publicly registerable and readable through Scene", "[core][scene]") {
@@ -757,13 +760,15 @@ TEST_CASE("a deep hierarchy walks in tree order without recursion, then moves to
 }
 
 struct HierarchyTestFlag {
+    static constexpr std::string_view tag = "Tests.HierarchyTestFlag";
+
     bool set = false;
 };
 
 TEST_CASE("findFirst stops at the first flagged entity in tree order, not in storage or breadth-first order", "[core][scene][tree]") {
     TechEngine::ComponentRegistry registry;
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<HierarchyTestFlag>("Tests.HierarchyTestFlag");
+    registry.registerComponent<HierarchyTestFlag>();
     TechEngine::Scene scene(registry);
     const TechEngine::Entity root = scene.createEntity();
     const TechEngine::Entity shallow = scene.createEntity();

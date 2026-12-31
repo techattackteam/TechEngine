@@ -65,7 +65,7 @@ struct FlaggedEditScene {
 
     static ComponentRegistry& registerFlaggedComponents(ComponentRegistry& registry) {
         TechEngineTests::registerEditComponents(registry);
-        registry.registerComponent<Component, Flag::flag>(Component::tag);
+        registry.registerComponent<Component, Flag::flag>();
         return registry;
     }
 

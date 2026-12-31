@@ -48,7 +48,7 @@ static constexpr ResourceId LIGHT_SCENE_ID{0x5EC0FFEE0000110A};
 template<typename Light>
 static ComponentRegistry& registerLightComponents(ComponentRegistry& registry) {
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<Light>(Light::tag);
+    registry.registerComponent<Light>();
     return registry;
 }
 
@@ -211,7 +211,7 @@ TEST_CASE("a scene saves and loads every SkyLight field", "[core][light][scene]"
 template<typename Light, bool Light::* Flag>
 static ComponentRegistry& registerFlaggedLight(ComponentRegistry& registry) {
     TechEngineTests::registerBuiltInSceneComponents(registry);
-    registry.registerComponent<Light, Flag>(Light::tag);
+    registry.registerComponent<Light, Flag>();
     return registry;
 }
 

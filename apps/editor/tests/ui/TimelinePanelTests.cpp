@@ -38,8 +38,8 @@ using TechEngineTests::PanelAppProbe;
 
 static ComponentRegistry& registerTimelineComponents(ComponentRegistry& registry) {
     TechEngineTests::registerEditComponents(registry);
-    registry.registerComponent<CameraPath, &CameraPath::active>(CameraPath::tag);
-    registry.registerComponent<CameraPathKey>(CameraPathKey::tag);
+    registry.registerComponent<CameraPath, &CameraPath::active>();
+    registry.registerComponent<CameraPathKey>();
     return registry;
 }
 

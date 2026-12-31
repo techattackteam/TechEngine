@@ -13,16 +13,21 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstdint>
+#include <string_view>
 
 using TechEngine::ComponentTypeId;
 using TechEngine::Entity;
 using TechEngine::Scene;
 
 struct SceneRawComponent {
+    static constexpr std::string_view tag = "Tests.SceneRawComponent";
+
     std::uint32_t value = 7;
 };
 
 struct SceneRawOther {
+    static constexpr std::string_view tag = "Tests.SceneRawOther";
+
     std::uint32_t value = 0;
 };
 
@@ -38,8 +43,8 @@ public:
 private:
     static TechEngine::ComponentRegistry& registerComponents(TechEngine::ComponentRegistry& registry) {
         TechEngineTests::registerBuiltInSceneComponents(registry);
-        registry.registerComponent<SceneRawComponent>("Tests.SceneRawComponent");
-        registry.registerComponent<SceneRawOther>("Tests.SceneRawOther");
+        registry.registerComponent<SceneRawComponent>();
+        registry.registerComponent<SceneRawOther>();
         return registry;
     }
 };

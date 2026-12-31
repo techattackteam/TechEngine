@@ -108,10 +108,10 @@ static void checkField(const ComponentRow& row, const std::uint32_t index, const
 template<typename C>
 static EditorSnapshot loneComponentSnapshot() {
     TechEngine::ComponentRegistry registry;
-    registry.registerComponent<TechEngine::Hierarchy>(TechEngine::Hierarchy::tag);
-    registry.registerComponent<Transform>(Transform::tag);
-    registry.registerComponent<TechEngine::Name>(TechEngine::Name::tag);
-    registry.registerComponent<C>(C::tag);
+    registry.registerComponent<TechEngine::Hierarchy>();
+    registry.registerComponent<Transform>();
+    registry.registerComponent<TechEngine::Name>();
+    registry.registerComponent<C>();
     TechEngine::Scene scene(registry);
     const Entity entity = scene.createEntity();
     scene.addComponent<C>(entity);
@@ -191,10 +191,10 @@ TEST_CASE("a chain of 1,000 nested entities publishes one row per depth, in orde
 
 TEST_CASE("the snapshot carries the main camera's exposure, and says when the scene has no main camera", "[editor][edit]") {
     TechEngine::ComponentRegistry registry;
-    registry.registerComponent<TechEngine::Hierarchy>(TechEngine::Hierarchy::tag);
-    registry.registerComponent<Transform>(Transform::tag);
-    registry.registerComponent<TechEngine::Name>(TechEngine::Name::tag);
-    registry.registerComponent<TechEngine::Camera>(TechEngine::Camera::tag);
+    registry.registerComponent<TechEngine::Hierarchy>();
+    registry.registerComponent<Transform>();
+    registry.registerComponent<TechEngine::Name>();
+    registry.registerComponent<TechEngine::Camera>();
     TechEngine::Scene scene(registry);
     TechEngine::EditSession session;
     EditorSnapshot empty;

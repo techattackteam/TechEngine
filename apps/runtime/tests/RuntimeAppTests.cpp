@@ -373,7 +373,7 @@ namespace {
     protected:
         void configureSimulation() override {
             RuntimeProbe::configureSimulation();
-            m_registry.registerComponent<FallingBody>(FallingBody::tag);
+            m_registry.registerComponent<FallingBody>();
             m_eventRegistry.registerEvent<ProbeSpawned>();
             m_eventRegistry.registerEvent<ProbeLanded>();
             m_eventRegistry.registerEvent<ProbeDespawned>();
@@ -447,9 +447,9 @@ static TechEngine::TransformValues secondChildLocal() {
 
 static std::vector<std::byte> startupSceneBytes() {
     TechEngine::ComponentRegistry registry;
-    registry.registerComponent<TechEngine::Hierarchy>(TechEngine::Hierarchy::tag);
-    registry.registerComponent<TechEngine::Transform>(TechEngine::Transform::tag);
-    registry.registerComponent<TechEngine::Name>(TechEngine::Name::tag);
+    registry.registerComponent<TechEngine::Hierarchy>();
+    registry.registerComponent<TechEngine::Transform>();
+    registry.registerComponent<TechEngine::Name>();
     TechEngine::Scene scene(registry);
     const TechEngine::Entity parent = scene.createEntity();
     const TechEngine::Entity firstChild = scene.createEntity();
@@ -1054,10 +1054,10 @@ static const std::vector<TechEngine::Vec3> TRIANGLE_POSITIONS = {TechEngine::Vec
 
 static std::vector<std::byte> meshSceneBytes() {
     TechEngine::ComponentRegistry registry;
-    registry.registerComponent<TechEngine::Hierarchy>(TechEngine::Hierarchy::tag);
-    registry.registerComponent<TechEngine::Transform>(TechEngine::Transform::tag);
-    registry.registerComponent<TechEngine::Name>(TechEngine::Name::tag);
-    registry.registerComponent<TechEngine::MeshRenderer>(TechEngine::MeshRenderer::tag);
+    registry.registerComponent<TechEngine::Hierarchy>();
+    registry.registerComponent<TechEngine::Transform>();
+    registry.registerComponent<TechEngine::Name>();
+    registry.registerComponent<TechEngine::MeshRenderer>();
     TechEngine::Scene scene(registry);
     const TechEngine::Entity root = scene.createEntity();
     scene.addComponent<TechEngine::MeshRenderer>(root, TechEngine::MeshRenderer{TechEngine::AssetRef<TechEngine::Mesh>{TRIANGLE_MESH_ID, {}}});
