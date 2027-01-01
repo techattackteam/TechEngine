@@ -13,7 +13,7 @@ namespace TechEngine {
     enum class ViewCameraSource : std::uint8_t { MainCamera, Pose };
 
     // The forward shaders compare these values as numbers, in engine/assets/client/shaders/forward/ForwardCommon.glsl; change both together.
-    enum class ViewMode : std::uint8_t { Lit, Unlit, Wireframe, Normals, Roughness, Metallic, Occlusion, Depth };
+    enum class ViewMode : std::uint8_t { Lit, Unlit, Wireframe, Normals, Roughness, Metallic, Occlusion, Depth, TileLights, DepthBinLights, ShadedLights };
 
     struct ViewRequest {
         // Carries VIEW_TEXTURE_TOKEN_BIT; main passes it to ImGui::Image as the view's texture.
@@ -31,7 +31,6 @@ namespace TechEngine {
         Tonemap tonemap = Tonemap::PbrNeutral;
         bool overridesAntiAliasing = false;
         AntiAliasing antiAliasing = AntiAliasing::Msaa4x;
-        bool drawDepthPrePass = true;
         // Whose visualizers the shape pass draws brighter.
         std::vector<Entity> selection;
     };

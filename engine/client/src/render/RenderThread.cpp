@@ -263,7 +263,6 @@ namespace TechEngine {
                     .viewMode = request.viewMode,
                     .overridesTonemap = request.overridesTonemap,
                     .tonemap = request.tonemap,
-                    .drawDepthPrePass = request.drawDepthPrePass,
                 });
         }
     }

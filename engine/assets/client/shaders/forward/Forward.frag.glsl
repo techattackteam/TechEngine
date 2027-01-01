@@ -2,14 +2,15 @@
 #include "shaders/image/ColorSpace.glsl"
 #include "shaders/surface/StandardSurface.glsl"
 #include "shaders/lighting/LightMasks.glsl"
+#include "shaders/lighting/LightCountRamp.glsl"
 #include "shaders/lighting/Lobes.glsl"
 #include "shaders/lighting/Sh.glsl"
 
-layout(std430, binding = 4) readonly buffer LightTiles {
+layout (std430, binding = 4) readonly buffer LightTiles {
     uint lightTiles[];
 };
 
-layout(std430, binding = 5) readonly buffer LightBins {
+layout (std430, binding = 5) readonly buffer LightBins {
     uint lightBins[];
 };
 
@@ -129,16 +130,25 @@ vec3 lightSky(ShadingInputs shading, vec3 toView, vec3 dfg) {
     return (specular + diffuse) * skyIntensity * shading.occlusion;
 }
 
-// The lights that can reach this pixel, among the 32 from word * 32 on.
-uint getLightMask(uint word) {
+uint getDepthBin() {
+    float viewDepth = max(1.0 / gl_FragCoord.w, 1e-6);
+    return uint(clamp(log2(viewDepth) * lightBinScale + lightBinOffset, 0.0, float(LIGHT_BIN_COUNT - 1u)));
+}
+
+// Each mask holds the 32 lights from word * 32 on.
+uint getTileMask(uint word) {
     uvec2 tile = uvec2(gl_FragCoord.xy) / LIGHT_TILE_SIZE;
     uint tileIndex = tile.y * getLightTileCount().x + tile.x;
+    return lightTiles[tileIndex * getLightWordCount() + word];
+}
 
-    float viewDepth = max(1.0 / gl_FragCoord.w, 1e-6);
-    float bin = clamp(log2(viewDepth) * lightBinScale + lightBinOffset, 0.0, float(LIGHT_BIN_COUNT - 1u));
+uint getDepthBinMask(uint word) {
+    return lightBins[getDepthBin() * getLightWordCount() + word];
+}
 
-    uint wordCount = getLightWordCount();
-    return lightTiles[tileIndex * wordCount + word] & lightBins[uint(bin) * wordCount + word];
+// The lights that can reach this pixel.
+uint getLightMask(uint word) {
+    return getTileMask(word) & getDepthBinMask(word);
 }
 
 vec3 lightSurface(ShadingInputs shading) {
@@ -169,7 +179,50 @@ vec3 lightSurface(ShadingInputs shading) {
     return color;
 }
 
-bool getShownData(SurfaceInputs surface, out vec3 data) {
+uint countShownLights(uint shadingModel) {
+    if (viewMode == VIEW_MODE_TILE_LIGHTS) {
+        uint count = 0u;
+        for (uint word = 0u; word < getLightWordCount(); word++) {
+            count += bitCount(getTileMask(word));
+        }
+        return count;
+    }
+
+    if (viewMode == VIEW_MODE_DEPTH_BIN_LIGHTS) {
+        uint count = 0u;
+        for (uint word = 0u; word < getLightWordCount(); word++) {
+            count += bitCount(getDepthBinMask(word));
+        }
+        return count;
+    }
+
+    if (viewMode == VIEW_MODE_SHADED_LIGHTS && shadingModel == SHADING_MODEL_LIT) {
+        uint count = 0u;
+        for (uint word = 0u; word < getLightWordCount(); word++) {
+            count += bitCount(getLightMask(word));
+        }
+        return count;
+    }
+    return 0u;
+}
+
+vec3 getLightView(SurfaceInputs surface, uint shadingModel) {
+    uint count = countShownLights(shadingModel);
+    // Both halves are sRGB values, as the ramp in the editor's panel is.
+    vec3 color = mix(linearToSrgb(surface.baseColor), getLightCountColor(count), 0.5);
+    if (viewMode == VIEW_MODE_TILE_LIGHTS) {
+        uvec2 pixelInTile = uvec2(gl_FragCoord.xy) % LIGHT_TILE_SIZE;
+        if (pixelInTile.x == 0u || pixelInTile.y == 0u) {
+            color = mix(color, vec3(1.0), 0.3);
+        }
+    }
+    if (viewMode == VIEW_MODE_DEPTH_BIN_LIGHTS && getDepthBin() % 2u == 1u) {
+        color *= 0.7;
+    }
+    return color;
+}
+
+bool getShownData(SurfaceInputs surface, uint shadingModel, out vec3 data) {
     if (viewMode == VIEW_MODE_NORMALS) {
         data = surface.normal * 0.5 + 0.5;
         return true;
@@ -192,6 +245,10 @@ bool getShownData(SurfaceInputs surface, out vec3 data) {
         data = vec3(log2(1.0 + viewDepth) / log2(1.0 + farPlane));
         return true;
     }
+    if (viewMode == VIEW_MODE_TILE_LIGHTS || viewMode == VIEW_MODE_DEPTH_BIN_LIGHTS || viewMode == VIEW_MODE_SHADED_LIGHTS) {
+        data = getLightView(surface, shadingModel);
+        return true;
+    }
     return false;
 }
 
@@ -212,7 +269,7 @@ void main() {
     #endif
 
     vec3 data;
-    if (getShownData(surface, data)) {
+    if (getShownData(surface, material.shadingModel, data)) {
         // The final pass sRGB-encodes every mode, so data goes in decoded to come out as its own byte.
         outColor = vec4(srgbToLinear(data), coverage);
         return;

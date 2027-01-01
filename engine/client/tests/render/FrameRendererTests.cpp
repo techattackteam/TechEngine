@@ -1,5 +1,6 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/client/render/FramePacket.hpp>
+#include <TechEngine/client/render/LightCountRamp.hpp>
 #include <TechEngine/client/render/RenderView.hpp>
 #include <TechEngine/core/TimingMetrics.hpp>
 #include <TechEngine/core/components/light/DirectionalLight.hpp>
@@ -1810,12 +1811,16 @@ TEST_CASE("a Lit view draws its sky light's image behind the scene, scaled by th
     CHECK(showsColor(noSkyLight, clear));
 }
 
-static bool showsData(const Image& image, const LinearColor& expected) {
-    const std::array<unsigned char, 4> centre = pixelAt(image, IMAGE_SIZE / 2, IMAGE_SIZE / 2);
+static bool showsDataAt(const Image& image, const int x, const int y, const LinearColor& expected) {
+    const std::array<unsigned char, 4> pixel = pixelAt(image, x, y);
     const auto byteOf = [](const float value) {
         return static_cast<int>(std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f));
     };
-    return isNear(centre[0], byteOf(expected[0])) && isNear(centre[1], byteOf(expected[1])) && isNear(centre[2], byteOf(expected[2])) && centre[3] == 255;
+    return isNear(pixel[0], byteOf(expected[0])) && isNear(pixel[1], byteOf(expected[1])) && isNear(pixel[2], byteOf(expected[2])) && pixel[3] == 255;
+}
+
+static bool showsData(const Image& image, const LinearColor& expected) {
+    return showsDataAt(image, IMAGE_SIZE / 2, IMAGE_SIZE / 2, expected);
 }
 
 using Block = std::array<std::byte, 16>;
@@ -2951,7 +2956,7 @@ private:
     }
 };
 
-TEST_CASE("the image is the same with and without the depth pre-pass, over the sky and the clear colour, for opaque, mirrored, double-sided, cut-out and blended draws, and in Wireframe", "[client][render][window][gpu][depth-pre-pass]") {
+TEST_CASE("every kind of draw shows its colour over the clear colour: opaque, mirrored, double-sided, cut-out and blended", "[client][render][window][gpu][depth-pre-pass]") {
     TechEngine::AntiAliasing antiAliasing = TechEngine::AntiAliasing::Off;
     SECTION("Off") {
         antiAliasing = TechEngine::AntiAliasing::Off;
@@ -2960,35 +2965,22 @@ TEST_CASE("the image is the same with and without the depth pre-pass, over the s
         antiAliasing = TechEngine::AntiAliasing::Msaa4x;
     }
 
-    constexpr std::array<TechEngine::ViewMode, 5> MODES{TechEngine::ViewMode::Lit, TechEngine::ViewMode::Unlit, TechEngine::ViewMode::Normals, TechEngine::ViewMode::Depth, TechEngine::ViewMode::Wireframe};
-    std::array<Image, MODES.size()> with{};
-    std::array<Image, MODES.size()> without{};
+    Image drawn{};
     OverlapScene scene;
     const auto body = [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
         scene.upload(copies);
         scene.fill();
         renderer.prepare(scene.view, copies);
-        const auto drawView = [&](const TechEngine::ViewMode mode, const bool drawDepthPrePass, Image& out) {
-            renderer.draw(scene.view, copies, TechEngine::ViewDraw{.target = &target, .extent = TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, .camera = &scene.view.camera, .viewMode = mode, .drawDepthPrePass = drawDepthPrePass});
-            device.readTexture(color, 0, 0, out);
-        };
-        for (std::size_t i = 0; i < MODES.size(); i++) {
-            drawView(MODES[i], false, without[i]);
-            drawView(MODES[i], true, with[i]);
-        }
+        renderer.draw(scene.view, copies, TechEngine::ViewDraw{.target = &target, .extent = TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, .camera = &scene.view.camera, .viewMode = TechEngine::ViewMode::Unlit});
+        device.readTexture(color, 0, 0, drawn);
     };
-    runForward("Depth pre-pass image test", body, true, antiAliasing);
+    runForward("Draw kinds test", body, true, antiAliasing);
 
-    for (std::size_t i = 0; i < MODES.size(); i++) {
-        CAPTURE(static_cast<int>(MODES[i]));
-        const bool same = with[i] == without[i];
-        CHECK(same);
-    }
     const auto countShown = [&](const bool red, const bool green, const bool blue) {
         std::size_t count = 0;
         for (int y = 0; y < IMAGE_SIZE; y++) {
             for (int x = 0; x < IMAGE_SIZE; x++) {
-                const std::array<unsigned char, 4> pixel = pixelAt(without[1], x, y);
+                const std::array<unsigned char, 4> pixel = pixelAt(drawn, x, y);
                 if ((pixel[0] > 200) == red && (pixel[1] > 200) == green && (pixel[2] > 200) == blue) {
                     count++;
                 }
@@ -3006,6 +2998,58 @@ TEST_CASE("the image is the same with and without the depth pre-pass, over the s
     CHECK(countShown(true, false, true) > 0);
 }
 
+TEST_CASE("each pixel shows the nearest of the surfaces that cover it, as when each instance is drawn alone, for opaque, mirrored, double-sided, cut-out and blended draws", "[client][render][window][gpu][depth-pre-pass]") {
+    Image together{};
+    std::vector<Image> alone;
+    OverlapScene scene;
+    runForward("Nearest surface test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+        scene.upload(copies);
+        scene.fill();
+        const auto drawDepth = [&](Image& out) {
+            renderer.prepare(scene.view, copies);
+            renderer.draw(scene.view, copies, TechEngine::ViewDraw{.target = &target, .extent = TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, .camera = &scene.view.camera, .viewMode = TechEngine::ViewMode::Depth});
+            device.readTexture(color, 0, 0, out);
+        };
+        drawDepth(together);
+
+        const std::vector<TechEngine::PacketInstance> instances = scene.packet.instances;
+        const std::vector<Mat4> worlds = scene.view.instanceWorlds;
+        alone.resize(instances.size());
+        for (std::size_t i = 0; i < instances.size(); i++) {
+            scene.packet.instances = {instances[i]};
+            scene.view.instanceWorlds = {worlds[i]};
+            drawDepth(alone[i]);
+        }
+    });
+
+    // The Depth view is grey, darker when nearer, and the clear colour is red.
+    const auto isClear = [](const std::array<unsigned char, 4>& pixel) {
+        return pixel[0] == 255 && pixel[1] == 0;
+    };
+    std::size_t overlapped = 0;
+    std::size_t wrong = 0;
+    for (int y = 0; y < IMAGE_SIZE; y++) {
+        for (int x = 0; x < IMAGE_SIZE; x++) {
+            std::array<unsigned char, 4> nearest{255, 0, 0, 255};
+            std::size_t surfaces = 0;
+            for (const Image& image: alone) {
+                const std::array<unsigned char, 4> pixel = pixelAt(image, x, y);
+                if (isClear(pixel)) {
+                    continue;
+                }
+                if (surfaces == 0 || pixel[0] < nearest[0]) {
+                    nearest = pixel;
+                }
+                surfaces++;
+            }
+            overlapped += surfaces > 1 ? 1 : 0;
+            wrong += pixelAt(together, x, y) == nearest ? 0 : 1;
+        }
+    }
+    CHECK(overlapped > 0);
+    CHECK(wrong == 0);
+}
+
 // Counts the fragments that pass the depth test, which early_fragment_tests runs before the shader.
 static constexpr std::string_view COUNTING_FRAGMENT_SOURCE = "layout(early_fragment_tests) in;\n"
                                                              "layout(std430, binding = 7) buffer LitFragments {\n    uint litFragments;\n};\n"
@@ -3013,9 +3057,8 @@ static constexpr std::string_view COUNTING_FRAGMENT_SOURCE = "layout(early_fragm
                                                              "void main() {\n    atomicAdd(litFragments, 1u);\n    outColor = vec4(0.0, 0.0, 1.0, 1.0);\n}\n";
 static constexpr std::uint32_t LIT_FRAGMENT_BINDING = 7;
 
-TEST_CASE("with the depth pre-pass the forward pass lights each pixel once, for the nearest opaque surface, and without it a surface drawn before a nearer one is lit too", "[client][render][window][gpu][depth-pre-pass]") {
-    std::uint32_t litWithout = 0;
-    std::uint32_t litWith = 0;
+TEST_CASE("the forward pass lights each pixel once, for the nearest opaque surface, although a farther one is drawn first", "[client][render][window][gpu][depth-pre-pass]") {
+    std::uint32_t lit = 0;
     std::error_code bufferError;
     const Mesh cube = makeInwardCube(ResourceId{});
     // The lower record sorts first, so the far cube draws before the near one.
@@ -3055,25 +3098,18 @@ TEST_CASE("with the depth pre-pass the forward pass lights each pixel once, for 
         if (bufferError) {
             return;
         }
-        const auto countLit = [&](const bool drawDepthPrePass, std::uint32_t& out) {
-            device.updateBuffer(counter, 0, std::as_bytes(std::span{&zero, 1}));
-            device.bindStorageBuffer(LIT_FRAGMENT_BINDING, counter, 0, sizeof(zero));
-            renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, .camera = &view.camera, .drawDepthPrePass = drawDepthPrePass});
-            glMemoryBarrier(GL_ALL_BARRIER_BITS);
-            device.readBuffer(counter, 0, std::as_writable_bytes(std::span{&out, 1}));
-        };
-        countLit(false, litWithout);
-        countLit(true, litWith);
+        device.bindStorageBuffer(LIT_FRAGMENT_BINDING, counter, 0, sizeof(zero));
+        renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, .camera = &view.camera});
+        glMemoryBarrier(GL_ALL_BARRIER_BITS);
+        device.readBuffer(counter, 0, std::as_writable_bytes(std::span{&lit, 1}));
         device.destroyBuffer(counter);
     });
 
     REQUIRE(bufferError == std::error_code{});
-    constexpr std::uint32_t TOTAL = static_cast<std::uint32_t>(IMAGE_SIZE) * IMAGE_SIZE;
-    CHECK(litWithout == 2 * TOTAL);
-    CHECK(litWith == TOTAL);
+    CHECK(lit == static_cast<std::uint32_t>(IMAGE_SIZE) * IMAGE_SIZE);
 }
 
-TEST_CASE("a frame of every kind of draw fires no check on the null device with the depth pre-pass on or off, in Lit and Wireframe, counts each view once and leaks nothing", "[client][render][depth-pre-pass]") {
+TEST_CASE("a frame of every kind of draw fires no check on the null device in Lit, which has a depth pre-pass, and in Wireframe, which has none, counts each view once and leaks nothing", "[client][render][depth-pre-pass]") {
     RendererShaders shaders;
     const bool shadersRead = readRendererShaders(shaders);
     REQUIRE(shadersRead);
@@ -3107,9 +3143,7 @@ TEST_CASE("a frame of every kind of draw fires no check on the null device with 
         renderer.initialize(device);
         renderer.prepare(scene.view, copies);
         for (const TechEngine::ViewMode mode: {TechEngine::ViewMode::Lit, TechEngine::ViewMode::Wireframe}) {
-            for (const bool drawDepthPrePass: {true, false}) {
-                renderer.draw(scene.view, copies, TechEngine::ViewDraw{.target = target, .extent = target->extent, .camera = &scene.view.camera, .viewMode = mode, .drawDepthPrePass = drawDepthPrePass});
-            }
+            renderer.draw(scene.view, copies, TechEngine::ViewDraw{.target = target, .extent = target->extent, .camera = &scene.view.camera, .viewMode = mode});
         }
         views = renderer.getStats().views;
         renderer.shutdown();
@@ -3121,7 +3155,7 @@ TEST_CASE("a frame of every kind of draw fires no check on the null device with 
     device.shutdown();
 
     CHECK(fired == 0);
-    CHECK(views == 4);
+    CHECK(views == 2);
     CHECK(liveAfter == liveBefore);
 }
 
@@ -3406,4 +3440,188 @@ TEST_CASE("frames whose light count grows and falls to none fire no check on the
     CHECK(hadTiles);
     CHECK_FALSE(hadTilesAfterShutdown);
     CHECK(liveAfter == liveBefore);
+}
+
+static constexpr LinearColor LIGHT_VIEW_BASE_COLOR{0.2f, 0.4f, 0.6f};
+static constexpr float LIGHT_VIEW_WALL_DEPTH = 3.0f;
+
+// A light view's colour for a light count over LIGHT_VIEW_BASE_COLOR, as the values its bytes hold.
+static LinearColor lightViewColor(const std::uint32_t count) {
+    constexpr std::size_t LAST_STOP = TechEngine::LIGHT_COUNT_RAMP.size() - 1;
+    const float heat = std::min(std::log2(1.0f + static_cast<float>(count)) / std::log2(1.0f + TechEngine::LIGHT_COUNT_RAMP_MAX), 1.0f);
+    const float position = heat * static_cast<float>(LAST_STOP);
+    const std::size_t stop = std::min(static_cast<std::size_t>(position), LAST_STOP - 1);
+    const float blend = position - static_cast<float>(stop);
+    LinearColor color{};
+    for (std::size_t i = 0; i < color.size(); i++) {
+        const float ramp = TechEngine::LIGHT_COUNT_RAMP[stop][i] * (1.0f - blend) + TechEngine::LIGHT_COUNT_RAMP[stop + 1][i] * blend;
+        color[i] = 0.5f * static_cast<float>(srgbByte(LIGHT_VIEW_BASE_COLOR[i])) / 255.0f + 0.5f * ramp;
+    }
+    return color;
+}
+
+static void addPointLights(FramePacket& packet, FrameView& view, const std::uint32_t count, const Vec3& position, const float range) {
+    for (std::uint32_t i = 0; i < count; i++) {
+        addPointLight(packet, view, glm::translate(Mat4(1.0f), position), 10.0f, range);
+    }
+}
+
+static constexpr std::uint32_t BIN_ONLY_LIGHTS = 30;
+static constexpr std::uint32_t TILE_ONLY_LIGHTS = 4;
+static constexpr std::uint32_t SHARED_LIGHTS = 3;
+
+// The view is 2 tiles a side. The first group is at the wall's depth in the bottom left tile, the second in the top right tile in
+// front of the wall, and the third at the wall's depth in the top right tile. The other two tiles hold none, and the tile's
+// lights and the bin's both cross from a mask's first word into its second.
+static void addCountedLights(FramePacket& packet, FrameView& view) {
+    addPointLights(packet, view, BIN_ONLY_LIGHTS, Vec3{-1.5f, -1.5f, -LIGHT_VIEW_WALL_DEPTH}, 0.2f);
+    addPointLights(packet, view, TILE_ONLY_LIGHTS, Vec3{0.5f, 0.5f, -1.0f}, 0.1f);
+    addPointLights(packet, view, SHARED_LIGHTS, Vec3{1.5f, 1.5f, -LIGHT_VIEW_WALL_DEPTH}, 0.2f);
+}
+
+// Calls body with drawWall(material, wallDepth, addLights, mode, out), which draws a wall that fills the view and faces the camera.
+// GREEN_SLOT holds a lit material and UNLIT_GREEN_SLOT an unlit one, both of LIGHT_VIEW_BASE_COLOR.
+template<typename Body>
+static void runLightViews(const char* title, Body&& body) {
+    const Mesh cube = makeInwardCube(ResourceId{});
+    const Vec4 baseColor{LIGHT_VIEW_BASE_COLOR[0], LIGHT_VIEW_BASE_COLOR[1], LIGHT_VIEW_BASE_COLOR[2], 1.0f};
+    const Material lit = makeMaterial(GREEN_ID, baseColor);
+    Material unlit = makeMaterial(UNLIT_GREEN_ID, baseColor);
+    unlit.shadingModel = TechEngine::MaterialShadingModel::Unlit;
+    runForward(title, [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+        uploadMeshAndMaterial(copies, cube, lit);
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(std::vector<ResourceUploadRecord>{uploadOf(UNLIT_GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, UNLIT_GREEN_ID, &unlit, 3)}, FIRST_FRAME, finished);
+        const auto drawWall = [&](const ResourceSlotId material, const float wallDepth, const auto& addLights, const TechEngine::ViewMode mode, Image& out) {
+            FramePacket packet;
+            FrameView view;
+            fillFrame(packet, view, glm::scale(Mat4(1.0f), Vec3(wallDepth / 3.0f)), {materialHandle(material)}, true);
+            addLights(packet, view);
+            renderer.prepare(view, copies);
+            renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, .camera = &view.camera, .viewMode = mode});
+            device.readTexture(color, 0, 0, out);
+        };
+        body(drawWall);
+    });
+}
+
+TEST_CASE("Tile lights colours a pixel by its tile's lights and draws the tiles' edges, and Shaded lights by the lights in both its masks with no edges, which are 0 on an unlit material", "[client][render][window][gpu][viewmodes][light-views]") {
+    Image tile{};
+    Image shaded{};
+    Image unlitTile{};
+    Image unlitShaded{};
+    Image tileWithoutLights{};
+    Image shadedWithoutLights{};
+    runLightViews("Light view count test", [&](const auto& drawWall) {
+        const auto addNone = [](FramePacket&, FrameView&) {
+        };
+        drawWall(GREEN_SLOT, LIGHT_VIEW_WALL_DEPTH, addNone, TechEngine::ViewMode::TileLights, tileWithoutLights);
+        drawWall(GREEN_SLOT, LIGHT_VIEW_WALL_DEPTH, addNone, TechEngine::ViewMode::ShadedLights, shadedWithoutLights);
+        drawWall(GREEN_SLOT, LIGHT_VIEW_WALL_DEPTH, addCountedLights, TechEngine::ViewMode::TileLights, tile);
+        drawWall(GREEN_SLOT, LIGHT_VIEW_WALL_DEPTH, addCountedLights, TechEngine::ViewMode::ShadedLights, shaded);
+        drawWall(UNLIT_GREEN_SLOT, LIGHT_VIEW_WALL_DEPTH, addCountedLights, TechEngine::ViewMode::TileLights, unlitTile);
+        drawWall(UNLIT_GREEN_SLOT, LIGHT_VIEW_WALL_DEPTH, addCountedLights, TechEngine::ViewMode::ShadedLights, unlitShaded);
+    });
+
+    constexpr int TILE_SIZE = 32;
+    constexpr int LOW = TILE_SIZE / 2;
+    constexpr int HIGH = TILE_SIZE + TILE_SIZE / 2;
+    const LinearColor none = lightViewColor(0);
+    const LinearColor tileColor = lightViewColor(TILE_ONLY_LIGHTS + SHARED_LIGHTS);
+
+    CHECK(showsDataAt(tile, HIGH, HIGH, tileColor));
+    CHECK(showsDataAt(tile, LOW, LOW, lightViewColor(BIN_ONLY_LIGHTS)));
+    CHECK(showsDataAt(tile, LOW, HIGH, none));
+    CHECK(showsDataAt(tile, HIGH, LOW, none));
+    CHECK(showsDataAt(tileWithoutLights, HIGH, HIGH, none));
+    CHECK(showsDataAt(unlitTile, HIGH, HIGH, tileColor));
+
+    std::size_t edgePixels = 0;
+    for (int x = TILE_SIZE - 2; x < TILE_SIZE + 2; x++) {
+        if (!showsDataAt(tile, x, HIGH, none) && !showsDataAt(tile, x, HIGH, tileColor)) {
+            edgePixels++;
+        }
+    }
+    CHECK(edgePixels > 0);
+
+    std::size_t wrongShaded = 0;
+    std::size_t wrongUnlit = 0;
+    std::size_t wrongWithoutLights = 0;
+    for (int y = 0; y < IMAGE_SIZE; y++) {
+        for (int x = 0; x < IMAGE_SIZE; x++) {
+            std::uint32_t expected = 0;
+            if (x < TILE_SIZE && y < TILE_SIZE) {
+                expected = BIN_ONLY_LIGHTS;
+            } else if (x >= TILE_SIZE && y >= TILE_SIZE) {
+                expected = SHARED_LIGHTS;
+            }
+            wrongShaded += showsDataAt(shaded, x, y, lightViewColor(expected)) ? 0 : 1;
+            wrongUnlit += showsDataAt(unlitShaded, x, y, none) ? 0 : 1;
+            wrongWithoutLights += showsDataAt(shadedWithoutLights, x, y, none) ? 0 : 1;
+        }
+    }
+    CHECK(wrongShaded == 0);
+    CHECK(wrongUnlit == 0);
+    CHECK(wrongWithoutLights == 0);
+}
+
+TEST_CASE("Depth bin lights colours the whole of a wall by the lights in its depth bin, whichever tile they are in, and draws every second bin darker, with lights and with none", "[client][render][window][gpu][viewmodes][light-views]") {
+    // Three neighbouring bins, each seen at its middle. They all hold the lights at the wall's depth, which reach 0.2 m to either side.
+    constexpr std::uint32_t FIRST_BIN = 189;
+    std::array<Image, 3> withLights{};
+    std::array<Image, 3> withoutLights{};
+    runLightViews("Depth bin view test", [&](const auto& drawWall) {
+        const auto addNone = [](FramePacket&, FrameView&) {
+        };
+        for (std::size_t i = 0; i < withLights.size(); i++) {
+            // fillFrame's clip planes are at 0.1 m and 10 m.
+            const float middle = (static_cast<float>(FIRST_BIN + i) + 0.5f) / static_cast<float>(TechEngine::LightBins::BIN_COUNT);
+            const float wallDepth = 0.1f * std::pow(100.0f, middle);
+            drawWall(GREEN_SLOT, wallDepth, addNone, TechEngine::ViewMode::DepthBinLights, withoutLights[i]);
+            drawWall(GREEN_SLOT, wallDepth, addCountedLights, TechEngine::ViewMode::DepthBinLights, withLights[i]);
+        }
+    });
+
+    const auto checkStripes = [](const std::array<Image, 3>& images, const std::uint32_t count) {
+        CAPTURE(count);
+        const LinearColor plain = lightViewColor(count);
+        const bool isFirstPlain = showsData(images[0], plain);
+        const bool isSecondPlain = showsData(images[1], plain);
+        REQUIRE(isFirstPlain != isSecondPlain);
+        const bool repeats = images[2] == images[0];
+        CHECK(repeats);
+
+        const std::array<unsigned char, 4> plainPixel = pixelAt(isFirstPlain ? images[0] : images[1], IMAGE_SIZE / 2, IMAGE_SIZE / 2);
+        const std::array<unsigned char, 4> darkPixel = pixelAt(isFirstPlain ? images[1] : images[0], IMAGE_SIZE / 2, IMAGE_SIZE / 2);
+        for (std::size_t channel = 0; channel < 3; channel++) {
+            CAPTURE(channel);
+            CHECK(darkPixel[channel] < plainPixel[channel]);
+        }
+
+        for (const Image& image: images) {
+            const std::array<unsigned char, 4> centre = pixelAt(image, IMAGE_SIZE / 2, IMAGE_SIZE / 2);
+            CHECK(countPixels(image, centre[0], centre[1], centre[2]) == static_cast<std::size_t>(IMAGE_SIZE) * IMAGE_SIZE);
+        }
+    };
+    checkStripes(withLights, BIN_ONLY_LIGHTS + SHARED_LIGHTS);
+    checkStripes(withoutLights, 0);
+}
+
+TEST_CASE("a light view's colour follows the ramp from one light to 512, across the ends of a mask's words, and stays at its last colour above 512", "[client][render][window][gpu][viewmodes][light-views]") {
+    constexpr std::array<std::uint32_t, 8> COUNTS{1, 2, 31, 32, 33, 64, 512, 600};
+    std::array<Image, COUNTS.size()> images{};
+    runLightViews("Light count ramp test", [&](const auto& drawWall) {
+        for (std::size_t i = 0; i < COUNTS.size(); i++) {
+            const auto addShared = [&](FramePacket& packet, FrameView& view) {
+                addPointLights(packet, view, COUNTS[i], Vec3{1.5f, 1.5f, -LIGHT_VIEW_WALL_DEPTH}, 0.2f);
+            };
+            drawWall(GREEN_SLOT, LIGHT_VIEW_WALL_DEPTH, addShared, TechEngine::ViewMode::ShadedLights, images[i]);
+        }
+    });
+
+    for (std::size_t i = 0; i < COUNTS.size(); i++) {
+        CAPTURE(COUNTS[i]);
+        CHECK(showsDataAt(images[i], 48, 48, lightViewColor(COUNTS[i])));
+        CHECK(showsDataAt(images[i], 16, 48, lightViewColor(0)));
+    }
 }

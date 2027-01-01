@@ -32,6 +32,7 @@ techengine_module(client
         include/TechEngine/client/render/FrameExtraction.hpp
         include/TechEngine/client/render/FramePacket.hpp
         include/TechEngine/client/render/ImGuiHook.hpp
+        include/TechEngine/client/render/LightCountRamp.hpp
         include/TechEngine/client/render/RenderBackend.hpp
         include/TechEngine/client/render/RenderView.hpp
         src/render/DrawList.hpp

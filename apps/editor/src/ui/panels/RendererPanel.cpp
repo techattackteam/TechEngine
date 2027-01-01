@@ -1,9 +1,13 @@
+#include <TechEngine/client/render/LightCountRamp.hpp>
+
 #include <edit/snapshot/EditorSnapshot.hpp>
 #include <ui/panels/RendererPanel.hpp>
 
 #include <imgui.h>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstddef>
 #include <span>
 #include <string>
@@ -52,8 +56,12 @@ namespace TechEngine {
             return;
         }
         int selected = static_cast<int>(m_sceneViewOptions->viewMode);
-        if (ImGui::Combo("Scene view mode", &selected, "Lit\0Unlit\0Wireframe\0Normals\0Roughness\0Metallic\0Occlusion\0Depth\0")) {
+        if (ImGui::Combo("Scene view mode", &selected, "Lit\0Unlit\0Wireframe\0Normals\0Roughness\0Metallic\0Occlusion\0Depth\0Tile lights\0Depth bin lights\0Shaded lights\0")) {
             m_sceneViewOptions->viewMode = static_cast<ViewMode>(selected);
+        }
+        const ViewMode mode = m_sceneViewOptions->viewMode;
+        if (mode == ViewMode::TileLights || mode == ViewMode::DepthBinLights || mode == ViewMode::ShadedLights) {
+            drawLightCountRamp();
         }
         // With no settings loaded, render falls back to PBR Neutral, the Tonemap default.
         const Tonemap projectTonemap = snapshot.hasRendererSettings ? snapshot.rendererTonemap : Tonemap{};
@@ -71,7 +79,6 @@ namespace TechEngine {
             m_sceneViewOptions->antiAliasing = static_cast<AntiAliasing>(pickedAntiAliasing);
             m_sceneViewOptions->overridesAntiAliasing = m_sceneViewOptions->antiAliasing != projectAntiAliasing;
         }
-        ImGui::Checkbox("Depth pre-pass", &m_sceneViewOptions->drawDepthPrePass);
         ImGui::Text("Scene view exposure: EV100 %.1f (%s)", snapshot.getSceneViewExposure(), snapshot.hasMainCamera ? "main camera" : "no main camera, default");
         drawStats();
     }
@@ -91,6 +98,48 @@ namespace TechEngine {
         }
         ImGui::EndCombo();
         return changed;
+    }
+
+    void RendererPanel::drawLightCountRamp() {
+        constexpr std::size_t LAST_STOP = LIGHT_COUNT_RAMP.size() - 1;
+        const auto colorOf = [](const std::size_t stop) {
+            const std::array<float, 3>& color = LIGHT_COUNT_RAMP[stop];
+            return ImGui::GetColorU32(ImVec4(color[0], color[1], color[2], 1.0f));
+        };
+        const auto labelOf = [](const std::size_t stop) {
+            const float heat = static_cast<float>(stop) / static_cast<float>(LAST_STOP);
+            return std::to_string(std::lround(std::pow(1.0f + LIGHT_COUNT_RAMP_MAX, heat) - 1.0f));
+        };
+
+        const ImVec2 barMin = ImGui::GetCursorScreenPos();
+        const ImVec2 barSize(ImGui::CalcItemWidth(), ImGui::GetFrameHeight());
+        const float stopWidth = barSize.x / static_cast<float>(LAST_STOP);
+        ImGui::Dummy(barSize);
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        for (std::size_t i = 0; i < LAST_STOP; i++) {
+            const float left = barMin.x + stopWidth * static_cast<float>(i);
+            const ImU32 leftColor = colorOf(i);
+            const ImU32 rightColor = colorOf(i + 1);
+            drawList->AddRectFilledMultiColor(ImVec2(left, barMin.y), ImVec2(left + stopWidth, barMin.y + barSize.y), leftColor, rightColor, rightColor, leftColor);
+        }
+
+        const float labelY = ImGui::GetCursorScreenPos().y;
+        const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
+        const float lastLabelX = barMin.x + barSize.x - ImGui::CalcTextSize(labelOf(LAST_STOP).c_str()).x;
+        float nextFreeX = barMin.x;
+        for (std::size_t i = 0; i < LAST_STOP; i++) {
+            const std::string label = labelOf(i);
+            const float labelWidth = ImGui::CalcTextSize(label.c_str()).x;
+            const float labelX = std::max(barMin.x + stopWidth * static_cast<float>(i) - labelWidth * 0.5f, barMin.x);
+            if (labelX < nextFreeX || labelX + labelWidth + gap > lastLabelX) {
+                continue;
+            }
+            ImGui::SetCursorScreenPos(ImVec2(labelX, labelY));
+            ImGui::TextUnformatted(label.c_str());
+            nextFreeX = labelX + labelWidth + gap;
+        }
+        ImGui::SetCursorScreenPos(ImVec2(lastLabelX, labelY));
+        ImGui::TextUnformatted(labelOf(LAST_STOP).c_str());
     }
 
     void RendererPanel::drawStats() {
