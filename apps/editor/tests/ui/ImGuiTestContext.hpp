@@ -1,8 +1,10 @@
 #pragma once
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <functional>
+#include <string_view>
 
 namespace TechEngineTests {
     inline constexpr float IMGUI_TEST_FRAME = 1.0f / 60.0f;
@@ -39,6 +41,15 @@ namespace TechEngineTests {
         io.AddKeyEvent(ImGuiMod_Shift, down && (mods & ImGuiMod_Shift) != 0);
         io.AddKeyEvent(ImGuiMod_Alt, down && (mods & ImGuiMod_Alt) != 0);
         io.AddKeyEvent(static_cast<ImGuiKey>(chord & ~ImGuiMod_Mask_), down);
+    }
+
+    inline const ImGuiWindow* findChildWindow(const std::string_view name) {
+        for (const ImGuiWindow* window: ImGui::GetCurrentContext()->Windows) {
+            if (std::string_view(window->Name).find(name) != std::string_view::npos) {
+                return window;
+            }
+        }
+        return nullptr;
     }
 
     // ImGui applies one change of each kind per frame, so the move, the press and the release each get a frame.

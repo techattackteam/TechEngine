@@ -44,6 +44,7 @@
 #include <edit/snapshot/EditorSnapshot.hpp>
 #include <project/Project.hpp>
 #include <ui/ClosePrompt.hpp>
+#include <ui/ImGuiTestContext.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <imgui.h>
@@ -248,6 +249,8 @@ namespace {
     constexpr std::string_view TRIANGLE_MESH_FILE = "assets/client/Triangle.temesh";
     constexpr std::string_view TRIANGLE_MESH_PATH = "project://assets/client/Triangle.temesh";
     constexpr std::string_view SPONZA_SOURCE_FILE = "assets/client/glTF/Sponza.gltf";
+    constexpr std::string_view LARGE_SOURCE_FILE = "assets/client/Large.gltf";
+    constexpr std::size_t LARGE_SOURCE_MESH_COUNT = 3000;
     constexpr std::string_view PANEL_LAYOUT_FILE = "editorSettings/layout.ini";
     constexpr std::string_view PANEL_LAYOUT_PATH = "project://editorSettings/layout.ini";
     constexpr std::string_view REMEMBERED_SCENES_FILE = "editorSettings/scenes.toml";
@@ -392,6 +395,49 @@ namespace {
         TechEngine::EditorSnapshot snapshot;
         REQUIRE(editor.takeSnapshot(snapshot));
         return snapshot.openScene.id;
+    }
+
+    std::string largeGltfFile() {
+        std::string sceneNodes;
+        std::string nodes;
+        std::string meshes;
+        for (std::size_t i = 0; i < LARGE_SOURCE_MESH_COUNT; i++) {
+            const std::string index = std::to_string(i);
+            const std::string separator = i == 0 ? "" : ",";
+            sceneNodes += separator + index;
+            nodes += separator + R"({"mesh":)" + index + "}";
+            meshes += separator + R"({"name":"Part)" + index + R"(","primitives":[{"attributes":{"POSITION":1},"indices":0}]})";
+        }
+        return TechEngineTests::gltfFile(R"("scenes":[{"nodes":[)" + sceneNodes + R"(]}],"nodes":[)" + nodes + R"(],"meshes":[)" + meshes + "]");
+    }
+
+    // Goes through the Asset Browser's own menu and dialog. The open folder must hold only the source, as its first tile.
+    void createModelInBrowser(EditorProbe& editor) {
+        const auto frame = [&editor] {
+            editor.showFrame();
+        };
+        frame();
+        ImGui::SetWindowFocus("Asset Browser");
+        frame();
+        frame();
+        const ImGuiWindow* files = TechEngineTests::findChildWindow("##files");
+        REQUIRE(files != nullptr);
+        const ImVec2 tile = files->DC.CursorStartPos;
+        TechEngineTests::clickAt(ImVec2(tile.x + 20.0f, tile.y + 20.0f), ImGuiMouseButton_Right, frame);
+        frame();
+        REQUIRE_FALSE(ImGui::GetCurrentContext()->OpenPopupStack.empty());
+        const ImGuiWindow* menu = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
+        REQUIRE(menu != nullptr);
+        const ImVec2 createItem = menu->DC.CursorStartPos;
+        TechEngineTests::clickAt(ImVec2(createItem.x + 10.0f, createItem.y + ImGui::GetFontSize() * 0.5f), ImGuiMouseButton_Left, frame);
+        frame();
+        REQUIRE_FALSE(ImGui::GetCurrentContext()->OpenPopupStack.empty());
+        ImGuiWindow* dialog = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
+        REQUIRE(dialog != nullptr);
+        ImGui::ActivateItemByID(dialog->GetID("Create"));
+        frame();
+        frame();
+        REQUIRE(ImGui::GetCurrentContext()->OpenPopupStack.empty());
     }
 
     // The editor indexes the repository's own engine assets, which these tests do not control.
@@ -1381,6 +1427,25 @@ TEST_CASE("the startup load creates nothing from a model source in the project",
     CHECK(fileCount(sourceFolder) == 1);
     CHECK(projectRecordCount(editor.getAssetIndex()) == 1);
     editor.shutdown();
+}
+
+TEST_CASE("closing the editor cancels a create that is still running, and leaves nothing of it", "[editor][window][import][tasks][os]") {
+    ScratchDirectory scratch{"editorCloseCancelsCreate"};
+    writeProjectLayout(scratch);
+    scratch.writeFile(LARGE_SOURCE_FILE, largeGltfFile());
+    EditorProbe editor{scratch.root(), scratch.makeDirectory("export")};
+    editor.bootstrap();
+    AppTestAccess::openCommands(editor);
+    createModelInBrowser(editor);
+    const TechEngineTests::LogCaptureGuard logs;
+
+    // The create needs far longer than the one call between its start and the close.
+    AppTestAccess::applyCommands(editor);
+    editor.shutdown();
+
+    CHECK(logs.contains("Import of project://assets/client/Large.gltf was cancelled"));
+    CHECK_FALSE(logs.contains("Imported project://assets/client/Large.gltf"));
+    CHECK(fileCount(scratch.root() / "assets" / "client") == 1);
 }
 
 TEST_CASE("assets/client shadows assets/common", "[editor][os]") {

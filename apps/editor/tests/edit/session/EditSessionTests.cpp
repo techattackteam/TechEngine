@@ -1,6 +1,7 @@
 #include <TechEngine/base/math/Math.hpp>
 #include <TechEngine/base/stringid/StringId.hpp>
 #include <TechEngine/core/components/Camera.hpp>
+#include <TechEngine/core/components/CameraPathKey.hpp>
 #include <TechEngine/core/components/Hierarchy.hpp>
 #include <TechEngine/core/components/Name.hpp>
 #include <TechEngine/core/components/Transform.hpp>
@@ -606,6 +607,20 @@ TEST_CASE("a field row carries its field's labels, but never a pointer into the 
     for (const FieldRow& field: row.fields) {
         CHECK(field.labels.displayName.empty());
         CHECK(field.labels.tooltip.empty());
+    }
+}
+
+TEST_CASE("a field row carries its field's value names as its own copy, and a field without any has no options", "[editor][edit][labels]") {
+    const EditorSnapshot snapshot = loneComponentSnapshot<TechEngine::CameraPathKey>();
+
+    const ComponentRow& row = componentRowFor(snapshot, TechEngine::componentTypeId<TechEngine::CameraPathKey>());
+    const auto interpolation = std::ranges::find(row.fields, "interpolation", &FieldRow::name);
+    REQUIRE(interpolation != row.fields.end());
+    CHECK(interpolation->options == std::vector<std::string>{"Smooth", "Linear", "Step"});
+    for (const FieldRow& field: row.fields) {
+        INFO(field.name);
+        CHECK(field.options.empty() == (field.name != "interpolation"));
+        CHECK(field.labels.options.empty());
     }
 }
 

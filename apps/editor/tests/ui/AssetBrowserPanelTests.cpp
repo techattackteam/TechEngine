@@ -28,6 +28,7 @@ using TechEngine::EditorSnapshot;
 using TechEngine::ListedEntry;
 using TechEngine::ListedKind;
 using TechEngine::Side;
+using TechEngineTests::findChildWindow;
 using TechEngineTests::ImGuiTestContext;
 using TechEngineTests::PanelAppProbe;
 
@@ -100,15 +101,6 @@ private:
         panel.draw(snapshot);
     }
 };
-
-static const ImGuiWindow* findChildWindow(const std::string_view name) {
-    for (const ImGuiWindow* window: ImGui::GetCurrentContext()->Windows) {
-        if (std::string_view(window->Name).find(name) != std::string_view::npos) {
-            return window;
-        }
-    }
-    return nullptr;
-}
 
 TEST_CASE("the remembered open folder is read from the layout before the first frame", "[editor][ui][browser]") {
     const HeadlessBrowser browser(rememberedLayout(SPONZA_FOLDER));
