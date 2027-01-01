@@ -8,10 +8,10 @@
 #include <system_error>
 
 namespace TechEngine {
-    std::error_code FrameStreamBuffer::write(IRenderDevice& device, const std::span<const std::byte> data) {
-        if (data.size() > capacity) {
+    std::error_code FrameStreamBuffer::reserve(IRenderDevice& device, const std::size_t size) {
+        if (size > capacity) {
             BufferDescription description;
-            description.size = std::max(data.size(), capacity * 2);
+            description.size = std::max(size, capacity * 2);
             description.usage = BufferUsage::Dynamic;
             description.debugName = debugName;
             BufferHandle grown;
@@ -25,6 +25,14 @@ namespace TechEngine {
             }
             buffer = grown;
             capacity = description.size;
+        }
+        return {};
+    }
+
+    std::error_code FrameStreamBuffer::write(IRenderDevice& device, const std::span<const std::byte> data) {
+        const std::error_code reserveError = reserve(device, data.size());
+        if (reserveError) {
+            return reserveError;
         }
         device.updateBuffer(buffer, 0, data);
         return {};

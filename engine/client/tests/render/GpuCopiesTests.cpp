@@ -337,6 +337,7 @@ static constexpr ResourceId SKY_SHADER_ID{0x5107};
 static constexpr ResourceId SKY_CUBE_SHADER_ID{0x5108};
 static constexpr ResourceId SKY_PREFILTER_SHADER_ID{0x5109};
 static constexpr ResourceId SKY_SH_SHADER_ID{0x510a};
+static constexpr ResourceId LIGHT_TILES_SHADER_ID{0x510b};
 
 static constexpr ResourceSlotId SETTINGS_SLOT{11, 0};
 static constexpr ResourceSlotId FORWARD_SHADER_SLOT{12, 0};
@@ -348,6 +349,7 @@ static constexpr ResourceSlotId SKY_SHADER_SLOT{17, 0};
 static constexpr ResourceSlotId SKY_CUBE_SHADER_SLOT{18, 0};
 static constexpr ResourceSlotId SKY_PREFILTER_SHADER_SLOT{19, 0};
 static constexpr ResourceSlotId SKY_SH_SHADER_SLOT{20, 0};
+static constexpr ResourceSlotId LIGHT_TILES_SHADER_SLOT{21, 0};
 
 static Shader shaderWithStages(const std::string& vertexSource, const std::string& fragmentSource) {
     Shader shader;
@@ -422,7 +424,7 @@ TEST_CASE("a shader reload replaces both stage sources its copy keeps", "[client
     CHECK(copy->fragmentShaderSource == "// second fragment");
 }
 
-TEST_CASE("a renderer settings copy finds its forward, shape, grid, final, DFG, sky, sky cube, sky prefilter and sky SH shaders through the upload's slots, in that order, and keeps its tonemap and anti-aliasing", "[client][render][upload][shader]") {
+TEST_CASE("a renderer settings copy finds its forward, shape, grid, final, DFG, sky, sky cube, sky prefilter, sky SH and light tiles shaders through the upload's slots, in that order, and keeps its tonemap and anti-aliasing", "[client][render][upload][shader]") {
     GpuCopies copies;
     RendererSettings settings;
     settings.id = SETTINGS_ID;
@@ -435,10 +437,16 @@ TEST_CASE("a renderer settings copy finds its forward, shape, grid, final, DFG, 
     settings.skyCubeShader = TechEngine::AssetRef<Shader>{SKY_CUBE_SHADER_ID, {}};
     settings.skyPrefilterShader = TechEngine::AssetRef<Shader>{SKY_PREFILTER_SHADER_ID, {}};
     settings.skyShShader = TechEngine::AssetRef<Shader>{SKY_SH_SHADER_ID, {}};
+    settings.lightTilesShader = TechEngine::AssetRef<Shader>{LIGHT_TILES_SHADER_ID, {}};
     settings.tonemap = TechEngine::Tonemap::AcesFitted;
     settings.antiAliasing = TechEngine::AntiAliasing::Msaa8x;
     const std::vector<ResourceUploadRecord> records{uploadOf(
-        SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &settings, 9, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT, DFG_SHADER_SLOT, SKY_SHADER_SLOT, SKY_CUBE_SHADER_SLOT, SKY_PREFILTER_SHADER_SLOT, SKY_SH_SHADER_SLOT})};
+        SETTINGS_SLOT,
+        TechEngine::RENDERER_SETTINGS_TYPE_TAG,
+        SETTINGS_ID,
+        &settings,
+        9,
+        {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT, DFG_SHADER_SLOT, SKY_SHADER_SLOT, SKY_CUBE_SHADER_SLOT, SKY_PREFILTER_SHADER_SLOT, SKY_SH_SHADER_SLOT, LIGHT_TILES_SHADER_SLOT})};
     std::vector<FinishedUpload> finished;
 
     copies.apply(records, FIRST_FRAME, finished);
@@ -456,6 +464,7 @@ TEST_CASE("a renderer settings copy finds its forward, shape, grid, final, DFG, 
     CHECK(copy->skyCubeShader == SKY_CUBE_SHADER_SLOT);
     CHECK(copy->skyPrefilterShader == SKY_PREFILTER_SHADER_SLOT);
     CHECK(copy->skyShShader == SKY_SH_SHADER_SLOT);
+    CHECK(copy->lightTilesShader == LIGHT_TILES_SHADER_SLOT);
     CHECK(copy->tonemap == TechEngine::Tonemap::AcesFitted);
     CHECK(copy->antiAliasing == TechEngine::AntiAliasing::Msaa8x);
 }
@@ -496,6 +505,7 @@ TEST_CASE("renderer settings naming no shader upload with null slots", "[client]
     CHECK(copy->skyCubeShader == ResourceSlotId{});
     CHECK(copy->skyPrefilterShader == ResourceSlotId{});
     CHECK(copy->skyShShader == ResourceSlotId{});
+    CHECK(copy->lightTilesShader == ResourceSlotId{});
     CHECK(copy->tonemap == TechEngine::Tonemap::PbrNeutral);
     CHECK(copy->antiAliasing == TechEngine::AntiAliasing::Msaa4x);
 }
@@ -552,8 +562,8 @@ TEST_CASE("a renderer settings upload raises the shader generation only when it 
     }
 
     SECTION("another shader in the last field") {
-        edited.skyShShader = TechEngine::AssetRef<Shader>{SKY_SH_SHADER_ID, {}};
-        copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &edited, 2, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, SKY_SH_SHADER_SLOT})}, FIRST_FRAME + 1, finished);
+        edited.lightTilesShader = TechEngine::AssetRef<Shader>{LIGHT_TILES_SHADER_ID, {}};
+        copies.apply(std::vector<ResourceUploadRecord>{uploadOf(SETTINGS_SLOT, TechEngine::RENDERER_SETTINGS_TYPE_TAG, SETTINGS_ID, &edited, 2, {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, LIGHT_TILES_SHADER_SLOT})}, FIRST_FRAME + 1, finished);
 
         CHECK(copies.getShaderGeneration() > before);
     }

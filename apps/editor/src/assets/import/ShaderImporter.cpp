@@ -39,7 +39,7 @@ namespace TechEngine {
     };
 
     // A RendererSettings shader field with no row here is written null.
-    static constexpr std::array<RendererShaderField, 9> RENDERER_SHADER_FIELDS{{
+    static constexpr std::array<RendererShaderField, 10> RENDERER_SHADER_FIELDS{{
         {"forward/Forward", &RendererSettings::forwardShader},
         {"editor/Shape", &RendererSettings::shapeShader},
         {"editor/Grid", &RendererSettings::gridShader},
@@ -49,6 +49,7 @@ namespace TechEngine {
         {"sky/SkyCube", &RendererSettings::skyCubeShader},
         {"sky/SkyPrefilter", &RendererSettings::skyPrefilterShader},
         {"sky/SkySh", &RendererSettings::skyShShader},
+        {"lighting/LightTiles", &RendererSettings::lightTilesShader},
     }};
 
     ShaderImporter::ShaderImporter(FileAccess& files, std::function<ResourceId()> generateId) : m_files(&files), m_generateId(std::move(generateId)) {

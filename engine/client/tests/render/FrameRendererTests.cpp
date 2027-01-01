@@ -24,6 +24,8 @@
 #include <render/FrameRenderer.hpp>
 #include <render/FrameView.hpp>
 #include <render/GpuCopies.hpp>
+#include <render/LightBins.hpp>
+#include <render/LightList.hpp>
 #include <render/ViewTargets.hpp>
 #include <render/device/GlRenderDevice.hpp>
 #include <render/device/IRenderDevice.hpp>
@@ -35,6 +37,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <glad/gl.h>
+#include <glm/common.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
@@ -85,8 +88,10 @@ static void GLAD_API_PTR failingShaderSource(unsigned int shader, int count, con
     const char* replacement = nullptr;
     if ((g_shaderFailure == FrameShaderFailure::VertexCompile && type == GL_VERTEX_SHADER) || (g_shaderFailure == FrameShaderFailure::FragmentCompile && type == GL_FRAGMENT_SHADER)) {
         replacement = "#version 460 core\ninvalid shader source";
-    } else if (g_shaderFailure == FrameShaderFailure::Link) {
-        replacement = type == GL_VERTEX_SHADER ? "#version 460 core\nout vec3 mismatch; void main() { mismatch = vec3(1.0); gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }" : "#version 450 core\nin vec4 mismatch; out vec4 color; void main() { color = mismatch; }";
+    } else if (g_shaderFailure == FrameShaderFailure::Link && type == GL_VERTEX_SHADER) {
+        replacement = "#version 460 core\nout vec3 mismatch; void main() { mismatch = vec3(1.0); gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }";
+    } else if (g_shaderFailure == FrameShaderFailure::Link && type == GL_FRAGMENT_SHADER) {
+        replacement = "#version 450 core\nin vec4 mismatch; out vec4 color; void main() { color = mismatch; }";
     }
     if (replacement != nullptr) {
         g_originalShaderSource(shader, 1, &replacement, nullptr);
@@ -133,6 +138,7 @@ static constexpr ResourceSlotId SKY_SHADER_SLOT{26, 0};
 static constexpr ResourceSlotId SKY_CUBE_SHADER_SLOT{27, 0};
 static constexpr ResourceSlotId SKY_PREFILTER_SHADER_SLOT{28, 0};
 static constexpr ResourceSlotId SKY_SH_SHADER_SLOT{29, 0};
+static constexpr ResourceSlotId LIGHT_TILES_SHADER_SLOT{30, 0};
 static constexpr ResourceId SETTINGS_ID{0x6101};
 
 static constexpr const char* FORWARD_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/forward/Forward.teshader";
@@ -144,6 +150,7 @@ static constexpr const char* SKY_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/sh
 static constexpr const char* SKY_CUBE_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/sky/SkyCube.teshader";
 static constexpr const char* SKY_PREFILTER_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/sky/SkyPrefilter.teshader";
 static constexpr const char* SKY_SH_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/sky/SkySh.teshader";
+static constexpr const char* LIGHT_TILES_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/lighting/LightTiles.teshader";
 
 static constexpr std::uint64_t VIEW_TOKEN = TechEngine::VIEW_TEXTURE_TOKEN_BIT | 1;
 static constexpr std::uint64_t SECOND_VIEW_TOKEN = TechEngine::VIEW_TEXTURE_TOKEN_BIT | 2;
@@ -244,6 +251,7 @@ struct RendererShaders {
     Shader skyCube;
     Shader skyPrefilter;
     Shader skySh;
+    Shader lightTiles;
     RendererSettings settings;
 };
 
@@ -257,6 +265,7 @@ static bool readRendererShaders(RendererShaders& out) {
     const bool skyCubeRead = readEngineShader(SKY_CUBE_SHADER_PATH, out.skyCube);
     const bool skyPrefilterRead = readEngineShader(SKY_PREFILTER_SHADER_PATH, out.skyPrefilter);
     const bool skyShRead = readEngineShader(SKY_SH_SHADER_PATH, out.skySh);
+    const bool lightTilesRead = readEngineShader(LIGHT_TILES_SHADER_PATH, out.lightTiles);
     out.settings.id = SETTINGS_ID;
     out.settings.forwardShader = TechEngine::AssetRef<Shader>{out.forward.id, {}};
     out.settings.shapeShader = TechEngine::AssetRef<Shader>{out.shape.id, {}};
@@ -267,7 +276,8 @@ static bool readRendererShaders(RendererShaders& out) {
     out.settings.skyCubeShader = TechEngine::AssetRef<Shader>{out.skyCube.id, {}};
     out.settings.skyPrefilterShader = TechEngine::AssetRef<Shader>{out.skyPrefilter.id, {}};
     out.settings.skyShShader = TechEngine::AssetRef<Shader>{out.skySh.id, {}};
-    return forwardRead && shapeRead && gridRead && finalRead && dfgRead && skyRead && skyCubeRead && skyPrefilterRead && skyShRead;
+    out.settings.lightTilesShader = TechEngine::AssetRef<Shader>{out.lightTiles.id, {}};
+    return forwardRead && shapeRead && gridRead && finalRead && dfgRead && skyRead && skyCubeRead && skyPrefilterRead && skyShRead && lightTilesRead;
 }
 
 static ResourceUploadRecord settingsUpload(const RendererShaders& shaders, const std::uint64_t token) {
@@ -277,7 +287,7 @@ static ResourceUploadRecord settingsUpload(const RendererShaders& shaders, const
         SETTINGS_ID,
         &shaders.settings,
         token,
-        {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT, DFG_SHADER_SLOT, SKY_SHADER_SLOT, SKY_CUBE_SHADER_SLOT, SKY_PREFILTER_SHADER_SLOT, SKY_SH_SHADER_SLOT});
+        {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT, DFG_SHADER_SLOT, SKY_SHADER_SLOT, SKY_CUBE_SHADER_SLOT, SKY_PREFILTER_SHADER_SLOT, SKY_SH_SHADER_SLOT, LIGHT_TILES_SHADER_SLOT});
 }
 
 static ResourceUploadRecord shaderUpload(const ResourceSlotId slot, const Shader& shader, const std::uint64_t token) {
@@ -368,7 +378,7 @@ static void runForward(const char* title, Body&& body, const bool uploadShaders 
     const bool shadersRead = !uploadShaders || readRendererShaders(shaders);
     INFO(
         "The engine's shaders are read from " << FORWARD_SHADER_PATH << ", " << SHAPE_SHADER_PATH << ", " << GRID_SHADER_PATH << ", " << FINAL_SHADER_PATH << ", " << DFG_SHADER_PATH << ", " << SKY_SHADER_PATH << ", " << SKY_CUBE_SHADER_PATH << ", " << SKY_PREFILTER_SHADER_PATH
-                                              << " and " << SKY_SH_SHADER_PATH);
+                                              << ", " << SKY_SH_SHADER_PATH << " and " << LIGHT_TILES_SHADER_PATH);
     REQUIRE(shadersRead);
     REQUIRE(window.open(320, 240, title) == std::error_code{});
     bool initialized = false;
@@ -397,6 +407,7 @@ static void runForward(const char* title, Body&& body, const bool uploadShaders 
                     shaderUpload(SKY_CUBE_SHADER_SLOT, shaders.skyCube, FIRST_SHADER_TOKEN + 7),
                     shaderUpload(SKY_PREFILTER_SHADER_SLOT, shaders.skyPrefilter, FIRST_SHADER_TOKEN + 8),
                     shaderUpload(SKY_SH_SHADER_SLOT, shaders.skySh, FIRST_SHADER_TOKEN + 9),
+                    shaderUpload(LIGHT_TILES_SHADER_SLOT, shaders.lightTiles, FIRST_SHADER_TOKEN + 10),
                 };
                 std::vector<TechEngine::FinishedUpload> finished;
                 copies.apply(records, FIRST_FRAME, finished);
@@ -1579,7 +1590,7 @@ TEST_CASE("the final pass writes a Lit view through the settings' tonemap or the
                     SETTINGS_ID,
                     &changed.settings,
                     4,
-                    {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT, DFG_SHADER_SLOT, SKY_SHADER_SLOT, SKY_CUBE_SHADER_SLOT, SKY_PREFILTER_SHADER_SLOT, SKY_SH_SHADER_SLOT})},
+                    {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT, DFG_SHADER_SLOT, SKY_SHADER_SLOT, SKY_CUBE_SHADER_SLOT, SKY_PREFILTER_SHADER_SLOT, SKY_SH_SHADER_SLOT, LIGHT_TILES_SHADER_SLOT})},
                 FIRST_FRAME + 1,
                 finished);
             renderer.prepare(view, copies);
@@ -3111,5 +3122,288 @@ TEST_CASE("a frame of every kind of draw fires no check on the null device with 
 
     CHECK(fired == 0);
     CHECK(views == 4);
+    CHECK(liveAfter == liveBefore);
+}
+
+// More than one mask word, spread through the overlap scene's room and past its walls. One light in four is a spot light.
+static void addScatteredLights(FramePacket& packet, FrameView& view) {
+    constexpr int COUNT = 70;
+    const Vec3 step{0.8191725f, 0.6710436f, 0.5497005f};
+    for (int i = 0; i < COUNT; i++) {
+        const Vec3 position = glm::fract(static_cast<float>(i + 1) * step) * 7.0f - 3.5f;
+        const float turn = static_cast<float>(i) * 2.4f;
+        const Mat4 world = glm::rotate(glm::translate(Mat4(1.0f), position), turn, glm::normalize(Vec3{1.0f, 0.5f, 0.2f}));
+        if (i % 4 == 3) {
+            addSpotLight(packet, view, world, 30.0f, i % 8 == 3 ? 25.0f : 70.0f);
+        } else {
+            addPointLight(packet, view, world, 10.0f, 0.4f + static_cast<float>(i % 5) * 0.4f);
+        }
+    }
+}
+
+// The forward shader with every light's bit set in every mask it reads.
+static bool makeUnculledForward(const Shader& forward, Shader& out) {
+    static constexpr std::string_view LOOKUP = "getLightMask(word)";
+    static constexpr std::string_view EVERY_LIGHT = "(lightCount - word * 32u >= 32u ? 0xFFFFFFFFu : (1u << (lightCount - word * 32u)) - 1u)";
+    out = forward;
+    for (TechEngine::ShaderStageSource& stage: out.stages) {
+        if (stage.stage != TechEngine::ShaderStage::Fragment) {
+            continue;
+        }
+        const std::size_t position = stage.source.find(LOOKUP);
+        if (position == std::string::npos) {
+            return false;
+        }
+        stage.source.replace(position, LOOKUP.size(), EVERY_LIGHT);
+        return true;
+    }
+    return false;
+}
+
+TEST_CASE("the image with culled lights is the one with every light's bit set, for each of two views in a frame, over opaque, mirrored, cut-out and blended draws", "[client][render][window][gpu][lit][light-tiles]") {
+    TechEngine::AntiAliasing antiAliasing = TechEngine::AntiAliasing::Off;
+    SECTION("Off") {
+        antiAliasing = TechEngine::AntiAliasing::Off;
+    }
+    SECTION("MSAA 4x") {
+        antiAliasing = TechEngine::AntiAliasing::Msaa4x;
+    }
+
+    std::array<Image, 2> culled{};
+    std::array<Image, 2> unculled{};
+    std::array<Image, 2> withoutLights{};
+    RendererShaders shaders;
+    const bool shadersRead = readRendererShaders(shaders);
+    REQUIRE(shadersRead);
+    Shader unculledForward;
+    const bool lookupReplaced = makeUnculledForward(shaders.forward, unculledForward);
+    REQUIRE(lookupReplaced);
+    OverlapScene scene;
+    const auto body = [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+        scene.upload(copies);
+        scene.fill();
+        const auto drawViews = [&](std::array<Image, 2>& out) {
+            // Scaled, so a depth along the view is not in metres, and with other clip planes than the first.
+            TechEngine::PacketCamera turned = scene.view.camera;
+            turned.world = glm::scale(glm::rotate(glm::translate(Mat4(1.0f), Vec3{0.5f, -0.3f, 1.0f}), 0.7f, Vec3{0.0f, 1.0f, 0.0f}), Vec3{2.0f, 2.0f, 2.0f});
+            turned.settings.nearPlane = 0.05f;
+            turned.settings.farPlane = 6.0f;
+            renderer.prepare(scene.view, copies);
+            const std::array<const TechEngine::PacketCamera*, 2> cameras{&scene.view.camera, &turned};
+            for (std::size_t i = 0; i < cameras.size(); i++) {
+                renderer.draw(scene.view, copies, TechEngine::ViewDraw{.target = &target, .extent = TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, .camera = cameras[i]});
+                device.readTexture(color, 0, 0, out[i]);
+            }
+        };
+        drawViews(withoutLights);
+        addScatteredLights(scene.packet, scene.view);
+        drawViews(culled);
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(FORWARD_SHADER_SLOT, unculledForward, 50)}, FIRST_FRAME + 1, finished);
+        drawViews(unculled);
+    };
+    runForward("Light culling image test", body, true, antiAliasing);
+
+    for (std::size_t i = 0; i < culled.size(); i++) {
+        CAPTURE(i);
+        const bool lightsShow = unculled[i] != withoutLights[i];
+        const bool same = culled[i] == unculled[i];
+        CHECK(lightsShow);
+        CHECK(same);
+    }
+}
+
+TEST_CASE("each 32-pixel tile's mask holds every light that reaches a pixel of the tile, on a view whose size is no multiple of 32, and leaves out a light far from it", "[client][render][window][gpu][light-tiles]") {
+    constexpr int WIDTH = 200;
+    constexpr int HEIGHT = 70;
+    constexpr std::uint32_t TILE_SIZE = 32;
+    constexpr std::uint32_t COLUMNS = 7;
+    constexpr std::uint32_t ROWS = 3;
+    const Mesh cube = makeInwardCube(ResourceId{});
+    const Material white = makeMaterial(GREEN_ID, Vec4{1.0f, 1.0f, 1.0f, 1.0f});
+    bool targetCreated = false;
+    bool hasTiles = false;
+    std::vector<std::uint32_t> masks;
+    FramePacket packet;
+    FrameView view;
+    TechEngine::LightList lights;
+    std::uint32_t wordCount = 0;
+    runForward("Light tile mask test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget&) {
+        uploadMeshAndMaterial(copies, cube, white);
+        TechEngine::ViewTargets targets;
+        targets.initialize(device);
+        const std::error_code targetError = targets.update(std::vector<TechEngine::ViewRequest>{requestOf(SECOND_VIEW_TOKEN, WIDTH, HEIGHT)}, TechEngine::AntiAliasing::Off);
+        const TechEngine::ViewTarget* target = targets.findTarget(SECOND_VIEW_TOKEN);
+        targetCreated = !targetError && target != nullptr;
+        if (targetCreated) {
+            fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
+            // The last light is alone in the top right corner of the view.
+            addScatteredLights(packet, view);
+            addSpotLight(packet, view, glm::translate(Mat4(1.0f), Vec3{5.4f, 1.8f, -2.0f}), 10.0f, 5.0f);
+            packet.spotLights.back().light.range = 0.1f;
+            lights.build(view);
+            wordCount = TechEngine::LightBins::getWordCount(lights.getLights().size());
+
+            renderer.prepare(view, copies);
+            renderer.draw(view, copies, TechEngine::ViewDraw{.target = target, .extent = target->extent, .camera = &view.camera});
+            hasTiles = renderer.getLightTiles().valid();
+            if (hasTiles) {
+                masks.resize(static_cast<std::size_t>(COLUMNS) * ROWS * wordCount);
+                device.readBuffer(renderer.getLightTiles(), 0, std::as_writable_bytes(std::span{masks}));
+            }
+        }
+        targets.shutdown();
+    });
+
+    REQUIRE(targetCreated);
+    REQUIRE(hasTiles);
+    REQUIRE(wordCount == 3);
+    const auto holds = [&](const std::uint32_t column, const std::uint32_t row, const std::size_t light) {
+        const std::size_t word = (static_cast<std::size_t>(row) * COLUMNS + column) * wordCount + light / 32;
+        return (masks[word] >> (light % 32) & 1u) != 0;
+    };
+
+    const Mat4 viewProjection = view.camera.settings.getProjection(static_cast<float>(WIDTH) / static_cast<float>(HEIGHT));
+    std::size_t reached = 0;
+    std::size_t missing = 0;
+    for (std::size_t i = 0; i < lights.getLights().size(); i++) {
+        const TechEngine::GpuLight& light = lights.getLights()[i];
+        for (int x = -10; x <= 10; x++) {
+            for (int y = -10; y <= 10; y++) {
+                for (int z = -10; z <= 10; z++) {
+                    const Vec3 offset = Vec3{static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)} * 0.0999f;
+                    if (glm::dot(offset, offset) > 0.998f) {
+                        continue;
+                    }
+                    const Vec4 clip = viewProjection * Vec4(light.boundsCenter + offset * light.boundsRadius, 1.0f);
+                    if (clip.w < view.camera.settings.nearPlane) {
+                        continue;
+                    }
+                    const float pixelX = (clip.x / clip.w * 0.5f + 0.5f) * static_cast<float>(WIDTH);
+                    const float pixelY = (clip.y / clip.w * 0.5f + 0.5f) * static_cast<float>(HEIGHT);
+                    if (pixelX < 0.0f || pixelY < 0.0f || pixelX >= static_cast<float>(WIDTH) || pixelY >= static_cast<float>(HEIGHT)) {
+                        continue;
+                    }
+                    reached++;
+                    if (!holds(static_cast<std::uint32_t>(pixelX) / TILE_SIZE, static_cast<std::uint32_t>(pixelY) / TILE_SIZE, i)) {
+                        missing++;
+                    }
+                }
+            }
+        }
+    }
+    CHECK(reached > 0);
+    CHECK(missing == 0);
+    const std::size_t corner = lights.getLights().size() - 1;
+    CHECK(holds(COLUMNS - 1, ROWS - 1, corner));
+    CHECK_FALSE(holds(0, 0, corner));
+    CHECK_FALSE(holds(COLUMNS / 2, ROWS - 1, corner));
+    CHECK_FALSE(holds(COLUMNS - 1, 0, corner));
+}
+
+TEST_CASE("a light tiles shader that fails to compile keeps the previous program, so the image stays the same and nothing leaks", "[client][render][window][gpu][light-tiles]") {
+    Image before{};
+    Image after{};
+    Image withoutLights{};
+    std::size_t liveBefore = 0;
+    std::size_t liveAfter = 0;
+    const Mesh cube = makeInwardCube(ResourceId{});
+    const Material white = makeMaterial(GREEN_ID, Vec4{1.0f, 1.0f, 1.0f, 1.0f});
+    RendererShaders shaders;
+    const bool shadersRead = readRendererShaders(shaders);
+    REQUIRE(shadersRead);
+    Shader broken = shaders.lightTiles;
+    broken.stages.front().source = "invalid shader source";
+    runForward("Light tiles failure test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
+        uploadMeshAndMaterial(copies, cube, white);
+        FramePacket packet;
+        FrameView view;
+        fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
+        const auto drawLit = [&](Image& out) {
+            renderer.prepare(view, copies);
+            renderer.draw(view, copies, TechEngine::ViewDraw{.target = &target, .extent = TechEngine::RenderExtent{IMAGE_SIZE, IMAGE_SIZE}, .camera = &view.camera});
+            device.readTexture(color, 0, 0, out);
+        };
+        drawLit(withoutLights);
+        addScatteredLights(packet, view);
+        drawLit(before);
+        liveBefore = device.getLiveObjectCount();
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(LIGHT_TILES_SHADER_SLOT, broken, 50)}, FIRST_FRAME + 1, finished);
+        drawLit(after);
+        liveAfter = device.getLiveObjectCount();
+    });
+
+    const bool lightsShow = before != withoutLights;
+    const bool same = after == before;
+    CHECK(lightsShow);
+    CHECK(same);
+    CHECK(liveAfter == liveBefore);
+}
+
+TEST_CASE("frames whose light count grows and falls to none fire no check on the null device, over two views of different sizes, and leak nothing", "[client][render][light-tiles]") {
+    RendererShaders shaders;
+    const bool shadersRead = readRendererShaders(shaders);
+    REQUIRE(shadersRead);
+    OverlapScene scene;
+    TechEngine::NullRenderDevice device;
+    TechEngine::GpuCopies copies;
+    TechEngine::ViewTargets targets;
+    TechEngine::FrameRenderer renderer;
+    REQUIRE(copies.initialize(device) == std::error_code{});
+    targets.initialize(device);
+    REQUIRE(targets.update(std::vector<TechEngine::ViewRequest>{requestOf(VIEW_TOKEN, IMAGE_SIZE, IMAGE_SIZE), requestOf(SECOND_VIEW_TOKEN, 200, 70)}, TechEngine::AntiAliasing::Msaa4x) == std::error_code{});
+
+    std::vector<TechEngine::FinishedUpload> finished;
+    copies.apply(
+        std::vector<ResourceUploadRecord>{
+            settingsUpload(shaders, FIRST_SHADER_TOKEN),
+            shaderUpload(FORWARD_SHADER_SLOT, shaders.forward, FIRST_SHADER_TOKEN + 1),
+            shaderUpload(FINAL_SHADER_SLOT, shaders.finalPass, FIRST_SHADER_TOKEN + 2),
+            shaderUpload(LIGHT_TILES_SHADER_SLOT, shaders.lightTiles, FIRST_SHADER_TOKEN + 3),
+        },
+        FIRST_FRAME,
+        finished);
+    scene.upload(copies);
+    scene.fill();
+    const std::size_t liveBefore = device.getLiveObjectCount();
+    std::size_t fired = 0;
+    bool hadTiles = false;
+    bool hadTilesAfterShutdown = false;
+    {
+        const TechEngineTests::AssertHandlerGuard asserts;
+        renderer.initialize(device);
+        const auto drawFrame = [&] {
+            renderer.prepare(scene.view, copies);
+            for (const std::uint64_t token: {VIEW_TOKEN, SECOND_VIEW_TOKEN}) {
+                const TechEngine::ViewTarget* target = targets.findTarget(token);
+                for (const TechEngine::ViewMode mode: {TechEngine::ViewMode::Lit, TechEngine::ViewMode::Wireframe}) {
+                    renderer.draw(scene.view, copies, TechEngine::ViewDraw{.target = target, .extent = target->extent, .camera = &scene.view.camera, .viewMode = mode});
+                }
+            }
+        };
+        drawFrame();
+        addPointLight(scene.packet, scene.view, Mat4(1.0f), 10.0f, 2.0f);
+        drawFrame();
+        addScatteredLights(scene.packet, scene.view);
+        drawFrame();
+        hadTiles = renderer.getLightTiles().valid();
+        scene.packet.pointLights.clear();
+        scene.packet.spotLights.clear();
+        scene.view.pointLightWorlds.clear();
+        scene.view.spotLightWorlds.clear();
+        drawFrame();
+        renderer.shutdown();
+        hadTilesAfterShutdown = renderer.getLightTiles().valid();
+        fired = TechEngineTests::g_fired.size();
+    }
+    const std::size_t liveAfter = device.getLiveObjectCount();
+    targets.shutdown();
+    copies.shutdown();
+    device.shutdown();
+
+    CHECK(fired == 0);
+    CHECK(hadTiles);
+    CHECK_FALSE(hadTilesAfterShutdown);
     CHECK(liveAfter == liveBefore);
 }

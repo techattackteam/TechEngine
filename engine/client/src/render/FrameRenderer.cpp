@@ -44,6 +44,10 @@ namespace TechEngine {
         std::uint64_t skyIrradiance = 0;
         float skyIntensity = 0.0f;
         float skyLastMip = 0.0f;
+        // 8. block --- 16 bytes ---
+        UVec2 viewExtent = UVec2(0);
+        float lightBinScale = 0.0f;
+        float lightBinOffset = 0.0f;
     };
 
     struct FinalPassUniforms {
@@ -77,6 +81,14 @@ namespace TechEngine {
     static constexpr std::uint32_t INSTANCE_WORLD_STORAGE_BINDING = 1;
     static constexpr std::uint32_t DRAW_INSTANCE_STORAGE_BINDING = 2;
     static constexpr std::uint32_t LIGHT_STORAGE_BINDING = 3;
+    // Declared by number in Forward.frag.glsl, and the tiles' in engine/assets/client/shaders/lighting/LightTiles.comp.glsl too.
+    static constexpr std::uint32_t LIGHT_TILE_STORAGE_BINDING = 4;
+    static constexpr std::uint32_t LIGHT_BIN_STORAGE_BINDING = 5;
+
+    // Pixels a side. Also in engine/assets/client/shaders/lighting/LightMasks.glsl.
+    static constexpr int LIGHT_TILE_SIZE = 32;
+    // Tiles a side in one compute group. Also in engine/assets/client/shaders/lighting/LightTiles.comp.glsl.
+    static constexpr int LIGHT_TILE_GROUP_SIZE = 8;
 
     static constexpr std::uint32_t POSITION_BINDING = 0;
     static constexpr std::uint32_t ATTRIBUTE_BINDING = 1;
@@ -175,6 +187,10 @@ namespace TechEngine {
                 m_skyPass.build(*m_device, skyShader->vertexShaderSource, skyShader->fragmentShaderSource, PassProgram::describeFullscreen(), "sky");
             }
             m_sky.buildPrograms(*settingsCopy, copies);
+            const GpuCopy* lightTilesShader = copies.findCopy(settingsCopy->lightTilesShader);
+            if (lightTilesShader != nullptr) {
+                m_lightTilesPass.buildCompute(*m_device, lightTilesShader->computeShaderSource, "light tiles");
+            }
             const GpuCopy* forwardShader = copies.findCopy(settingsCopy->forwardShader);
             if (forwardShader == nullptr) {
                 return;
@@ -206,9 +222,68 @@ namespace TechEngine {
         if (m_device == nullptr || view.target == nullptr || view.extent.width == 0 || view.extent.height == 0) {
             return;
         }
+        const bool drawsView = prepareView(frame, copies, view);
         const bool drewSky = drawSky(frame, copies, view);
-        drawForward(frame, copies, view, drewSky);
+        drawForward(frame, copies, view, drewSky, drawsView);
         drawFinal(frame, view);
+    }
+
+    bool FrameRenderer::prepareView(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view) {
+        m_isLightMaskReady = false;
+        if (view.camera == nullptr || (!m_prepared && !showsShapes(frame, view) && !showsGrid(view))) {
+            return false;
+        }
+        m_isLightMaskReady = writeLightMasks(view);
+        const std::error_code uniformsError = writeViewUniforms(frame, copies, *view.camera, view);
+        if (uniformsError) {
+            TE_LOGGER_ERROR("A view was skipped because its uniforms were not written: {0}", uniformsError.message());
+            return false;
+        }
+        if (m_isLightMaskReady) {
+            fillLightTiles(view);
+        }
+        return true;
+    }
+
+    bool FrameRenderer::writeLightMasks(const ViewDraw& view) {
+        if (!m_prepared || m_lights.getLights().empty() || !m_lightTilesPass.program.valid()) {
+            return false;
+        }
+        m_lightBins.build(m_lights.getLights(), *view.camera);
+        const std::error_code writeError = m_lightBinStream.write(*m_device, std::as_bytes(std::span{m_lightBins.getMasks()}));
+        if (writeError) {
+            TE_LOGGER_ERROR("A view is drawn without its local lights because its depth bins were not written: {0}", writeError.message());
+            return false;
+        }
+        const std::size_t tileCountX = (view.extent.width + LIGHT_TILE_SIZE - 1) / LIGHT_TILE_SIZE;
+        const std::size_t tileCountY = (view.extent.height + LIGHT_TILE_SIZE - 1) / LIGHT_TILE_SIZE;
+        const std::size_t tileCount = tileCountX * tileCountY;
+        const std::size_t tileStorageSize = tileCount * sizeof(std::uint32_t) * LightBins::getWordCount(m_lights.getLights().size());
+        const std::error_code reserveError = m_lightTiles.reserve(*m_device, tileStorageSize);
+        if (reserveError) {
+            TE_LOGGER_ERROR("A view is drawn without its local lights because the buffer for its light tiles was not created: {0}", reserveError.message());
+            return false;
+        }
+        return true;
+    }
+
+    void FrameRenderer::fillLightTiles(const ViewDraw& view) {
+        TE_PROFILER_GPU_SITE(lightTilesZone, "Light tiles");
+        constexpr int GROUP_PIXELS = LIGHT_TILE_SIZE * LIGHT_TILE_GROUP_SIZE;
+        const std::uint32_t groupsX = static_cast<std::uint32_t>((view.extent.width + GROUP_PIXELS - 1) / GROUP_PIXELS);
+        const std::uint32_t groupsY = static_cast<std::uint32_t>((view.extent.height + GROUP_PIXELS - 1) / GROUP_PIXELS);
+        ComputePassDescription pass;
+        pass.debugName = "Light tiles";
+        pass.gpuZone = &lightTilesZone;
+        m_device->beginComputePass(pass);
+        // The pixels of the view drawn before may still be reading the tiles.
+        m_device->memoryBarrier();
+        m_device->bindUniformBuffer(FRAME_UNIFORM_BINDING, m_frameUniforms.buffer, 0, sizeof(ForwardFrameUniforms));
+        m_device->bindStorageBuffer(LIGHT_STORAGE_BINDING, m_lightStream.buffer, 0, std::span{m_lights.getLights()}.size_bytes());
+        m_device->bindStorageBuffer(LIGHT_TILE_STORAGE_BINDING, m_lightTiles.buffer, 0, m_lightTiles.capacity);
+        m_device->dispatch(m_lightTilesPass.program, groupsX, groupsY, 1);
+        m_device->memoryBarrier();
+        m_device->endComputePass();
     }
 
     bool FrameRenderer::drawSky(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view) {
@@ -254,20 +329,10 @@ namespace TechEngine {
         return image;
     }
 
-    void FrameRenderer::drawForward(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view, const bool keepsColor) {
+    void FrameRenderer::drawForward(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view, const bool keepsColor, const bool drawsView) {
         TE_PROFILER_GPU_SITE(viewZone, "View");
         TE_PROFILER_GPU_SITE(windowZone, "Window");
         const bool isWindow = !view.target->displayTarget.valid();
-        const bool drawsShapes = view.drawShapes && m_shapePass.pipeline.valid() && frame.packet != nullptr;
-        const bool drawsGrid = view.drawGrid && m_gridPass.pipeline.valid();
-        bool drawsView = view.camera != nullptr && (m_prepared || drawsShapes || drawsGrid);
-        if (drawsView) {
-            const std::error_code uniformsError = writeViewUniforms(frame, copies, *view.camera, view);
-            if (uniformsError) {
-                TE_LOGGER_ERROR("A view was skipped because its uniforms were not written: {0}", uniformsError.message());
-                drawsView = false;
-            }
-        }
         const bool drewDepth = drawsView && drawDepthPrePass(frame, copies, view);
 
         const LoadAction colorLoad = keepsColor ? LoadAction::Load : LoadAction::Clear;
@@ -282,10 +347,10 @@ namespace TechEngine {
             if (m_prepared) {
                 drawScene(frame, copies, getPipelines(view.viewMode, drewDepth));
             }
-            if (drawsGrid) {
+            if (showsGrid(view)) {
                 drawGrid();
             }
-            if (drawsShapes) {
+            if (showsShapes(frame, view)) {
                 drawShapes(frame, view.selection);
             }
         }
@@ -317,7 +382,12 @@ namespace TechEngine {
         uniforms.exposure = view.viewMode == ViewMode::Lit ? getExposure(camera.settings.exposure) : 1.0F;
         uniforms.dfgTable = m_dfgTable.valid() ? m_device->getBindlessHandle(m_dfgTable) : 0;
 
-        uniforms.lightCount = static_cast<std::uint32_t>(m_lights.getLights().size());
+        uniforms.viewExtent = UVec2(view.extent.width, view.extent.height);
+        if (m_isLightMaskReady) {
+            uniforms.lightCount = static_cast<std::uint32_t>(m_lights.getLights().size());
+            uniforms.lightBinScale = m_lightBins.getScale();
+            uniforms.lightBinOffset = m_lightBins.getOffset();
+        }
         uniforms.multisampled = view.target->samples > 1 ? 1 : 0;
         const GpuCopy* skyImage = findSkyImage(frame, copies);
         if (skyImage != nullptr && m_sky.holds(*skyImage)) {
@@ -340,8 +410,10 @@ namespace TechEngine {
 
     void FrameRenderer::drawScene(const FrameView& frame, const GpuCopies& copies, const std::array<PipelineHandle, DRAW_BUCKET_COUNT>& pipelines) {
         m_device->bindStorageBuffer(MATERIAL_STORAGE_BINDING, copies.getMaterials().getBuffer(), 0, copies.getMaterials().getBufferSize());
-        if (!m_lights.getLights().empty()) {
+        if (m_isLightMaskReady) {
             m_device->bindStorageBuffer(LIGHT_STORAGE_BINDING, m_lightStream.buffer, 0, std::span{m_lights.getLights()}.size_bytes());
+            m_device->bindStorageBuffer(LIGHT_TILE_STORAGE_BINDING, m_lightTiles.buffer, 0, m_lightTiles.capacity);
+            m_device->bindStorageBuffer(LIGHT_BIN_STORAGE_BINDING, m_lightBinStream.buffer, 0, std::span{m_lightBins.getMasks()}.size_bytes());
         }
 
         m_stats.views++;
@@ -389,6 +461,10 @@ namespace TechEngine {
         return m_sky.getIrradiance();
     }
 
+    BufferHandle FrameRenderer::getLightTiles() const {
+        return m_lightTiles.buffer;
+    }
+
     float FrameRenderer::getExposure(const float ev100) {
         return 1.0f / (1.2f * std::pow(2.0f, ev100));
     }
@@ -401,6 +477,8 @@ namespace TechEngine {
         m_finalUniforms.destroy(*m_device);
         m_shapeStream.destroy(*m_device);
         m_shapeTriangleStream.destroy(*m_device);
+        m_lightTiles.destroy(*m_device);
+        m_lightBinStream.destroy(*m_device);
         m_lightStream.destroy(*m_device);
         m_commands.destroy(*m_device);
         m_drawInstances.destroy(*m_device);
@@ -415,6 +493,7 @@ namespace TechEngine {
             m_dfgTable = {};
         }
         m_sky.shutdown();
+        m_lightTilesPass.destroy(*m_device);
         m_skyPass.destroy(*m_device);
         m_dfgPass.destroy(*m_device);
         m_multisampleFinalPass.destroy(*m_device);
@@ -425,6 +504,8 @@ namespace TechEngine {
         destroyPrograms(m_forwardPrograms);
         m_drawList.clear();
         m_lights = LightList{};
+        m_lightBins = LightBins{};
+        m_isLightMaskReady = false;
         m_visualizers.clear();
         m_prepared = false;
         m_stats = RenderStats{};
@@ -750,6 +831,14 @@ namespace TechEngine {
 
     bool FrameRenderer::hasSun(const FrameView& frame) {
         return frame.packet != nullptr && frame.packet->hasSun && frame.packet->sunIndex < frame.directionalLightWorlds.size();
+    }
+
+    bool FrameRenderer::showsShapes(const FrameView& frame, const ViewDraw& view) const {
+        return view.drawShapes && m_shapePass.pipeline.valid() && frame.packet != nullptr;
+    }
+
+    bool FrameRenderer::showsGrid(const ViewDraw& view) const {
+        return view.drawGrid && m_gridPass.pipeline.valid();
     }
 
     Mat4 FrameRenderer::getViewProjection(const PacketCamera& camera, const RenderExtent& extent) {

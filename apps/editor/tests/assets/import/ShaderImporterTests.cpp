@@ -983,6 +983,7 @@ static constexpr ResourceId ENGINE_SKY_ID{0x5e77000000000007};
 static constexpr ResourceId ENGINE_SKY_CUBE_ID{0x5e77000000000008};
 static constexpr ResourceId ENGINE_SKY_PREFILTER_ID{0x5e77000000000009};
 static constexpr ResourceId ENGINE_SKY_SH_ID{0x5e7700000000000a};
+static constexpr ResourceId ENGINE_LIGHT_TILES_ID{0x5e7700000000000b};
 static constexpr ResourceId STALE_SHADER_ID{0x5e77000000000099};
 
 // path is under the shaders folder, with no extension.
@@ -1016,7 +1017,8 @@ TEST_CASE("refreshRendererSettings names each engine shader by its name and keep
         engineShaderRecord(ENGINE_SKY_ID, "sky/Sky"),
         engineShaderRecord(ENGINE_SKY_CUBE_ID, "sky/SkyCube"),
         engineShaderRecord(ENGINE_SKY_PREFILTER_ID, "sky/SkyPrefilter"),
-        engineShaderRecord(ENGINE_SKY_SH_ID, "sky/SkySh")};
+        engineShaderRecord(ENGINE_SKY_SH_ID, "sky/SkySh"),
+        engineShaderRecord(ENGINE_LIGHT_TILES_ID, "lighting/LightTiles")};
     TechEngine::AssetRecord out;
 
     REQUIRE(fixture.importer().refreshRendererSettings(ENGINE_SETTINGS_PATH, ENGINE_SHADERS, records, out) == std::error_code{});
@@ -1032,6 +1034,7 @@ TEST_CASE("refreshRendererSettings names each engine shader by its name and keep
     CHECK(refreshed.skyCubeShader.id == ENGINE_SKY_CUBE_ID);
     CHECK(refreshed.skyPrefilterShader.id == ENGINE_SKY_PREFILTER_ID);
     CHECK(refreshed.skyShShader.id == ENGINE_SKY_SH_ID);
+    CHECK(refreshed.lightTilesShader.id == ENGINE_LIGHT_TILES_ID);
     CHECK(out.id == ENGINE_SETTINGS_ID);
     CHECK(out.typeTag == TechEngine::RENDERER_SETTINGS_TYPE_TAG);
     CHECK(out.side == Side::Client);
@@ -1086,7 +1089,8 @@ TEST_CASE("refreshRendererSettings rewrites an older settings version at the cur
         engineShaderRecord(ENGINE_SKY_ID, "sky/Sky"),
         engineShaderRecord(ENGINE_SKY_CUBE_ID, "sky/SkyCube"),
         engineShaderRecord(ENGINE_SKY_PREFILTER_ID, "sky/SkyPrefilter"),
-        engineShaderRecord(ENGINE_SKY_SH_ID, "sky/SkySh")};
+        engineShaderRecord(ENGINE_SKY_SH_ID, "sky/SkySh"),
+        engineShaderRecord(ENGINE_LIGHT_TILES_ID, "lighting/LightTiles")};
     TechEngine::AssetRecord out;
 
     REQUIRE(fixture.importer().refreshRendererSettings(ENGINE_SETTINGS_PATH, ENGINE_SHADERS, records, out) == std::error_code{});
@@ -1102,6 +1106,7 @@ TEST_CASE("refreshRendererSettings rewrites an older settings version at the cur
     CHECK(refreshed.skyCubeShader.id == ENGINE_SKY_CUBE_ID);
     CHECK(refreshed.skyPrefilterShader.id == ENGINE_SKY_PREFILTER_ID);
     CHECK(refreshed.skyShShader.id == ENGINE_SKY_SH_ID);
+    CHECK(refreshed.lightTilesShader.id == ENGINE_LIGHT_TILES_ID);
     CHECK(refreshed.tonemap == TechEngine::Tonemap::PbrNeutral);
     CHECK(refreshed.antiAliasing == TechEngine::AntiAliasing::Msaa4x);
     CHECK(out.id == ENGINE_SETTINGS_ID);
@@ -1159,7 +1164,7 @@ TEST_CASE("refreshRendererSettings fills the shaders a shorter settings file lac
 
 TEST_CASE("refreshRendererSettings refuses a file with more shaders than there are and leaves it as it was", "[editor][assets][shader][engine][os]") {
     ShaderImportFixture fixture{"shaderRefreshMore"};
-    const std::vector<std::byte> longer = settingsWithShaders(std::vector<ResourceId>(10, STALE_SHADER_ID));
+    const std::vector<std::byte> longer = settingsWithShaders(std::vector<ResourceId>(11, STALE_SHADER_ID));
     TechEngineTests::writeBytes(fixture.scratch, ENGINE_SETTINGS_FILE, longer);
     const std::vector<TechEngine::AssetRecord> records{engineShaderRecord(ENGINE_FORWARD_ID, "forward/Forward")};
     TechEngine::AssetRecord out;
@@ -1182,6 +1187,7 @@ TEST_CASE("refreshRendererSettings does not write a file that already names each
     current.skyCubeShader = TechEngine::AssetRef<Shader>{ENGINE_SKY_CUBE_ID, {}};
     current.skyPrefilterShader = TechEngine::AssetRef<Shader>{ENGINE_SKY_PREFILTER_ID, {}};
     current.skyShShader = TechEngine::AssetRef<Shader>{ENGINE_SKY_SH_ID, {}};
+    current.lightTilesShader = TechEngine::AssetRef<Shader>{ENGINE_LIGHT_TILES_ID, {}};
     current.tonemap = TechEngine::Tonemap::Reinhard;
     current.antiAliasing = TechEngine::AntiAliasing::Msaa2x;
     writeEngineSettings(fixture, current);
@@ -1197,7 +1203,8 @@ TEST_CASE("refreshRendererSettings does not write a file that already names each
         engineShaderRecord(ENGINE_SKY_ID, "sky/Sky"),
         engineShaderRecord(ENGINE_SKY_CUBE_ID, "sky/SkyCube"),
         engineShaderRecord(ENGINE_SKY_PREFILTER_ID, "sky/SkyPrefilter"),
-        engineShaderRecord(ENGINE_SKY_SH_ID, "sky/SkySh")};
+        engineShaderRecord(ENGINE_SKY_SH_ID, "sky/SkySh"),
+        engineShaderRecord(ENGINE_LIGHT_TILES_ID, "lighting/LightTiles")};
     TechEngine::AssetRecord out;
 
     REQUIRE(fixture.importer().refreshRendererSettings(ENGINE_SETTINGS_PATH, ENGINE_SHADERS, records, out) == std::error_code{});

@@ -35,6 +35,7 @@ namespace TechEngine {
         AssetRef<Shader> skyCubeShader;
         AssetRef<Shader> skyPrefilterShader;
         AssetRef<Shader> skyShShader;
+        AssetRef<Shader> lightTilesShader;
         Tonemap tonemap = Tonemap::PbrNeutral;
         AntiAliasing antiAliasing = AntiAliasing::Msaa4x;
 

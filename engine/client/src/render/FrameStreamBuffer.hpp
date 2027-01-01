@@ -15,6 +15,9 @@ namespace TechEngine {
         std::size_t capacity = 0;
         std::string_view debugName{};
 
+        // Replaces the buffer when it holds fewer than size bytes, and what it held is lost.
+        std::error_code reserve(IRenderDevice& device, std::size_t size);
+
         // Grows the buffer when data does not fit.
         std::error_code write(IRenderDevice& device, std::span<const std::byte> data);
 

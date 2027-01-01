@@ -68,6 +68,7 @@ namespace TechEngine {
         ResourceSlotId skyCubeShader;
         ResourceSlotId skyPrefilterShader;
         ResourceSlotId skyShShader;
+        ResourceSlotId lightTilesShader;
         Tonemap tonemap = Tonemap::PbrNeutral;
         AntiAliasing antiAliasing = AntiAliasing::Msaa4x;
         bool released = false;
