@@ -38,6 +38,8 @@ namespace TechEngine {
         // True in the frame a value is picked, which fills picked.
         static bool drawPreviewCombo(const char* label, std::span<const std::string_view> names, std::size_t shown, std::size_t& picked);
 
+        static void drawLightCountRamp();
+
         void drawStats();
     };
 }

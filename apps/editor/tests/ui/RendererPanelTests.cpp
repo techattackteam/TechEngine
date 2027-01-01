@@ -1,3 +1,4 @@
+#include <TechEngine/client/render/RenderView.hpp>
 #include <TechEngine/core/TimingMetrics.hpp>
 #include <TechEngine/core/renderer/AntiAliasing.hpp>
 #include <TechEngine/core/renderer/Tonemap.hpp>
@@ -15,11 +16,13 @@
 #include <array>
 #include <cstddef>
 #include <string>
+#include <utility>
 
 using Catch::Approx;
 using TechEngine::AntiAliasing;
 using TechEngine::RendererPanel;
 using TechEngine::Tonemap;
+using TechEngine::ViewMode;
 using TechEngineTests::IMGUI_TEST_FRAME;
 using TechEngineTests::ImGuiTestContext;
 
@@ -183,16 +186,28 @@ TEST_CASE("the Debug section previews another tonemap for the scene view, and pi
     CHECK_FALSE(imgui.options.overridesAntiAliasing);
 }
 
-TEST_CASE("the Debug section's Depth pre-pass box starts ticked, and each click turns it over", "[editor][ui][renderer]") {
+TEST_CASE("the Debug section names every scene view mode, and shows the light count ramp with its last number in the three light views only", "[editor][ui][renderer]") {
+    constexpr std::array<std::pair<ViewMode, const char*>, 11> MODES{
+        std::pair{ViewMode::Lit, "Lit"},
+        std::pair{ViewMode::Unlit, "Unlit"},
+        std::pair{ViewMode::Wireframe, "Wireframe"},
+        std::pair{ViewMode::Normals, "Normals"},
+        std::pair{ViewMode::Roughness, "Roughness"},
+        std::pair{ViewMode::Metallic, "Metallic"},
+        std::pair{ViewMode::Occlusion, "Occlusion"},
+        std::pair{ViewMode::Depth, "Depth"},
+        std::pair{ViewMode::TileLights, "Tile lights"},
+        std::pair{ViewMode::DepthBinLights, "Depth bin lights"},
+        std::pair{ViewMode::ShadedLights, "Shaded lights"},
+    };
     RendererPanelImGui imgui;
-    REQUIRE(imgui.options.drawDepthPrePass);
-
-    for (const bool expected: {false, true}) {
-        imgui.frame();
-        ImGuiWindow* window = ImGui::FindWindowByName(imgui.panel.getName().c_str());
-        REQUIRE(window != nullptr);
-        ImGui::ActivateItemByID(window->GetID("Depth pre-pass"));
-        imgui.frames(2);
-        CHECK(imgui.options.drawDepthPrePass == expected);
+    imgui.frame();
+    for (const auto& [mode, name]: MODES) {
+        CAPTURE(name);
+        imgui.options.viewMode = mode;
+        const std::string text = imgui.frameText();
+        CHECK(text.find(std::string("{ ") + name + " }") != std::string::npos);
+        const bool isLightView = mode == ViewMode::TileLights || mode == ViewMode::DepthBinLights || mode == ViewMode::ShadedLights;
+        CHECK((text.find("512") != std::string::npos) == isLightView);
     }
 }

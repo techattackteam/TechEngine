@@ -98,6 +98,18 @@ TEST_CASE("the bins split the depth evenly by logarithm, and a depth outside the
     CHECK(bins.findBin(850.0f) == 251);
 }
 
+TEST_CASE("with no lights the bins hold no masks and split the depth the same as with one", "[client][lights][bins]") {
+    LightBins empty;
+    LightBins filled;
+    empty.build(std::vector<GpuLight>{}, makeCamera());
+    filled.build(std::vector<GpuLight>{lightBetween(4.0f, 8.0f)}, makeCamera());
+
+    CHECK(empty.getMasks().empty());
+    CHECK(empty.getScale() > 0.0f);
+    CHECK(empty.getScale() == filled.getScale());
+    CHECK(empty.getOffset() == filled.getOffset());
+}
+
 TEST_CASE("a light is in each bin from its nearest depth to its farthest, and in no other", "[client][lights][bins]") {
     CHECK(binsOfOne(lightBetween(4.05f, 8.1f), makeCamera()) == binsFrom(64, 96));
     CHECK(binsOfOne(lightBetween(3.0f, 3.01f), makeCamera()) == binsFrom(50, 50));
