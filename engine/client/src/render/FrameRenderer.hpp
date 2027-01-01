@@ -39,11 +39,10 @@ namespace TechEngine {
         ProgramHandle cutout;
         ProgramHandle blended;
         ProgramHandle depthOnly;
+        // The opaque ones write no depth, so they need the pre-pass's.
         std::array<PipelineHandle, DRAW_BUCKET_COUNT> pipelines{};
         std::array<PipelineHandle, DRAW_BUCKET_COUNT> wireframePipelines{};
         std::array<PipelineHandle, OPAQUE_BUCKET_COUNT> depthPipelines{};
-        // For a forward pass that loads the pre-pass's depth.
-        std::array<PipelineHandle, DRAW_BUCKET_COUNT> afterDepthPipelines{};
     };
 
     struct ViewDraw {
@@ -58,7 +57,6 @@ namespace TechEngine {
         ViewMode viewMode = ViewMode::Lit;
         bool overridesTonemap = false;
         Tonemap tonemap = Tonemap::PbrNeutral;
-        bool drawDepthPrePass = true;
     };
 
     class FrameRenderer {
@@ -162,7 +160,7 @@ namespace TechEngine {
 
         void abandonPrograms(const char* step, const std::error_code& error, ForwardPrograms& built);
 
-        const std::array<PipelineHandle, DRAW_BUCKET_COUNT>& getPipelines(ViewMode mode, bool drewDepth) const;
+        const std::array<PipelineHandle, DRAW_BUCKET_COUNT>& getPipelines(ViewMode mode) const;
 
         bool prepareView(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view);
 

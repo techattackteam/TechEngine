@@ -246,10 +246,10 @@ namespace TechEngine {
     }
 
     bool FrameRenderer::writeLightMasks(const ViewDraw& view) {
+        m_lightBins.build(m_lights.getLights(), *view.camera);
         if (!m_prepared || m_lights.getLights().empty() || !m_lightTilesPass.program.valid()) {
             return false;
         }
-        m_lightBins.build(m_lights.getLights(), *view.camera);
         const std::error_code writeError = m_lightBinStream.write(*m_device, std::as_bytes(std::span{m_lightBins.getMasks()}));
         if (writeError) {
             TE_LOGGER_ERROR("A view is drawn without its local lights because its depth bins were not written: {0}", writeError.message());
@@ -345,7 +345,7 @@ namespace TechEngine {
         if (drawsView) {
             m_device->bindUniformBuffer(FRAME_UNIFORM_BINDING, m_frameUniforms.buffer, 0, sizeof(ForwardFrameUniforms));
             if (m_prepared) {
-                drawScene(frame, copies, getPipelines(view.viewMode, drewDepth));
+                drawScene(frame, copies, getPipelines(view.viewMode));
             }
             if (showsGrid(view)) {
                 drawGrid();
@@ -359,7 +359,7 @@ namespace TechEngine {
 
     bool FrameRenderer::drawDepthPrePass(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view) {
         TE_PROFILER_GPU_SITE(depthZone, "Depth pre-pass");
-        if (!m_prepared || !view.drawDepthPrePass || view.viewMode == ViewMode::Wireframe) {
+        if (!m_prepared || view.viewMode == ViewMode::Wireframe) {
             return false;
         }
 
@@ -385,9 +385,9 @@ namespace TechEngine {
         uniforms.viewExtent = UVec2(view.extent.width, view.extent.height);
         if (m_isLightMaskReady) {
             uniforms.lightCount = static_cast<std::uint32_t>(m_lights.getLights().size());
-            uniforms.lightBinScale = m_lightBins.getScale();
-            uniforms.lightBinOffset = m_lightBins.getOffset();
         }
+        uniforms.lightBinScale = m_lightBins.getScale();
+        uniforms.lightBinOffset = m_lightBins.getOffset();
         uniforms.multisampled = view.target->samples > 1 ? 1 : 0;
         const GpuCopy* skyImage = findSkyImage(frame, copies);
         if (skyImage != nullptr && m_sky.holds(*skyImage)) {
@@ -545,7 +545,7 @@ namespace TechEngine {
         }
 
         for (std::size_t bucket = 0; bucket < DRAW_BUCKET_COUNT; bucket++) {
-            const PipelineDescription pipeline = describePipeline(static_cast<DrawBucket>(bucket), built.forward, built.cutout, built.blended, FillMode::Solid, false);
+            const PipelineDescription pipeline = describePipeline(static_cast<DrawBucket>(bucket), built.forward, built.cutout, built.blended, FillMode::Solid, true);
             const std::error_code pipelineError = m_device->createPipeline(pipeline, built.pipelines[bucket]);
             if (pipelineError) {
                 abandonPrograms("pipeline", pipelineError, built);
@@ -556,13 +556,6 @@ namespace TechEngine {
             const std::error_code wireframeError = m_device->createPipeline(wireframePipeline, built.wireframePipelines[bucket]);
             if (wireframeError) {
                 abandonPrograms("wireframe pipeline", wireframeError, built);
-                return;
-            }
-
-            const PipelineDescription afterDepthPipeline = describePipeline(static_cast<DrawBucket>(bucket), built.forward, built.cutout, built.blended, FillMode::Solid, true);
-            const std::error_code afterDepthError = m_device->createPipeline(afterDepthPipeline, built.afterDepthPipelines[bucket]);
-            if (afterDepthError) {
-                abandonPrograms("after-depth pipeline", afterDepthError, built);
                 return;
             }
 
@@ -580,7 +573,7 @@ namespace TechEngine {
     }
 
     void FrameRenderer::destroyPrograms(ForwardPrograms& programs) {
-        for (const std::span<PipelineHandle> set: {std::span<PipelineHandle>{programs.pipelines}, std::span<PipelineHandle>{programs.wireframePipelines}, std::span<PipelineHandle>{programs.depthPipelines}, std::span<PipelineHandle>{programs.afterDepthPipelines}}) {
+        for (const std::span<PipelineHandle> set: {std::span<PipelineHandle>{programs.pipelines}, std::span<PipelineHandle>{programs.wireframePipelines}, std::span<PipelineHandle>{programs.depthPipelines}}) {
             for (PipelineHandle& pipeline: set) {
                 if (pipeline.valid()) {
                     m_device->destroyPipeline(pipeline);
@@ -667,14 +660,8 @@ namespace TechEngine {
         destroyPrograms(built);
     }
 
-    const std::array<PipelineHandle, DRAW_BUCKET_COUNT>& FrameRenderer::getPipelines(const ViewMode mode, const bool drewDepth) const {
-        if (mode == ViewMode::Wireframe) {
-            return m_forwardPrograms.wireframePipelines;
-        } else if (drewDepth) {
-            return m_forwardPrograms.afterDepthPipelines;
-        } else {
-            return m_forwardPrograms.pipelines;
-        }
+    const std::array<PipelineHandle, DRAW_BUCKET_COUNT>& FrameRenderer::getPipelines(const ViewMode mode) const {
+        return mode == ViewMode::Wireframe ? m_forwardPrograms.wireframePipelines : m_forwardPrograms.pipelines;
     }
 
     void FrameRenderer::drawShapes(const FrameView& frame, const std::span<const Entity> selection) {
