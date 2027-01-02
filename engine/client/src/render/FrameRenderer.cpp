@@ -1,4 +1,5 @@
 #include <TechEngine/base/diagnostics/Log.hpp>
+#include <TechEngine/base/diagnostics/Profile.hpp>
 #include <TechEngine/core/material/Material.hpp>
 
 #include <render/FrameRenderer.hpp>
@@ -655,9 +656,13 @@ namespace TechEngine {
 
     std::error_code FrameRenderer::groupDraws(const FrameView& frame, const GpuCopies& copies) {
         m_isGrouped = false;
-        collectDraws(*frame.packet, copies);
-        m_drawList.build();
+        {
+            TE_PROFILER_SCOPE("Render.GroupDraws");
+            collectDraws(*frame.packet, copies);
+            m_drawList.build();
+        }
         if (!m_drawList.getBatches().empty()) {
+            TE_PROFILER_SCOPE("Render.UploadPacket");
             const std::error_code drawInstancesError = m_drawInstances.write(*m_device, std::as_bytes(std::span{m_drawList.getInstances()}));
             if (drawInstancesError) {
                 return drawInstancesError;
