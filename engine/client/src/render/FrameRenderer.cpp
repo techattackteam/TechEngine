@@ -18,6 +18,8 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 namespace TechEngine {
     struct ForwardFrameUniforms {
@@ -71,6 +73,14 @@ namespace TechEngine {
         std::uint32_t padding = 0;
     };
 
+    struct InterpolationUniforms {
+        // 1. block --- 16 bytes ---
+        float blend = 1.0f;
+        std::uint32_t instanceCount = 0;
+        std::uint32_t padding1 = 0;
+        std::uint32_t padding2 = 0;
+    };
+
     // The engine's forward shaders declare these bindings by number, in engine/assets/client/shaders/forward/ForwardCommon.glsl.
     static constexpr std::uint32_t FRAME_UNIFORM_BINDING = 0;
     // Declared by number in engine/assets/client/shaders/image/Final.frag.glsl.
@@ -84,6 +94,15 @@ namespace TechEngine {
     // Declared by number in Forward.frag.glsl, and the tiles' in engine/assets/client/shaders/lighting/LightTiles.comp.glsl too.
     static constexpr std::uint32_t LIGHT_TILE_STORAGE_BINDING = 4;
     static constexpr std::uint32_t LIGHT_BIN_STORAGE_BINDING = 5;
+    // Declared by number in engine/assets/client/shaders/forward/InstanceWorlds.comp.glsl, which writes the worlds at
+    // INSTANCE_WORLD_STORAGE_BINDING. The draws bind their own buffers at these storage numbers afterwards.
+    static constexpr std::uint32_t INTERPOLATION_UNIFORM_BINDING = 3;
+    static constexpr std::uint32_t PREVIOUS_WORLD_STORAGE_BINDING = 2;
+    static constexpr std::uint32_t CURRENT_WORLD_STORAGE_BINDING = 3;
+    static constexpr std::uint32_t INSTANCE_MATCH_STORAGE_BINDING = 4;
+
+    // Instances in one compute group. Also in engine/assets/client/shaders/forward/InstanceWorlds.comp.glsl.
+    static constexpr std::size_t INSTANCE_WORLDS_GROUP_SIZE = 64;
 
     // Pixels a side. Also in engine/assets/client/shaders/lighting/LightMasks.glsl.
     static constexpr int LIGHT_TILE_SIZE = 32;
@@ -191,6 +210,10 @@ namespace TechEngine {
             if (lightTilesShader != nullptr) {
                 m_lightTilesPass.buildCompute(*m_device, lightTilesShader->computeShaderSource, "light tiles");
             }
+            const GpuCopy* instanceWorldsShader = copies.findCopy(settingsCopy->instanceWorldsShader);
+            if (instanceWorldsShader != nullptr) {
+                m_instanceWorldsPass.buildCompute(*m_device, instanceWorldsShader->computeShaderSource, "instance worlds");
+            }
             const GpuCopy* forwardShader = copies.findCopy(settingsCopy->forwardShader);
             if (forwardShader == nullptr) {
                 return;
@@ -199,11 +222,16 @@ namespace TechEngine {
         }
         m_sky.update(findSkyImage(frame, copies));
 
-        if (!m_forwardPrograms.pipelines[0].valid()) {
+        if (frame.packet == nullptr || !m_forwardPrograms.pipelines[0].valid() || !m_instanceWorldsPass.program.valid()) {
             return;
         }
-        collectDraws(frame, copies);
-        m_drawList.build();
+        if (needsGrouping(*frame.packet, copies)) {
+            const std::error_code groupError = groupDraws(frame, copies);
+            if (groupError) {
+                TE_LOGGER_ERROR("The forward pass skipped a frame because its packet's buffers were not written: {0}", groupError.message());
+                return;
+            }
+        }
         if (m_drawList.getBatches().empty()) {
             return;
         }
@@ -212,6 +240,7 @@ namespace TechEngine {
             TE_LOGGER_ERROR("The forward pass skipped a frame because a per-frame buffer was not written: {0}", writeError.message());
             return;
         }
+        interpolateInstances(frame);
         m_prepared = true;
         m_stats.drawCommands = static_cast<std::uint32_t>(m_drawList.getCommands().size());
         m_stats.instances = static_cast<std::uint32_t>(m_drawList.getInstances().size());
@@ -421,7 +450,7 @@ namespace TechEngine {
     }
 
     void FrameRenderer::drawBatches(const FrameView& frame, const GpuCopies& copies, const std::span<const PipelineHandle> pipelines, const bool bindsAttributes) const {
-        m_device->bindStorageBuffer(INSTANCE_WORLD_STORAGE_BINDING, m_instanceWorlds.buffer, 0, std::span{frame.instanceWorlds}.size_bytes());
+        m_device->bindStorageBuffer(INSTANCE_WORLD_STORAGE_BINDING, m_instanceWorlds.buffer, 0, frame.packet->instances.size() * sizeof(Mat4));
         m_device->bindStorageBuffer(DRAW_INSTANCE_STORAGE_BINDING, m_drawInstances.buffer, 0, std::span{m_drawList.getInstances()}.size_bytes());
 
         const GeometryBuffers& geometry = copies.getGeometry();
@@ -465,6 +494,10 @@ namespace TechEngine {
         return m_lightTiles.buffer;
     }
 
+    BufferHandle FrameRenderer::getInstanceWorlds() const {
+        return m_instanceWorlds.buffer;
+    }
+
     float FrameRenderer::getExposure(const float ev100) {
         return 1.0f / (1.2f * std::pow(2.0f, ev100));
     }
@@ -483,6 +516,10 @@ namespace TechEngine {
         m_commands.destroy(*m_device);
         m_drawInstances.destroy(*m_device);
         m_instanceWorlds.destroy(*m_device);
+        m_interpolationUniforms.destroy(*m_device);
+        m_instanceMatches.destroy(*m_device);
+        m_currentWorlds.buffer.destroy(*m_device);
+        m_previousWorlds.buffer.destroy(*m_device);
         m_frameUniforms.destroy(*m_device);
         if (m_dfgTarget.valid()) {
             m_device->destroyRenderTarget(m_dfgTarget);
@@ -493,6 +530,7 @@ namespace TechEngine {
             m_dfgTable = {};
         }
         m_sky.shutdown();
+        m_instanceWorldsPass.destroy(*m_device);
         m_lightTilesPass.destroy(*m_device);
         m_skyPass.destroy(*m_device);
         m_dfgPass.destroy(*m_device);
@@ -503,6 +541,9 @@ namespace TechEngine {
         m_shapeFillPass.destroy(*m_device);
         destroyPrograms(m_forwardPrograms);
         m_drawList.clear();
+        m_isGrouped = false;
+        m_currentWorlds = PacketWorldStream{};
+        m_previousWorlds = PacketWorldStream{};
         m_lights = LightList{};
         m_lightBins = LightBins{};
         m_isLightMaskReady = false;
@@ -599,19 +640,52 @@ namespace TechEngine {
         }
     }
 
-    void FrameRenderer::collectDraws(const FrameView& frame, const GpuCopies& copies) {
-        m_drawList.clear();
-        if (frame.packet == nullptr) {
-            return;
+    bool FrameRenderer::needsGrouping(const FramePacket& frame, const GpuCopies& copies) const {
+        if (!m_isGrouped) {
+            return true;
         }
-        const FramePacket& packet = *frame.packet;
+        if (frame.sequence != m_groupedSequence) {
+            return true;
+        }
+        if (copies.getDrawGeneration() != m_groupedGeneration) {
+            return true;
+        }
+        return false;
+    }
+
+    std::error_code FrameRenderer::groupDraws(const FrameView& frame, const GpuCopies& copies) {
+        m_isGrouped = false;
+        collectDraws(*frame.packet, copies);
+        m_drawList.build();
+        if (!m_drawList.getBatches().empty()) {
+            const std::error_code drawInstancesError = m_drawInstances.write(*m_device, std::as_bytes(std::span{m_drawList.getInstances()}));
+            if (drawInstancesError) {
+                return drawInstancesError;
+            }
+            const std::error_code commandsError = m_commands.write(*m_device, std::as_bytes(std::span{m_drawList.getCommands()}));
+            if (commandsError) {
+                return commandsError;
+            }
+            const std::error_code instancesError = writeInstances(frame);
+            if (instancesError) {
+                return instancesError;
+            }
+        }
+        m_groupedSequence = frame.packet->sequence;
+        m_groupedGeneration = copies.getDrawGeneration();
+        m_isGrouped = true;
+        return {};
+    }
+
+    void FrameRenderer::collectDraws(const FramePacket& packet, const GpuCopies& copies) {
+        m_drawList.clear();
         for (std::size_t i = 0; i < packet.instances.size(); i++) {
             const PacketInstance& instance = packet.instances[i];
             const GpuCopy* mesh = copies.findCopy(instance.mesh.slot());
             if (mesh == nullptr || mesh->geometry.indexCount == 0) {
                 continue;
             }
-            const bool mirrored = DrawList::isMirrored(frame.instanceWorlds[i]);
+            const bool mirrored = DrawList::isMirrored(packet.instanceWorlds[i]);
             for (std::size_t s = 0; s < mesh->meshSlots.size(); s++) {
                 const GpuMeshSlot& meshSlot = mesh->meshSlots[s];
                 if (meshSlot.indexCount == 0) {
@@ -634,24 +708,81 @@ namespace TechEngine {
         }
     }
 
+    std::error_code FrameRenderer::writeInstances(const FrameView& frame) {
+        const auto holds = [](const PacketWorldStream& stream, const std::uint64_t sequence) {
+            return stream.isWritten && stream.sequence == sequence;
+        };
+        const auto upload = [&](PacketWorldStream& stream, const FramePacket& packet) -> std::error_code {
+            const std::error_code writeError = stream.buffer.write(*m_device, std::as_bytes(std::span{packet.instanceWorlds}));
+            if (writeError) {
+                return writeError;
+            }
+            stream.sequence = packet.sequence;
+            stream.isWritten = true;
+            return {};
+        };
+
+        const bool hasPrevious = frame.previousPacket != nullptr && !frame.previousPacket->instances.empty();
+        if (hasPrevious && !holds(m_previousWorlds, frame.previousPacket->sequence)) {
+            if (holds(m_currentWorlds, frame.previousPacket->sequence)) {
+                std::swap(m_previousWorlds, m_currentWorlds);
+            } else {
+                const std::error_code previousError = upload(m_previousWorlds, *frame.previousPacket);
+                if (previousError) {
+                    return previousError;
+                }
+            }
+        }
+        if (holds(m_currentWorlds, frame.packet->sequence)) {
+            return {};
+        }
+
+        // Before the worlds, which mark the packet as held: a frame that fails here then writes both again.
+        const std::error_code matchesError = m_instanceMatches.write(*m_device, std::as_bytes(frame.previousInstances));
+        if (matchesError) {
+            return matchesError;
+        }
+        return upload(m_currentWorlds, *frame.packet);
+    }
+
     std::error_code FrameRenderer::writeFrameStreams(const FrameView& frame) {
-        const std::error_code worldsError = m_instanceWorlds.write(*m_device, std::as_bytes(std::span{frame.instanceWorlds}));
+        const std::error_code worldsError = m_instanceWorlds.reserve(*m_device, frame.packet->instances.size() * sizeof(Mat4));
         if (worldsError) {
             return worldsError;
         }
-        const std::error_code instancesError = m_drawInstances.write(*m_device, std::as_bytes(std::span{m_drawList.getInstances()}));
-        if (instancesError) {
-            return instancesError;
-        }
-        const std::error_code commandsError = m_commands.write(*m_device, std::as_bytes(std::span{m_drawList.getCommands()}));
-        if (commandsError) {
-            return commandsError;
+        InterpolationUniforms uniforms;
+        uniforms.blend = frame.blend;
+        uniforms.instanceCount = static_cast<std::uint32_t>(frame.packet->instances.size());
+        const std::error_code uniformsError = m_interpolationUniforms.write(*m_device, std::as_bytes(std::span{&uniforms, 1}));
+        if (uniformsError) {
+            return uniformsError;
         }
 
         if (m_lights.getLights().empty()) {
             return {};
         }
         return m_lightStream.write(*m_device, std::as_bytes(std::span{m_lights.getLights()}));
+    }
+
+    void FrameRenderer::interpolateInstances(const FrameView& frame) {
+        TE_PROFILER_GPU_SITE(instanceWorldsZone, "Instance worlds");
+        const std::size_t instanceCount = frame.packet->instances.size();
+        ComputePassDescription pass;
+        pass.debugName = "Instance worlds";
+        pass.gpuZone = &instanceWorldsZone;
+        m_device->beginComputePass(pass);
+        // The last frame's draws may still be reading the worlds.
+        m_device->memoryBarrier();
+        m_device->bindUniformBuffer(INTERPOLATION_UNIFORM_BINDING, m_interpolationUniforms.buffer, 0, sizeof(InterpolationUniforms));
+        m_device->bindStorageBuffer(INSTANCE_WORLD_STORAGE_BINDING, m_instanceWorlds.buffer, 0, instanceCount * sizeof(Mat4));
+        m_device->bindStorageBuffer(CURRENT_WORLD_STORAGE_BINDING, m_currentWorlds.buffer.buffer, 0, instanceCount * sizeof(Mat4));
+        m_device->bindStorageBuffer(INSTANCE_MATCH_STORAGE_BINDING, m_instanceMatches.buffer, 0, instanceCount * sizeof(std::uint32_t));
+        if (frame.previousPacket != nullptr && !frame.previousPacket->instances.empty()) {
+            m_device->bindStorageBuffer(PREVIOUS_WORLD_STORAGE_BINDING, m_previousWorlds.buffer.buffer, 0, frame.previousPacket->instances.size() * sizeof(Mat4));
+        }
+        m_device->dispatch(m_instanceWorldsPass.program, static_cast<std::uint32_t>((instanceCount + INSTANCE_WORLDS_GROUP_SIZE - 1) / INSTANCE_WORLDS_GROUP_SIZE), 1, 1);
+        m_device->memoryBarrier();
+        m_device->endComputePass();
     }
 
     void FrameRenderer::abandonPrograms(const char* step, const std::error_code& error, ForwardPrograms& built) {

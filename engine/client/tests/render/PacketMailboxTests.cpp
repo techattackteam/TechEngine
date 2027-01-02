@@ -30,7 +30,7 @@ static std::unique_ptr<FramePacket> packetAt(FramePacketPool& pool, const std::u
     return packet;
 }
 
-static std::uint64_t currentTick(const PacketHistory& history) {
+static std::uint64_t currentTick(PacketHistory& history) {
     FrameView view;
     history.prepareFrame(Clock::TimePoint{}, {}, view);
     REQUIRE(view.packet != nullptr);

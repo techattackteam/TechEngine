@@ -197,6 +197,10 @@ namespace TechEngine {
         return m_shaderGeneration;
     }
 
+    std::uint64_t GpuCopies::getDrawGeneration() const {
+        return m_drawGeneration;
+    }
+
     void GpuCopies::shutdown() {
         for (auto& [slot, copy]: m_copies) {
             destroyTexture(copy);
@@ -233,6 +237,7 @@ namespace TechEngine {
     std::error_code GpuCopies::uploadMesh(const ResourceUploadRecord& record, GpuCopy& copy) {
         const Mesh& mesh = *static_cast<const Mesh*>(record.payload);
         resolveMeshSlots(mesh, record.dependencies, copy.meshSlots);
+        m_drawGeneration++;
         return m_geometry.place(mesh, copy.geometry);
     }
 
@@ -276,6 +281,7 @@ namespace TechEngine {
 
         copy.alphaMode = material.alphaMode;
         copy.doubleSided = material.doubleSided;
+        m_drawGeneration++;
         resolveTextureSlots(material, record.dependencies, copy.textureSlots);
         for (std::size_t input = 0; input < MATERIAL_TEXTURE_INPUT_COUNT; input++) {
             const GpuCopy* textureCopy = findCopy(copy.textureSlots[input]);
@@ -333,9 +339,11 @@ namespace TechEngine {
         takeSlot(settings.skyPrefilterShader, copy.skyPrefilterShader);
         takeSlot(settings.skyShShader, copy.skyShShader);
         takeSlot(settings.lightTilesShader, copy.lightTilesShader);
+        takeSlot(settings.instanceWorldsShader, copy.instanceWorldsShader);
         const GpuCopy* storedCopy = findCopy(record.slot);
         if (storedCopy == nullptr || storedCopy->forwardShader != copy.forwardShader || storedCopy->shapeShader != copy.shapeShader || storedCopy->gridShader != copy.gridShader || storedCopy->finalShader != copy.finalShader || storedCopy->dfgShader != copy.dfgShader ||
-            storedCopy->skyShader != copy.skyShader || storedCopy->skyCubeShader != copy.skyCubeShader || storedCopy->skyPrefilterShader != copy.skyPrefilterShader || storedCopy->skyShShader != copy.skyShShader || storedCopy->lightTilesShader != copy.lightTilesShader) {
+            storedCopy->skyShader != copy.skyShader || storedCopy->skyCubeShader != copy.skyCubeShader || storedCopy->skyPrefilterShader != copy.skyPrefilterShader || storedCopy->skyShShader != copy.skyShShader || storedCopy->lightTilesShader != copy.lightTilesShader ||
+            storedCopy->instanceWorldsShader != copy.instanceWorldsShader) {
             m_shaderGeneration++;
         }
         return {};

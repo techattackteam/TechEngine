@@ -1,4 +1,6 @@
 #include <TechEngine/base/math/Math.hpp>
+#include <TechEngine/base/time/Clock.hpp>
+#include <TechEngine/client/ClientError.hpp>
 #include <TechEngine/client/render/FramePacket.hpp>
 #include <TechEngine/client/render/LightCountRamp.hpp>
 #include <TechEngine/client/render/RenderView.hpp>
@@ -22,11 +24,13 @@
 #include <TechEngine/testing/AssertCapture.hpp>
 #include <TechEngine/testing/WindowTerminateGuard.hpp>
 
+#include <render/FramePacketPool.hpp>
 #include <render/FrameRenderer.hpp>
 #include <render/FrameView.hpp>
 #include <render/GpuCopies.hpp>
 #include <render/LightBins.hpp>
 #include <render/LightList.hpp>
+#include <render/PacketHistory.hpp>
 #include <render/ViewTargets.hpp>
 #include <render/device/GlRenderDevice.hpp>
 #include <render/device/IRenderDevice.hpp>
@@ -39,10 +43,13 @@
 #include <catch2/catch_test_macros.hpp>
 #include <glad/gl.h>
 #include <glm/common.hpp>
+#include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/matrix.hpp>
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -50,6 +57,7 @@
 #include <fstream>
 #include <initializer_list>
 #include <ios>
+#include <memory>
 #include <numbers>
 #include <span>
 #include <string>
@@ -140,6 +148,7 @@ static constexpr ResourceSlotId SKY_CUBE_SHADER_SLOT{27, 0};
 static constexpr ResourceSlotId SKY_PREFILTER_SHADER_SLOT{28, 0};
 static constexpr ResourceSlotId SKY_SH_SHADER_SLOT{29, 0};
 static constexpr ResourceSlotId LIGHT_TILES_SHADER_SLOT{30, 0};
+static constexpr ResourceSlotId INSTANCE_WORLDS_SHADER_SLOT{31, 0};
 static constexpr ResourceId SETTINGS_ID{0x6101};
 
 static constexpr const char* FORWARD_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/forward/Forward.teshader";
@@ -152,6 +161,7 @@ static constexpr const char* SKY_CUBE_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/clie
 static constexpr const char* SKY_PREFILTER_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/sky/SkyPrefilter.teshader";
 static constexpr const char* SKY_SH_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/sky/SkySh.teshader";
 static constexpr const char* LIGHT_TILES_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/lighting/LightTiles.teshader";
+static constexpr const char* INSTANCE_WORLDS_SHADER_PATH = TE_ENGINE_ASSETS_ROOT "/client/shaders/forward/InstanceWorlds.teshader";
 
 static constexpr std::uint64_t VIEW_TOKEN = TechEngine::VIEW_TEXTURE_TOKEN_BIT | 1;
 static constexpr std::uint64_t SECOND_VIEW_TOKEN = TechEngine::VIEW_TEXTURE_TOKEN_BIT | 2;
@@ -253,6 +263,7 @@ struct RendererShaders {
     Shader skyPrefilter;
     Shader skySh;
     Shader lightTiles;
+    Shader instanceWorlds;
     RendererSettings settings;
 };
 
@@ -267,6 +278,7 @@ static bool readRendererShaders(RendererShaders& out) {
     const bool skyPrefilterRead = readEngineShader(SKY_PREFILTER_SHADER_PATH, out.skyPrefilter);
     const bool skyShRead = readEngineShader(SKY_SH_SHADER_PATH, out.skySh);
     const bool lightTilesRead = readEngineShader(LIGHT_TILES_SHADER_PATH, out.lightTiles);
+    const bool instanceWorldsRead = readEngineShader(INSTANCE_WORLDS_SHADER_PATH, out.instanceWorlds);
     out.settings.id = SETTINGS_ID;
     out.settings.forwardShader = TechEngine::AssetRef<Shader>{out.forward.id, {}};
     out.settings.shapeShader = TechEngine::AssetRef<Shader>{out.shape.id, {}};
@@ -278,7 +290,8 @@ static bool readRendererShaders(RendererShaders& out) {
     out.settings.skyPrefilterShader = TechEngine::AssetRef<Shader>{out.skyPrefilter.id, {}};
     out.settings.skyShShader = TechEngine::AssetRef<Shader>{out.skySh.id, {}};
     out.settings.lightTilesShader = TechEngine::AssetRef<Shader>{out.lightTiles.id, {}};
-    return forwardRead && shapeRead && gridRead && finalRead && dfgRead && skyRead && skyCubeRead && skyPrefilterRead && skyShRead && lightTilesRead;
+    out.settings.instanceWorldsShader = TechEngine::AssetRef<Shader>{out.instanceWorlds.id, {}};
+    return forwardRead && shapeRead && gridRead && finalRead && dfgRead && skyRead && skyCubeRead && skyPrefilterRead && skyShRead && lightTilesRead && instanceWorldsRead;
 }
 
 static ResourceUploadRecord settingsUpload(const RendererShaders& shaders, const std::uint64_t token) {
@@ -288,7 +301,7 @@ static ResourceUploadRecord settingsUpload(const RendererShaders& shaders, const
         SETTINGS_ID,
         &shaders.settings,
         token,
-        {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT, DFG_SHADER_SLOT, SKY_SHADER_SLOT, SKY_CUBE_SHADER_SLOT, SKY_PREFILTER_SHADER_SLOT, SKY_SH_SHADER_SLOT, LIGHT_TILES_SHADER_SLOT});
+        {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT, DFG_SHADER_SLOT, SKY_SHADER_SLOT, SKY_CUBE_SHADER_SLOT, SKY_PREFILTER_SHADER_SLOT, SKY_SH_SHADER_SLOT, LIGHT_TILES_SHADER_SLOT, INSTANCE_WORLDS_SHADER_SLOT});
 }
 
 static ResourceUploadRecord shaderUpload(const ResourceSlotId slot, const Shader& shader, const std::uint64_t token) {
@@ -309,20 +322,31 @@ static ResourceHandle<Material> materialHandle(const ResourceSlotId slot) {
     return ResourceHandle<Material>{slot.index, slot.generation};
 }
 
+// The renderer knows a packet by its sequence, so a case that changes a packet it already prepared gives it a new one.
+static std::uint64_t nextPacketSequence() {
+    static std::uint64_t sequence = 0;
+    sequence++;
+    return sequence;
+}
+
+// For a view with no previous packet, and more than any case's instances.
+static const std::vector<std::uint32_t> NO_MATCHES(256, TechEngine::NO_PREVIOUS_INSTANCE);
+
 // The view points into packet, so both stay where the caller declared them.
 static void fillFrame(FramePacket& packet, FrameView& view, const Mat4& world, const std::vector<ResourceHandle<Material>>& materials, const bool hasCamera) {
+    packet.sequence = nextPacketSequence();
     packet.instances.clear();
     packet.materials = materials;
+    packet.instanceWorlds = {world};
     packet.instances.push_back(TechEngine::PacketInstance{
-        .world = world,
         .mesh = ResourceHandle<Mesh>{MESH_SLOT.index, MESH_SLOT.generation},
         .firstMaterial = 0,
         .materialCount = static_cast<std::uint32_t>(materials.size()),
     });
     view = FrameView{};
     view.packet = &packet;
+    view.previousInstances = NO_MATCHES;
     view.clearColor = RED_CLEAR;
-    view.instanceWorlds = {world};
     view.hasCamera = hasCamera;
     view.camera.settings.verticalFieldOfView = 90.0f;
     view.camera.settings.nearPlane = 0.1f;
@@ -379,7 +403,7 @@ static void runForward(const char* title, Body&& body, const bool uploadShaders 
     const bool shadersRead = !uploadShaders || readRendererShaders(shaders);
     INFO(
         "The engine's shaders are read from " << FORWARD_SHADER_PATH << ", " << SHAPE_SHADER_PATH << ", " << GRID_SHADER_PATH << ", " << FINAL_SHADER_PATH << ", " << DFG_SHADER_PATH << ", " << SKY_SHADER_PATH << ", " << SKY_CUBE_SHADER_PATH << ", " << SKY_PREFILTER_SHADER_PATH
-                                              << ", " << SKY_SH_SHADER_PATH << " and " << LIGHT_TILES_SHADER_PATH);
+                                              << ", " << SKY_SH_SHADER_PATH << ", " << LIGHT_TILES_SHADER_PATH << " and " << INSTANCE_WORLDS_SHADER_PATH);
     REQUIRE(shadersRead);
     REQUIRE(window.open(320, 240, title) == std::error_code{});
     bool initialized = false;
@@ -409,6 +433,7 @@ static void runForward(const char* title, Body&& body, const bool uploadShaders 
                     shaderUpload(SKY_PREFILTER_SHADER_SLOT, shaders.skyPrefilter, FIRST_SHADER_TOKEN + 8),
                     shaderUpload(SKY_SH_SHADER_SLOT, shaders.skySh, FIRST_SHADER_TOKEN + 9),
                     shaderUpload(LIGHT_TILES_SHADER_SLOT, shaders.lightTiles, FIRST_SHADER_TOKEN + 10),
+                    shaderUpload(INSTANCE_WORLDS_SHADER_SLOT, shaders.instanceWorlds, FIRST_SHADER_TOKEN + 11),
                 };
                 std::vector<TechEngine::FinishedUpload> finished;
                 copies.apply(records, FIRST_FRAME, finished);
@@ -473,7 +498,7 @@ TEST_CASE("a forward shader that fails to compile or link builds no program and 
             device.readTexture(color, 0, 0, failed);
             liveAfterFailure = device.getLiveObjectCount();
 
-            copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(FORWARD_SHADER_SLOT, shaders.forward, 6)}, FIRST_FRAME + 1, finished);
+            copies.apply(std::vector<ResourceUploadRecord>{shaderUpload(FORWARD_SHADER_SLOT, shaders.forward, 6), shaderUpload(INSTANCE_WORLDS_SHADER_SLOT, shaders.instanceWorlds, 7)}, FIRST_FRAME + 1, finished);
             drawOnce(renderer, view, copies, target, full);
             device.readTexture(color, 0, 0, rebuilt);
 
@@ -512,11 +537,12 @@ TEST_CASE("the forward pass only clears until the renderer settings and their sh
     runForward(
         "Shader arrival test",
         [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle color, const TechEngine::ViewTarget& target) {
-            // The final shader arrives first, so the arrivals below are what each step waits on.
+            // The final and the instance worlds shaders arrive first, so the arrivals below are what each step waits on.
             const std::vector<ResourceUploadRecord> records{
                 uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
                 uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
                 shaderUpload(FINAL_SHADER_SLOT, shaders.finalPass, 10),
+                shaderUpload(INSTANCE_WORLDS_SHADER_SLOT, shaders.instanceWorlds, 11),
             };
             std::vector<TechEngine::FinishedUpload> finished;
             copies.apply(records, FIRST_FRAME, finished);
@@ -860,7 +886,7 @@ TEST_CASE("the stats record counts a known packet's draw commands, instances, tr
         TechEngine::PacketInstance defaultCube = greenCube;
         defaultCube.materialCount = 0;
         packet.instances = {greenCube, greenCube, defaultCube};
-        view.instanceWorlds = {Mat4(1.0f), Mat4(1.0f), Mat4(1.0f)};
+        packet.instanceWorlds.resize(3, Mat4(1.0f));
         packet.directionalLights.resize(2);
         packet.hasSun = true;
         packet.sunIndex = 1;
@@ -1591,7 +1617,7 @@ TEST_CASE("the final pass writes a Lit view through the settings' tonemap or the
                     SETTINGS_ID,
                     &changed.settings,
                     4,
-                    {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT, DFG_SHADER_SLOT, SKY_SHADER_SLOT, SKY_CUBE_SHADER_SLOT, SKY_PREFILTER_SHADER_SLOT, SKY_SH_SHADER_SLOT, LIGHT_TILES_SHADER_SLOT})},
+                    {FORWARD_SHADER_SLOT, SHAPE_SHADER_SLOT, GRID_SHADER_SLOT, FINAL_SHADER_SLOT, DFG_SHADER_SLOT, SKY_SHADER_SLOT, SKY_CUBE_SHADER_SLOT, SKY_PREFILTER_SHADER_SLOT, SKY_SH_SHADER_SLOT, LIGHT_TILES_SHADER_SLOT, INSTANCE_WORLDS_SHADER_SLOT})},
                 FIRST_FRAME + 1,
                 finished);
             renderer.prepare(view, copies);
@@ -2921,7 +2947,7 @@ struct OverlapScene {
     void fill() {
         fillFrame(packet, view, Mat4(1.0f), {}, true);
         packet.instances.clear();
-        view.instanceWorlds.clear();
+        packet.instanceWorlds.clear();
         for (const ResourceSlotId slot: OVERLAP_SLOTS) {
             packet.materials.push_back(materialHandle(slot));
         }
@@ -2941,13 +2967,12 @@ struct OverlapScene {
 
 private:
     void add(const ResourceSlotId mesh, const std::uint32_t material, const Mat4& world) {
+        packet.instanceWorlds.push_back(world);
         packet.instances.push_back(TechEngine::PacketInstance{
-            .world = world,
             .mesh = ResourceHandle<Mesh>{mesh.index, mesh.generation},
             .firstMaterial = material,
             .materialCount = 1,
         });
-        view.instanceWorlds.push_back(world);
     }
 
     static Mat4 boxWorld(const Vec3& position, const float scaleX) {
@@ -3013,11 +3038,12 @@ TEST_CASE("each pixel shows the nearest of the surfaces that cover it, as when e
         drawDepth(together);
 
         const std::vector<TechEngine::PacketInstance> instances = scene.packet.instances;
-        const std::vector<Mat4> worlds = scene.view.instanceWorlds;
+        const std::vector<Mat4> worlds = scene.packet.instanceWorlds;
         alone.resize(instances.size());
         for (std::size_t i = 0; i < instances.size(); i++) {
             scene.packet.instances = {instances[i]};
-            scene.view.instanceWorlds = {worlds[i]};
+            scene.packet.instanceWorlds = {worlds[i]};
+            scene.packet.sequence = nextPacketSequence();
             drawDepth(alone[i]);
         }
     });
@@ -3089,7 +3115,7 @@ TEST_CASE("the forward pass lights each pixel once, for the nearest opaque surfa
         TechEngine::PacketInstance nearCube = packet.instances[0];
         nearCube.firstMaterial = 1;
         packet.instances.push_back(nearCube);
-        view.instanceWorlds.push_back(glm::scale(Mat4(1.0f), Vec3{0.3f, 0.3f, 0.3f}));
+        packet.instanceWorlds.push_back(glm::scale(Mat4(1.0f), Vec3{0.3f, 0.3f, 0.3f}));
         renderer.prepare(view, copies);
 
         const std::uint32_t zero = 0;
@@ -3130,6 +3156,7 @@ TEST_CASE("a frame of every kind of draw fires no check on the null device in Li
             settingsUpload(shaders, FIRST_SHADER_TOKEN),
             shaderUpload(FORWARD_SHADER_SLOT, shaders.forward, FIRST_SHADER_TOKEN + 1),
             shaderUpload(FINAL_SHADER_SLOT, shaders.finalPass, FIRST_SHADER_TOKEN + 2),
+            shaderUpload(INSTANCE_WORLDS_SHADER_SLOT, shaders.instanceWorlds, FIRST_SHADER_TOKEN + 3),
         },
         FIRST_FRAME,
         finished);
@@ -3395,6 +3422,7 @@ TEST_CASE("frames whose light count grows and falls to none fire no check on the
             shaderUpload(FORWARD_SHADER_SLOT, shaders.forward, FIRST_SHADER_TOKEN + 1),
             shaderUpload(FINAL_SHADER_SLOT, shaders.finalPass, FIRST_SHADER_TOKEN + 2),
             shaderUpload(LIGHT_TILES_SHADER_SLOT, shaders.lightTiles, FIRST_SHADER_TOKEN + 3),
+            shaderUpload(INSTANCE_WORLDS_SHADER_SLOT, shaders.instanceWorlds, FIRST_SHADER_TOKEN + 4),
         },
         FIRST_FRAME,
         finished);
@@ -3623,5 +3651,310 @@ TEST_CASE("a light view's colour follows the ramp from one light to 512, across 
         CAPTURE(COUNTS[i]);
         CHECK(showsDataAt(images[i], 48, 48, lightViewColor(COUNTS[i])));
         CHECK(showsDataAt(images[i], 16, 48, lightViewColor(0)));
+    }
+}
+
+// A renderer on the null device, with the shaders the forward pass needs, a mesh of 12 triangles and a green material.
+struct HeadlessRenderer {
+    TechEngine::NullRenderDevice device;
+    TechEngine::GpuCopies copies;
+    TechEngine::FrameRenderer renderer;
+    RendererShaders shaders;
+    Mesh cube = makeInwardCube(ResourceId{});
+    Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
+
+    HeadlessRenderer() {
+        const bool shadersRead = readRendererShaders(shaders);
+        REQUIRE(shadersRead);
+        REQUIRE(copies.initialize(device) == std::error_code{});
+        renderer.initialize(device);
+        apply({
+            settingsUpload(shaders, FIRST_SHADER_TOKEN),
+            shaderUpload(FORWARD_SHADER_SLOT, shaders.forward, FIRST_SHADER_TOKEN + 1),
+            shaderUpload(INSTANCE_WORLDS_SHADER_SLOT, shaders.instanceWorlds, FIRST_SHADER_TOKEN + 2),
+            uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &cube, 1),
+            uploadOf(GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, GREEN_ID, &green, 2),
+        });
+    }
+
+    ~HeadlessRenderer() {
+        renderer.shutdown();
+        copies.shutdown();
+        device.shutdown();
+    }
+
+    HeadlessRenderer(const HeadlessRenderer&) = delete;
+
+    HeadlessRenderer& operator=(const HeadlessRenderer&) = delete;
+
+    void apply(const std::vector<ResourceUploadRecord>& records) {
+        std::vector<TechEngine::FinishedUpload> finished;
+        copies.apply(records, FIRST_FRAME, finished);
+    }
+
+    TechEngine::RenderStats prepare(const FrameView& view) {
+        renderer.prepare(view, copies);
+        return renderer.getStats();
+    }
+};
+
+TEST_CASE("draws are grouped again only for a packet with a new sequence or after a mesh or a material upload", "[client][render][instance-worlds]") {
+    HeadlessRenderer headless;
+    FramePacket packet;
+    FrameView view;
+    // UNLIT_GREEN_SLOT has no copy yet, so it draws record 0, as a null slot does.
+    fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT), materialHandle(UNLIT_GREEN_SLOT), ResourceHandle<Material>{}}, true);
+    packet.instances[0].materialCount = 1;
+    const TechEngine::PacketInstance greenCube = packet.instances[0];
+    packet.instances = {greenCube, greenCube, greenCube};
+    packet.instanceWorlds.resize(3, Mat4(1.0f));
+    REQUIRE(headless.prepare(view).drawCommands == 1);
+
+    packet.instances[1].firstMaterial = 1;
+    packet.instances[2].firstMaterial = 2;
+    const TechEngine::RenderStats sameSequence = headless.prepare(view);
+    CHECK(sameSequence.drawCommands == 1);
+    CHECK(sameSequence.instances == 3);
+
+    packet.sequence = nextPacketSequence();
+    CHECK(headless.prepare(view).drawCommands == 2);
+
+    const Material second = makeMaterial(UNLIT_GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
+    headless.apply({uploadOf(UNLIT_GREEN_SLOT, TechEngine::MATERIAL_TYPE_TAG, UNLIT_GREEN_ID, &second, 3)});
+    const TechEngine::RenderStats afterMaterial = headless.prepare(view);
+    CHECK(afterMaterial.drawCommands == 3);
+    CHECK(afterMaterial.triangles == 3 * (headless.cube.indices.size() / 3));
+
+    Mesh oneFace;
+    oneFace.id = MESH_ID;
+    addInwardFace(oneFace, Vec3{0.0f, 0.0f, -1.0f}, Vec3{0.0f, 1.0f, 0.0f});
+    oneFace.slots.push_back(MeshSlot{"face", 0, static_cast<std::uint32_t>(oneFace.indices.size()), ResourceId{}});
+    headless.apply({uploadOf(MESH_SLOT, TechEngine::MESH_TYPE_TAG, MESH_ID, &oneFace, 4)});
+    CHECK(headless.prepare(view).triangles == 3 * (oneFace.indices.size() / 3));
+}
+
+TEST_CASE("a packet whose buffers are refused is not drawn that frame, and the next frame groups and draws it", "[client][render][instance-worlds]") {
+    HeadlessRenderer headless;
+    FramePacket packet;
+    FrameView view;
+    fillFrame(packet, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
+
+    headless.device.failNextBuffer(TechEngine::ClientError::GpuAllocationFailed);
+    CHECK(headless.prepare(view).drawCommands == 0);
+
+    CHECK(headless.prepare(view).drawCommands == 1);
+}
+
+TEST_CASE("packets whose instance count grows, shrinks and falls to none fire no check on the null device and leak nothing", "[client][render][instance-worlds]") {
+    std::size_t fired = 0;
+    std::size_t liveBefore = 0;
+    std::size_t liveAfter = 0;
+    {
+        HeadlessRenderer headless;
+        liveBefore = headless.device.getLiveObjectCount();
+        const TechEngineTests::AssertHandlerGuard asserts;
+        // Two packets take turns, as in the history, so each frame blends from the one before it.
+        std::array<FramePacket, 2> packets;
+        std::vector<std::uint32_t> matches;
+        std::size_t frame = 0;
+        for (const std::size_t count: {std::size_t{1}, std::size_t{65}, std::size_t{200}, std::size_t{3}, std::size_t{0}, std::size_t{70}}) {
+            FramePacket& current = packets[frame % 2];
+            const FramePacket& previous = packets[(frame + 1) % 2];
+            FrameView view;
+            fillFrame(current, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
+            const TechEngine::PacketInstance instance = current.instances[0];
+            current.instances.assign(count, instance);
+            current.instanceWorlds.assign(count, Mat4(1.0f));
+            matches.clear();
+            for (std::size_t i = 0; i < count; i++) {
+                matches.push_back(frame > 0 && i < previous.instances.size() ? static_cast<std::uint32_t>(i) : TechEngine::NO_PREVIOUS_INSTANCE);
+            }
+            view.previousPacket = frame > 0 ? &previous : nullptr;
+            view.previousInstances = matches;
+            view.blend = 0.5f;
+            CHECK(headless.prepare(view).instances == count);
+            CHECK(headless.prepare(view).instances == count);
+            frame++;
+        }
+        headless.renderer.shutdown();
+        liveAfter = headless.device.getLiveObjectCount();
+        fired = TechEngineTests::g_fired.size();
+    }
+    CHECK(fired == 0);
+    CHECK(liveAfter == liveBefore);
+}
+
+static constexpr float WORLD_TOLERANCE = 1e-4f;
+
+static bool isClose(const Mat4& a, const Mat4& b) {
+    for (int column = 0; column < 4; column++) {
+        for (int row = 0; row < 4; row++) {
+            const float difference = std::abs(a[column][row] - b[column][row]);
+            // Written this way round so that NaN is not close to anything.
+            if (!(difference < WORLD_TOLERANCE)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+TEST_CASE("the instance worlds pass gives back each packet's world at its end of the blend, turns between them the short way round without losing scale, shear or a mirror, and leaves an unmatched instance at its current world", "[client][render][window][gpu][instance-worlds]") {
+    const auto yaw = [](const float degrees) {
+        return glm::angleAxis(glm::radians(degrees), Vec3{0.0f, 1.0f, 0.0f});
+    };
+    const Vec3 scale{2.0f, 1.0f, 0.5f};
+    // A child tilted under a stretched entity, which is itself under a turning one.
+    const TechEngine::Quat tilt = glm::angleAxis(glm::radians(30.0f), Vec3{0.0f, 0.0f, 1.0f});
+    const Mat4 sheared = glm::scale(Mat4(1.0f), Vec3{3.0f, 1.0f, 1.0f}) * glm::mat4_cast(tilt);
+    const auto scaledAt = [&](const TechEngine::Quat& rotation, const float x) {
+        return glm::translate(Mat4(1.0f), Vec3{x, 0.0f, 0.0f}) * glm::mat4_cast(rotation) * glm::scale(Mat4(1.0f), scale);
+    };
+
+    constexpr std::size_t HALF_TURN = 0;
+    constexpr std::size_t SHEARED = 1;
+    constexpr std::size_t SHORT_WAY = 2;
+    constexpr std::size_t MIRRORED = 3;
+    constexpr std::size_t UNMATCHED = 4;
+    const Mat4 mirror = glm::scale(Mat4(1.0f), Vec3{1.0f, -2.0f, 1.0f});
+    const std::vector<Mat4> previousWorlds{
+        glm::mat4_cast(yaw(170.0f)),
+        sheared,
+        scaledAt(yaw(0.0f), 0.0f),
+        mirror,
+    };
+    const std::vector<Mat4> currentWorlds{
+        scaledAt(yaw(180.0f), 4.0f),
+        glm::mat4_cast(yaw(60.0f)) * sheared,
+        glm::mat4_cast(yaw(190.0f)),
+        glm::mat4_cast(yaw(60.0f)) * mirror,
+        scaledAt(yaw(45.0f), 9.0f),
+    };
+    const std::vector<std::uint32_t> matches{2, 1, 0, 3, TechEngine::NO_PREVIOUS_INSTANCE};
+
+    std::array<std::vector<Mat4>, 3> worlds;
+    const Mesh cube = makeInwardCube(ResourceId{});
+    const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
+    runForward("Instance worlds test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget&) {
+        uploadMeshAndMaterial(copies, cube, green);
+        FramePacket previous;
+        FramePacket current;
+        FrameView view;
+        fillFrame(previous, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
+        fillFrame(current, view, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
+        const TechEngine::PacketInstance instance = current.instances[0];
+        previous.instances.assign(previousWorlds.size(), instance);
+        previous.instanceWorlds = previousWorlds;
+        current.instances.assign(currentWorlds.size(), instance);
+        current.instanceWorlds = currentWorlds;
+        view.previousPacket = &previous;
+        view.previousInstances = matches;
+        for (std::size_t i = 0; i < worlds.size(); i++) {
+            view.blend = static_cast<float>(i) * 0.5f;
+            renderer.prepare(view, copies);
+            if (renderer.getInstanceWorlds().valid()) {
+                worlds[i].resize(currentWorlds.size());
+                device.readBuffer(renderer.getInstanceWorlds(), 0, std::as_writable_bytes(std::span{worlds[i]}));
+            }
+        }
+    });
+
+    for (const std::vector<Mat4>& read: worlds) {
+        REQUIRE(read.size() == currentWorlds.size());
+    }
+    for (std::size_t i = 0; i < currentWorlds.size(); i++) {
+        CAPTURE(i);
+        const Mat4& start = matches[i] == TechEngine::NO_PREVIOUS_INSTANCE ? currentWorlds[i] : previousWorlds[matches[i]];
+        CHECK(isClose(worlds[0][i], start));
+        CHECK(isClose(worlds[2][i], currentWorlds[i]));
+    }
+
+    // A half turn may go either way round, so only its shape and its position are known.
+    const Mat4& halfTurn = worlds[1][HALF_TURN];
+    for (int column = 0; column < 3; column++) {
+        CHECK(glm::length(Vec3(halfTurn[column])) == Catch::Approx(scale[column]).margin(WORLD_TOLERANCE));
+    }
+    CHECK(glm::determinant(TechEngine::Mat3(halfTurn)) == Catch::Approx(1.0f).margin(WORLD_TOLERANCE));
+    CHECK(halfTurn[3].x == Catch::Approx(2.0f).margin(WORLD_TOLERANCE));
+    CHECK(halfTurn[3].w == Catch::Approx(1.0f));
+
+    CHECK(isClose(worlds[1][SHEARED], glm::mat4_cast(yaw(30.0f)) * sheared));
+    CHECK(isClose(worlds[1][SHORT_WAY], glm::mat4_cast(yaw(180.0f))));
+    CHECK(isClose(worlds[1][MIRRORED], glm::mat4_cast(yaw(30.0f)) * mirror));
+    CHECK(isClose(worlds[1][UNMATCHED], currentWorlds[UNMATCHED]));
+}
+
+TEST_CASE("each frame blends from the packet before its own, after a new tick, an edit at the same tick, a packet no frame prepared and a new timeline", "[client][render][window][gpu][instance-worlds]") {
+    struct Step {
+        std::uint64_t tick = 0;
+        std::uint64_t timeline = 1;
+        float x = 0.0f;
+        // The entity goes behind this many others that only this packet holds, so its index changes.
+        std::uint32_t others = 0;
+        bool isPrepared = true;
+        float expected = 0.0f;
+    };
+    const std::vector<Step> steps{
+        {.tick = 1, .x = 0.0f, .expected = 0.0f},
+        {.tick = 2, .x = 10.0f, .expected = 5.0f},
+        {.tick = 3, .x = 30.0f, .others = 2, .expected = 20.0f},
+        {.tick = 3, .x = 50.0f, .others = 1, .expected = 30.0f},
+        {.tick = 4, .x = 70.0f, .others = 3, .isPrepared = false},
+        {.tick = 5, .x = 90.0f, .expected = 80.0f},
+        {.tick = 6, .timeline = 2, .x = -5.0f, .expected = -5.0f},
+        {.tick = 7, .timeline = 2, .x = 5.0f, .others = 70, .expected = 0.0f},
+    };
+    std::vector<float> drawn(steps.size());
+    const Mesh cube = makeInwardCube(ResourceId{});
+    const Material green = makeMaterial(GREEN_ID, Vec4{0.0f, 1.0f, 0.0f, 1.0f});
+    runForward("Packet order test", [&](TechEngine::IRenderDevice& device, TechEngine::GpuCopies& copies, TechEngine::FrameRenderer& renderer, const TechEngine::TextureHandle, const TechEngine::ViewTarget&) {
+        uploadMeshAndMaterial(copies, cube, green);
+        TechEngine::FramePacketPool pool;
+        TechEngine::PacketHistory history{pool};
+        FrameView view;
+        std::uint32_t nextOther = 100;
+        for (std::size_t i = 0; i < steps.size(); i++) {
+            const Step& step = steps[i];
+            std::unique_ptr<FramePacket> packet = pool.acquire();
+            if (packet == nullptr) {
+                return;
+            }
+            FrameView unused;
+            fillFrame(*packet, unused, Mat4(1.0f), {materialHandle(GREEN_SLOT)}, true);
+            packet->tick = step.tick;
+            packet->timeline = step.timeline;
+            packet->tickTime = TechEngine::Clock::TimePoint{std::chrono::milliseconds{100 * step.tick}};
+            packet->fixedDeltaTime = 0.1;
+            TechEngine::PacketInstance instance = packet->instances[0];
+            packet->instances.clear();
+            packet->instanceWorlds.assign(step.others, Mat4(1.0f));
+            for (std::uint32_t other = 0; other < step.others; other++) {
+                instance.entity = TechEngine::Entity{nextOther, 0};
+                packet->instances.push_back(instance);
+                nextOther++;
+            }
+            instance.entity = TechEngine::Entity{1, 0};
+            packet->instances.push_back(instance);
+            packet->instanceWorlds.push_back(glm::translate(Mat4(1.0f), Vec3{step.x, 0.0f, 0.0f}));
+            history.acquire(std::move(packet));
+            if (!step.isPrepared) {
+                continue;
+            }
+            // Halfway between the two packets, one fixed step behind the current one.
+            history.prepareFrame(TechEngine::Clock::TimePoint{std::chrono::milliseconds{100 * step.tick + 50}}, {}, view);
+            renderer.prepare(view, copies);
+            if (renderer.getInstanceWorlds().valid()) {
+                Mat4 world = Mat4(0.0f);
+                device.readBuffer(renderer.getInstanceWorlds(), step.others * sizeof(Mat4), std::as_writable_bytes(std::span{&world, 1}));
+                drawn[i] = world[3].x;
+            }
+        }
+    });
+
+    for (std::size_t i = 0; i < steps.size(); i++) {
+        if (steps[i].isPrepared) {
+            CAPTURE(i);
+            CHECK(drawn[i] == Catch::Approx(steps[i].expected).margin(1e-3));
+        }
     }
 }

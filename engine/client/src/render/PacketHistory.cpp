@@ -11,7 +11,10 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <utility>
+#include <vector>
 
 namespace TechEngine {
     PacketHistory::PacketHistory(FramePacketPool& pool) : m_pool(&pool) {
@@ -32,11 +35,13 @@ namespace TechEngine {
             m_pool->release(std::move(m_previous));
             m_pool->release(std::move(m_current));
             m_current = std::move(packet);
+            m_isMatchStale = true;
             return;
         }
         if (packet->timeline == m_current->timeline && packet->tick == m_current->tick && packet->sequence > m_current->sequence) {
             m_pool->release(std::move(m_current));
             m_current = std::move(packet);
+            m_isMatchStale = true;
             return;
         }
 
@@ -53,6 +58,7 @@ namespace TechEngine {
             m_previous = std::move(m_current);
         }
         m_current = std::move(packet);
+        m_isMatchStale = true;
     }
 
     double PacketHistory::alpha(Clock::TimePoint now) const {
@@ -64,9 +70,16 @@ namespace TechEngine {
         return std::clamp(elapsed / gap, 0.0, 1.0);
     }
 
-    void PacketHistory::prepareFrame(Clock::TimePoint now, const InputState& input, FrameView& out) const {
+    void PacketHistory::prepareFrame(Clock::TimePoint now, const InputState& input, FrameView& out) {
+        if (m_isMatchStale) {
+            matchInstances();
+            m_isMatchStale = false;
+        }
         const auto blend = static_cast<float>(alpha(now));
         out.packet = m_current.get();
+        out.previousPacket = m_previous.get();
+        out.previousInstances = m_previousInstances;
+        out.blend = blend;
         out.clearColor = m_current ? m_current->clearColor : std::array<float, 4>{};
         out.input = m_current ? m_current->input : InputState{};
         if (m_previous && m_current) {
@@ -82,6 +95,49 @@ namespace TechEngine {
 
     std::array<const FramePacket*, 2> PacketHistory::getPackets() const {
         return {m_previous.get(), m_current.get()};
+    }
+
+    void PacketHistory::matchInstances() {
+        m_previousInstances.clear();
+        if (!m_current) {
+            return;
+        }
+
+        m_previousInstances.resize(m_current->instances.size(), NO_PREVIOUS_INSTANCE);
+        if (!m_previous) {
+            return;
+        }
+
+        const std::vector<PacketInstance>& previous = m_previous->instances;
+        const std::vector<PacketInstance>& current = m_current->instances;
+        bool isLookupBuilt = false;
+        for (std::size_t i = 0; i < current.size(); i++) {
+            const Entity entity = current[i].entity;
+            if (i < previous.size() && previous[i].entity == entity) {
+                m_previousInstances[i] = static_cast<std::uint32_t>(i);
+                continue;
+            }
+
+            if (!isLookupBuilt) {
+                for (std::size_t p = 0; p < previous.size(); p++) {
+                    const std::size_t index = previous[p].entity.index;
+                    if (index >= m_previousPositions.size()) {
+                        m_previousPositions.resize(index + 1);
+                    }
+                    m_previousPositions[index] = static_cast<std::uint32_t>(p);
+                }
+                isLookupBuilt = true;
+            }
+
+            if (entity.index >= m_previousPositions.size()) {
+                continue;
+            }
+
+            const std::uint32_t position = m_previousPositions[entity.index];
+            if (position < previous.size() && previous[position].entity == entity) {
+                m_previousInstances[i] = position;
+            }
+        }
     }
 
     template<typename Record>
@@ -107,7 +163,6 @@ namespace TechEngine {
     }
 
     void PacketHistory::interpolateScene(float blend, FrameView& out) const {
-        out.instanceWorlds.clear();
         out.directionalLightWorlds.clear();
         out.pointLightWorlds.clear();
         out.spotLightWorlds.clear();
@@ -119,7 +174,6 @@ namespace TechEngine {
         }
 
         const auto& current = *m_current;
-        interpolateWorlds(m_previous ? &m_previous->instances : nullptr, current.instances, blend, out.instanceWorlds);
         interpolateWorlds(m_previous ? &m_previous->directionalLights : nullptr, current.directionalLights, blend, out.directionalLightWorlds);
         interpolateWorlds(m_previous ? &m_previous->pointLights : nullptr, current.pointLights, blend, out.pointLightWorlds);
         interpolateWorlds(m_previous ? &m_previous->spotLights : nullptr, current.spotLights, blend, out.spotLightWorlds);

@@ -40,7 +40,6 @@ namespace TechEngine {
         std::uint32_t indexCount = 0;
         std::int32_t baseVertex = 0;
         std::uint32_t materialRecord = 0;
-        // Into FrameView::instanceWorlds.
         std::uint32_t instance = 0;
     };
 

@@ -14,8 +14,10 @@
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <utility>
@@ -28,6 +30,7 @@ using TechEngine::FramePacket;
 using TechEngine::FramePacketPool;
 using TechEngine::FrameView;
 using TechEngine::Mat4;
+using TechEngine::NO_PREVIOUS_INSTANCE;
 using TechEngine::PacketHistory;
 using TechEngine::PacketInstance;
 using TechEngine::PacketLight;
@@ -45,7 +48,7 @@ static std::unique_ptr<FramePacket> packetAt(FramePacketPool& pool, std::uint64_
     return packet;
 }
 
-static FrameView frameAt(const PacketHistory& history, std::chrono::milliseconds now, const TechEngine::InputState& input = {}) {
+static FrameView frameAt(PacketHistory& history, std::chrono::milliseconds now, const TechEngine::InputState& input = {}) {
     FrameView view;
     history.prepareFrame(Clock::TimePoint{now}, input, view);
     return view;
@@ -77,10 +80,9 @@ static Mat4 yawDegrees(float degrees, float x = 0.0f) {
     return world;
 }
 
-static void addInstance(FramePacket& packet, Entity entity, float x) {
+static void addInstance(FramePacket& packet, Entity entity) {
     PacketInstance instance;
     instance.entity = entity;
-    instance.world = translationX(x);
     packet.instances.push_back(instance);
 }
 
@@ -202,6 +204,10 @@ TEST_CASE("the history hands out its previous and current packets, and null for 
     CHECK(history.getPackets() == std::array<const FramePacket*, 2>{firstPacket, editPacket});
 }
 
+static std::vector<std::uint32_t> previousInstancesOf(const FrameView& view) {
+    return {view.previousInstances.begin(), view.previousInstances.end()};
+}
+
 template<typename Light>
 static void addLight(std::vector<PacketLight<Light>>& lights, Entity entity, const Mat4& world) {
     PacketLight<Light> light;
@@ -215,94 +221,182 @@ TEST_CASE("before any packet the frame has nothing to draw", "[client][history][
     PacketHistory history{pool};
     const FrameView view = frameAt(history, 1000ms);
     CHECK(view.packet == nullptr);
-    CHECK(view.instanceWorlds.empty());
+    CHECK(view.previousPacket == nullptr);
+    CHECK(view.previousInstances.empty());
     CHECK_FALSE(view.hasCamera);
 }
 
-TEST_CASE("with one packet every instance draws at its own world", "[client][history][instances]") {
+TEST_CASE("with one packet no instance has a previous one, and the blend is the current packet's end", "[client][history][instances]") {
     FramePacketPool pool;
     PacketHistory history{pool};
     std::unique_ptr<FramePacket> only = packetAt(pool, 1, 1000ms, 0.0F);
-    addInstance(*only, Entity{1, 0}, 3.0f);
-    addInstance(*only, Entity{2, 0}, 7.0f);
+    addInstance(*only, Entity{1, 0});
+    addInstance(*only, Entity{2, 0});
     history.acquire(std::move(only));
 
     const FrameView view = frameAt(history, 1050ms);
-    REQUIRE(view.instanceWorlds.size() == 2);
-    CHECK(view.instanceWorlds[0][3].x == 3.0f);
-    CHECK(view.instanceWorlds[1][3].x == 7.0f);
+    CHECK(view.previousPacket == nullptr);
+    CHECK(previousInstancesOf(view) == std::vector<std::uint32_t>{NO_PREVIOUS_INSTANCE, NO_PREVIOUS_INSTANCE});
+    CHECK(view.blend == 1.0f);
 }
 
-TEST_CASE("an instance in both packets is interpolated, matched by entity rather than by position", "[client][history][instances]") {
+TEST_CASE("an instance in both packets is matched by entity rather than by position, and the frame holds both packets and the blend between them", "[client][history][instances]") {
     FramePacketPool pool;
     PacketHistory history{pool};
     std::unique_ptr<FramePacket> previous = packetAt(pool, 1, 1000ms, 0.0F);
-    addInstance(*previous, Entity{1, 0}, 0.0f);
-    addInstance(*previous, Entity{2, 0}, 10.0f);
+    addInstance(*previous, Entity{1, 0});
+    addInstance(*previous, Entity{2, 0});
     history.acquire(std::move(previous));
     std::unique_ptr<FramePacket> current = packetAt(pool, 2, 1100ms, 0.0F);
-    addInstance(*current, Entity{2, 0}, 20.0f);
-    addInstance(*current, Entity{1, 0}, 10.0f);
+    addInstance(*current, Entity{2, 0});
+    addInstance(*current, Entity{1, 0});
     history.acquire(std::move(current));
 
     const FrameView view = frameAt(history, 1150ms);
-    REQUIRE(view.instanceWorlds.size() == 2);
-    CHECK(view.instanceWorlds[0][3].x == Catch::Approx(15.0f));
-    CHECK(view.instanceWorlds[1][3].x == Catch::Approx(5.0f));
-    CHECK(view.instanceWorlds[0][3].w == Catch::Approx(1.0f));
+    REQUIRE(view.packet != nullptr);
+    REQUIRE(view.previousPacket != nullptr);
+    CHECK(view.packet->tick == 2);
+    CHECK(view.previousPacket->tick == 1);
+    CHECK(previousInstancesOf(view) == std::vector<std::uint32_t>{1, 0});
+    CHECK(view.blend == Catch::Approx(0.5f));
 }
 
-TEST_CASE("an instance that appears draws at its current world, and one that vanishes is not drawn", "[client][history][instances]") {
+TEST_CASE("an instance that appears has no previous one, and one that vanishes is matched by nothing", "[client][history][instances]") {
     FramePacketPool pool;
     PacketHistory history{pool};
     std::unique_ptr<FramePacket> previous = packetAt(pool, 1, 1000ms, 0.0F);
-    addInstance(*previous, Entity{1, 0}, 0.0f);
-    addInstance(*previous, Entity{9, 0}, 50.0f);
+    addInstance(*previous, Entity{1, 0});
+    addInstance(*previous, Entity{9, 0});
     history.acquire(std::move(previous));
     std::unique_ptr<FramePacket> current = packetAt(pool, 2, 1100ms, 0.0F);
-    addInstance(*current, Entity{3, 0}, 30.0f);
-    addInstance(*current, Entity{1, 0}, 10.0f);
+    addInstance(*current, Entity{3, 0});
+    addInstance(*current, Entity{1, 0});
     history.acquire(std::move(current));
 
     const FrameView view = frameAt(history, 1150ms);
-    REQUIRE(view.instanceWorlds.size() == 2);
-    CHECK(view.instanceWorlds[0][3].x == 30.0f);
-    CHECK(view.instanceWorlds[1][3].x == Catch::Approx(5.0f));
+    CHECK(previousInstancesOf(view) == std::vector<std::uint32_t>{NO_PREVIOUS_INSTANCE, 0});
 }
 
 TEST_CASE("an entity reused with a new generation is a new instance, not the old one moved", "[client][history][instances]") {
     FramePacketPool pool;
     PacketHistory history{pool};
     std::unique_ptr<FramePacket> previous = packetAt(pool, 1, 1000ms, 0.0F);
-    addInstance(*previous, Entity{4, 0}, 0.0f);
+    addInstance(*previous, Entity{4, 0});
     history.acquire(std::move(previous));
     std::unique_ptr<FramePacket> current = packetAt(pool, 2, 1100ms, 0.0F);
-    addInstance(*current, Entity{4, 1}, 10.0f);
+    addInstance(*current, Entity{4, 1});
     history.acquire(std::move(current));
 
     const FrameView view = frameAt(history, 1150ms);
-    REQUIRE(view.instanceWorlds.size() == 1);
-    CHECK(view.instanceWorlds[0][3].x == 10.0f);
+    CHECK(previousInstancesOf(view) == std::vector<std::uint32_t>{NO_PREVIOUS_INSTANCE});
 }
 
-TEST_CASE("the frame view reuses its instance buffer when the instance count drops", "[client][history][instances]") {
+TEST_CASE("every instance finds its own previous one when the order is reversed, shifted by an earlier insert, or shortened by a removal", "[client][history][instances]") {
+    constexpr std::uint32_t COUNT = 1000;
+    std::vector<std::uint32_t> before(COUNT);
+    for (std::uint32_t i = 0; i < COUNT; i++) {
+        before[i] = i;
+    }
+    std::vector<std::uint32_t> after = before;
+    SECTION("reversed") {
+        std::ranges::reverse(after);
+    }
+    SECTION("shifted by an insert at the front") {
+        after.insert(after.begin(), COUNT);
+    }
+    SECTION("shortened by a removal at the front") {
+        after.erase(after.begin());
+    }
+
+    FramePacketPool pool;
+    PacketHistory history{pool};
+    std::unique_ptr<FramePacket> previous = packetAt(pool, 1, 1000ms, 0.0F);
+    for (const std::uint32_t index: before) {
+        addInstance(*previous, Entity{index, 3});
+    }
+    history.acquire(std::move(previous));
+    std::unique_ptr<FramePacket> current = packetAt(pool, 2, 1100ms, 0.0F);
+    for (const std::uint32_t index: after) {
+        addInstance(*current, Entity{index, 3});
+    }
+    history.acquire(std::move(current));
+
+    const FrameView view = frameAt(history, 1150ms);
+    REQUIRE(view.previousInstances.size() == after.size());
+    std::size_t wrong = 0;
+    for (std::size_t i = 0; i < after.size(); i++) {
+        const std::uint32_t expected = after[i] < COUNT ? after[i] : NO_PREVIOUS_INSTANCE;
+        wrong += view.previousInstances[i] == expected ? 0 : 1;
+    }
+    CHECK(wrong == 0);
+}
+
+TEST_CASE("an edit at the current tick is matched against the previous packet, not the packet it replaces", "[client][history][instances]") {
+    FramePacketPool pool;
+    PacketHistory history{pool};
+    std::unique_ptr<FramePacket> previous = packetAt(pool, 1, 1000ms, 0.0F, 1);
+    addInstance(*previous, Entity{1, 0});
+    addInstance(*previous, Entity{2, 0});
+    history.acquire(std::move(previous));
+    std::unique_ptr<FramePacket> replaced = packetAt(pool, 2, 1100ms, 0.0F, 2);
+    addInstance(*replaced, Entity{3, 0});
+    addInstance(*replaced, Entity{2, 0});
+    addInstance(*replaced, Entity{1, 0});
+    history.acquire(std::move(replaced));
+    REQUIRE(previousInstancesOf(frameAt(history, 1150ms)) == std::vector<std::uint32_t>{NO_PREVIOUS_INSTANCE, 1, 0});
+
+    std::unique_ptr<FramePacket> edit = packetAt(pool, 2, 1100ms, 0.0F, 3);
+    addInstance(*edit, Entity{3, 0});
+    addInstance(*edit, Entity{1, 0});
+    history.acquire(std::move(edit));
+
+    CHECK(previousInstancesOf(frameAt(history, 1150ms)) == std::vector<std::uint32_t>{NO_PREVIOUS_INSTANCE, 0});
+}
+
+TEST_CASE("a new timeline leaves no instance matched, and a dropped packet leaves the matches as they were", "[client][history][instances]") {
+    FramePacketPool pool;
+    PacketHistory history{pool};
+    std::unique_ptr<FramePacket> previous = packetAt(pool, 1, 1000ms, 0.0F);
+    addInstance(*previous, Entity{1, 0});
+    addInstance(*previous, Entity{2, 0});
+    history.acquire(std::move(previous));
+    std::unique_ptr<FramePacket> current = packetAt(pool, 2, 1100ms, 0.0F);
+    addInstance(*current, Entity{2, 0});
+    history.acquire(std::move(current));
+    REQUIRE(previousInstancesOf(frameAt(history, 1150ms)) == std::vector<std::uint32_t>{1});
+
+    history.acquire(packetAt(pool, 1, 1000ms, 0.0F));
+    CHECK(previousInstancesOf(frameAt(history, 1150ms)) == std::vector<std::uint32_t>{1});
+
+    std::unique_ptr<FramePacket> reset = packetAt(pool, 3, 1200ms, 0.0F);
+    reset->timeline = 2;
+    reset->instances.clear();
+    addInstance(*reset, Entity{2, 0});
+    history.acquire(std::move(reset));
+    const FrameView view = frameAt(history, 1250ms);
+    CHECK(view.previousPacket == nullptr);
+    CHECK(previousInstancesOf(view) == std::vector<std::uint32_t>{NO_PREVIOUS_INSTANCE});
+    CHECK(view.blend == 1.0f);
+}
+
+TEST_CASE("the frame view reuses its light buffer when the light count drops", "[client][history][lights]") {
     FramePacketPool pool;
     PacketHistory history{pool};
     std::unique_ptr<FramePacket> many = packetAt(pool, 1, 1000ms, 0.0F);
     for (std::uint32_t i = 0; i < 64; i++) {
-        addInstance(*many, Entity{i, 0}, static_cast<float>(i));
+        addLight(many->pointLights, Entity{i, 0}, translationX(static_cast<float>(i)));
     }
     history.acquire(std::move(many));
     FrameView view;
     history.prepareFrame(Clock::TimePoint{1000ms}, {}, view);
-    REQUIRE(view.instanceWorlds.size() == 64);
+    REQUIRE(view.pointLightWorlds.size() == 64);
 
     std::unique_ptr<FramePacket> few = packetAt(pool, 2, 1100ms, 0.0F);
-    addInstance(*few, Entity{0, 0}, 0.0f);
+    addLight(few->pointLights, Entity{0, 0}, translationX(0.0f));
     history.acquire(std::move(few));
     history.prepareFrame(Clock::TimePoint{9000ms}, {}, view);
-    CHECK(view.instanceWorlds.size() == 1);
-    CHECK(view.instanceWorlds.capacity() >= 64);
+    CHECK(view.pointLightWorlds.size() == 1);
+    CHECK(view.pointLightWorlds.capacity() >= 64);
 }
 
 TEST_CASE("the camera's world is interpolated between the two packets", "[client][history][camera]") {

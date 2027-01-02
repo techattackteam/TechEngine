@@ -40,7 +40,6 @@ namespace TechEngine {
 
     struct PacketInstance {
         Entity entity;
-        Mat4 world = Mat4(1.0f);
         ResourceHandle<Mesh> mesh;
         std::uint32_t firstMaterial = 0;
         std::uint32_t materialCount = 0;
@@ -87,6 +86,8 @@ namespace TechEngine {
         // Read only when hasSkyLight is set.
         SkyLight skyLight;
         std::vector<PacketInstance> instances;
+        // One per instance, in the same order.
+        std::vector<Mat4> instanceWorlds;
         std::vector<ResourceHandle<Material>> materials;
         // Only the editor fills these, for the scene view.
         std::vector<PacketCameraPath> cameraPaths;

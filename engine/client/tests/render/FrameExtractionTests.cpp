@@ -39,6 +39,7 @@ using TechEngine::DirectionalLight;
 using TechEngine::Entity;
 using TechEngine::FrameExtractionOptions;
 using TechEngine::FramePacket;
+using TechEngine::Mat4;
 using TechEngine::Material;
 using TechEngine::MaterialSlot;
 using TechEngine::Mesh;
@@ -112,6 +113,10 @@ static const PacketInstance* findInstance(const FramePacket& packet, const Entit
     return nullptr;
 }
 
+static const Mat4& worldOf(const FramePacket& packet, const PacketInstance& instance) {
+    return packet.instanceWorlds[static_cast<std::size_t>(&instance - packet.instances.data())];
+}
+
 static const PacketSceneCamera* findCamera(const FramePacket& packet, const Entity entity) {
     for (const PacketSceneCamera& camera: packet.cameras) {
         if (camera.entity == entity) {
@@ -147,11 +152,12 @@ TEST_CASE("a packet carries each MeshRenderer's world transform, mesh and slot m
     TechEngine::FrameExtraction::extractFramePacket(scene, {}, warnedNoCamera, packet);
 
     REQUIRE(packet.instances.size() == 2);
+    REQUIRE(packet.instanceWorlds.size() == 2);
     const PacketInstance* placed = findInstance(packet, child);
     REQUIRE(placed != nullptr);
-    CHECK(placed->world == scene.getComponent<Transform>(child).getWorldMatrix());
-    CHECK(placed->world[3].x == 10.0f);
-    CHECK(placed->world[3].y == 2.0f);
+    CHECK(worldOf(packet, *placed) == scene.getComponent<Transform>(child).getWorldMatrix());
+    CHECK(worldOf(packet, *placed)[3].x == 10.0f);
+    CHECK(worldOf(packet, *placed)[3].y == 2.0f);
     CHECK(placed->mesh == ResourceHandle<Mesh>{7, 1});
     REQUIRE(placed->materialCount == 2);
     REQUIRE(placed->firstMaterial + placed->materialCount <= packet.materials.size());
@@ -160,6 +166,7 @@ TEST_CASE("a packet carries each MeshRenderer's world transform, mesh and slot m
 
     const PacketInstance* single = findInstance(packet, other);
     REQUIRE(single != nullptr);
+    CHECK(worldOf(packet, *single) == Mat4(1.0f));
     REQUIRE(single->materialCount == 1);
     CHECK(packet.materials[single->firstMaterial] == ResourceHandle<Material>{4, 1});
 }
@@ -174,6 +181,7 @@ TEST_CASE("an entity with no MeshRenderer is not an instance", "[client][extract
     bool warnedNoCamera = false;
     TechEngine::FrameExtraction::extractFramePacket(scene, {}, warnedNoCamera, packet);
     CHECK(packet.instances.empty());
+    CHECK(packet.instanceWorlds.empty());
     CHECK(packet.materials.empty());
 }
 
@@ -256,6 +264,7 @@ TEST_CASE("extracting again replaces the packet's contents and keeps its capacit
     REQUIRE(packet.instances.size() == 32);
     REQUIRE(packet.materials.size() == 64);
     const std::size_t instanceCapacity = packet.instances.capacity();
+    const std::size_t worldCapacity = packet.instanceWorlds.capacity();
     const std::size_t materialCapacity = packet.materials.capacity();
 
     for (std::size_t i = 1; i < entities.size(); i++) {
@@ -266,7 +275,9 @@ TEST_CASE("extracting again replaces the packet's contents and keeps its capacit
     REQUIRE(packet.instances.size() == 1);
     CHECK(packet.instances.front().entity == entities.front());
     CHECK(packet.materials.size() == 2);
+    CHECK(packet.instanceWorlds.size() == 1);
     CHECK(packet.instances.capacity() == instanceCapacity);
+    CHECK(packet.instanceWorlds.capacity() == worldCapacity);
     CHECK(packet.materials.capacity() == materialCapacity);
 }
 

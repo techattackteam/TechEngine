@@ -79,6 +79,7 @@ TEST_CASE("a released packet keeps the capacity its vectors grew to", "[client][
     std::unique_ptr<FramePacket> grown = pool.acquire();
     REQUIRE(grown != nullptr);
     grown->instances.resize(256);
+    grown->instanceWorlds.resize(256);
     grown->materials.resize(512);
     const FramePacket* address = grown.get();
     pool.release(std::move(grown));
@@ -92,6 +93,7 @@ TEST_CASE("a released packet keeps the capacity its vectors grew to", "[client][
         if (packet.get() == address) {
             found = true;
             CHECK(packet->instances.capacity() >= 256);
+            CHECK(packet->instanceWorlds.capacity() >= 256);
             CHECK(packet->materials.capacity() >= 512);
         }
     }

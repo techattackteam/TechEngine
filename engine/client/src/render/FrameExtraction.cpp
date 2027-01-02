@@ -77,6 +77,7 @@ namespace TechEngine {
 
     void FrameExtraction::extractInstances(const Scene& scene, FramePacket& out) {
         out.instances.clear();
+        out.instanceWorlds.clear();
         out.materials.clear();
         if (scene.isRegistered(componentTypeId<MeshRenderer>())) {
             auto query = scene.query<Write<>, Read<Transform, MeshRenderer>>();
@@ -84,11 +85,11 @@ namespace TechEngine {
                 const std::uint32_t firstMaterial = static_cast<std::uint32_t>(out.materials.size());
                 out.instances.push_back(PacketInstance{
                     .entity = entity,
-                    .world = transform.getWorldMatrix(),
                     .mesh = meshRenderer.mesh.handle,
                     .firstMaterial = firstMaterial,
                     .materialCount = static_cast<std::uint32_t>(meshRenderer.slots.size()),
                 });
+                out.instanceWorlds.push_back(transform.getWorldMatrix());
                 for (const auto& material: meshRenderer.slots) {
                     out.materials.push_back(material.material.handle);
                 }

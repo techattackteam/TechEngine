@@ -27,6 +27,7 @@
 #include <vector>
 
 namespace TechEngine {
+    struct FramePacket;
     struct FrameView;
     struct GpuCopy;
     struct PacketCamera;
@@ -59,18 +60,38 @@ namespace TechEngine {
         Tonemap tonemap = Tonemap::PbrNeutral;
     };
 
+    // The instance worlds of one packet.
+    struct PacketWorldStream {
+        FrameStreamBuffer buffer{{}, 0, "Packet worlds"};
+        // Of the packet the buffer holds, read only when isWritten is set.
+        std::uint64_t sequence = 0;
+        bool isWritten = false;
+    };
+
     class FrameRenderer {
     private:
         IRenderDevice* m_device = nullptr;
         ForwardPrograms m_forwardPrograms;
-        DrawList m_drawList;
         LightList m_lights;
 
+        DrawList m_drawList;
+        // What m_drawList was grouped from, read only when m_isGrouped is set.
+        std::uint64_t m_groupedSequence = 0;
+        std::uint64_t m_groupedGeneration = 0;
+        bool m_isGrouped = false;
+
         FrameStreamBuffer m_frameUniforms{{}, 0, "Frame uniforms"};
-        FrameStreamBuffer m_instanceWorlds{{}, 0, "Instance worlds"};
         FrameStreamBuffer m_drawInstances{{}, 0, "Draw instances"};
         FrameStreamBuffer m_commands{{}, 0, "Draw commands"};
         FrameStreamBuffer m_lightStream{{}, 0, "Lights"};
+
+        PassProgram m_instanceWorldsPass;
+        PacketWorldStream m_previousWorlds;
+        PacketWorldStream m_currentWorlds;
+        FrameStreamBuffer m_instanceMatches{{}, 0, "Instance matches"};
+        FrameStreamBuffer m_interpolationUniforms{{}, 0, "Interpolation uniforms"};
+        // Written by the instance worlds pass, never by the CPU.
+        FrameStreamBuffer m_instanceWorlds{{}, 0, "Instance worlds"};
 
         // These hold the masks of the view being drawn, and the next view overwrites them.
         PassProgram m_lightTilesPass;
@@ -124,7 +145,6 @@ namespace TechEngine {
 
         void initialize(IRenderDevice& device);
 
-        // Once per frame, after this frame's uploads are applied. Every draw until the next prepare must pass the same frame and copies.
         void prepare(const FrameView& frame, const GpuCopies& copies);
 
         void draw(const FrameView& frame, const GpuCopies& copies, const ViewDraw& view);
@@ -144,14 +164,26 @@ namespace TechEngine {
         // The last drawn view's masks, tile by tile from the bottom left. Null until a view with local lights is drawn.
         BufferHandle getLightTiles() const;
 
+        // The last prepared frame's blended worlds, in the packet's instance order. Null until a frame with a draw is prepared.
+        BufferHandle getInstanceWorlds() const;
+
         void shutdown();
 
         static float getExposure(float ev100);
 
     private:
-        void collectDraws(const FrameView& frame, const GpuCopies& copies);
+        bool needsGrouping(const FramePacket& packet, const GpuCopies& copies) const;
+
+        std::error_code groupDraws(const FrameView& frame, const GpuCopies& copies);
+
+        void collectDraws(const FramePacket& packet, const GpuCopies& copies);
+
+        // Leaves both world streams and the matches holding the frame's two packets.
+        std::error_code writeInstances(const FrameView& frame);
 
         std::error_code writeFrameStreams(const FrameView& frame);
+
+        void interpolateInstances(const FrameView& frame);
 
         // A failure logs and keeps the previous programs, or leaves none when there were none.
         void buildPrograms(std::string_view vertexSource, std::string_view fragmentSource);

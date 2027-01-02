@@ -13,7 +13,7 @@
 
 namespace TechEngine {
     // The file's order. A new shader goes at the end, so a file with fewer still reads.
-    static constexpr std::array<AssetRef<Shader> RendererSettings::*, 10> SHADER_FIELDS{
+    static constexpr std::array<AssetRef<Shader> RendererSettings::*, 11> SHADER_FIELDS{
         &RendererSettings::forwardShader,
         &RendererSettings::shapeShader,
         &RendererSettings::gridShader,
@@ -24,6 +24,7 @@ namespace TechEngine {
         &RendererSettings::skyPrefilterShader,
         &RendererSettings::skyShShader,
         &RendererSettings::lightTilesShader,
+        &RendererSettings::instanceWorldsShader,
     };
 
     void RendererSettings::write(std::vector<std::byte>& out) const {

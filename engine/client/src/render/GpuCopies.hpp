@@ -69,6 +69,7 @@ namespace TechEngine {
         ResourceSlotId skyPrefilterShader;
         ResourceSlotId skyShShader;
         ResourceSlotId lightTilesShader;
+        ResourceSlotId instanceWorldsShader;
         Tonemap tonemap = Tonemap::PbrNeutral;
         AntiAliasing antiAliasing = AntiAliasing::Msaa4x;
         bool released = false;
@@ -91,6 +92,7 @@ namespace TechEngine {
         MaterialBuffer m_materials;
         IRenderDevice* m_device = nullptr;
         std::uint64_t m_shaderGeneration = 0;
+        std::uint64_t m_drawGeneration = 0;
 
     public:
         GpuCopies() = default;
@@ -120,6 +122,9 @@ namespace TechEngine {
         const GpuCopy* findRendererSettings() const;
 
         std::uint64_t getShaderGeneration() const;
+
+        // Rises with every mesh and material upload, because either can change which commands a packet draws with.
+        std::uint64_t getDrawGeneration() const;
 
         std::size_t getRetiredCount() const;
 
